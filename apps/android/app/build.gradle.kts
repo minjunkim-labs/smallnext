@@ -125,3 +125,37 @@ if (System.getenv("CI") == "true") {
         outputs.cacheIf { false }
     }
 }
+
+// 기기 테스트가 실패하면 실패한 테스트 이름·시간·스택을 job 로그에 남긴다.
+// "There were failing tests"만으로는 어떤 테스트가 실패했는지 알 수 없고, 리포트 artifact는 로그만 읽는 환경에서 받을 수 없다.
+val deviceTestResults = layout.buildDirectory.dir("outputs/androidTest-results")
+val reportDeviceTestFailures = tasks.register("reportDeviceTestFailures") {
+    val resultsDir = deviceTestResults
+    doLast {
+        val files = resultsDir.get().asFile.walkTopDown().filter { it.isFile && it.name.startsWith("TEST-") && it.extension == "xml" }.toList()
+        if (files.isEmpty()) {
+            println("[device-tests] 결과 XML이 없다. 테스트가 시작되기 전에 실패했다.")
+            return@doLast
+        }
+        class Case(val name: String, val seconds: Double, val problem: String?)
+        val cases = files.flatMap { file ->
+            val document = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
+            val nodes = document.getElementsByTagName("testcase")
+            (0 until nodes.length).map { index ->
+                val node = nodes.item(index) as org.w3c.dom.Element
+                val problem = listOf("failure", "error").firstNotNullOfOrNull { tag ->
+                    node.getElementsByTagName(tag).takeIf { it.length > 0 }?.item(0)?.textContent
+                }
+                Case("${node.getAttribute("classname")}#${node.getAttribute("name")}", node.getAttribute("time").toDoubleOrNull() ?: 0.0, problem)
+            }
+        }
+        val failed = cases.filter { it.problem != null }
+        println("[device-tests] ${cases.size}개 실행, ${failed.size}개 실패")
+        println("[device-tests] 오래 걸린 테스트: " + cases.sortedByDescending { it.seconds }.take(5).joinToString { "${it.name} ${"%.1f".format(it.seconds)}초" })
+        failed.forEach { case ->
+            println("[device-tests] 실패 ${case.name} (${"%.1f".format(case.seconds)}초)")
+            case.problem!!.lineSequence().take(15).forEach { println("[device-tests]     $it") }
+        }
+    }
+}
+tasks.matching { it.name == "connectedDebugAndroidTest" }.configureEach { finalizedBy(reportDeviceTestFailures) }
