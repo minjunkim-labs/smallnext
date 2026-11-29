@@ -37,6 +37,8 @@ Android의 빌드·lint와 기기 테스트도 별도 실행기에서 수행합�
 반복 실행에는 Gradle 작업 캐시가 이 비용을 줄입니다.
 Gradle 캐시가 없는 실행(머지 큐의 첫 실행 등)에서 Maven Central이 `429`를 돌려주면 Gradle이 그 저장소를 끄고 "플러그인을 찾지 못했다"고만 보고합니다.
 재시도 횟수와 대기는 `apps/android/gradle.properties`에서 늘렸습니다. 증상과 추적은 #437입니다.
+기기 테스트 job은 빌드 job과 Gradle 캐시 키를 나눕니다. 키를 공유하면 빌드 job이 먼저 저장한 캐시에 기기 테스트용 의존성이 없어서, `connectedDebugAndroidTest`가 매번 Maven에서 의존성을 받아 왔고, `429`가 오면 테스트 시작 전에 실패했습니다.
+`android-checks.yml`을 고치면 기기 테스트 캐시 키가 바뀝니다. 그 변경의 첫 PR·머지 큐·`main` 실행에서는 캐시 없이 돕니다. 실패한 실행은 캐시를 저장하지 않아서 처음 성공할 때까지 캐시 없이 돌고, 성공한 뒤부터 다시 쌓입니다.
 기기 테스트 안에서는 에뮬레이터 부팅과 APK 준비가 끝난 후 테스트를 수행합니다.
 Project checks는 선택한 모든 검사 결과를 확인합니다.
 scope가 성공하고 네 프로젝트의 선택 출력이 모두 `true` 또는 `false`여야 합니다.
@@ -131,8 +133,10 @@ GitHub runner의 미리 설치한 SDK, OS 업데이트와 외부 패키지 저�
 | iOS 패키지 | SwiftPM 소스 | OS·CPU·Xcode·SDK·Package.resolved |
 | iOS 로직 패키지 | SmallnextCore의 SwiftPM 빌드 디렉터리 | OS·CPU·Xcode·SDK·패키지 manifest와 잠금 파일이 같으면 소스 변경 전 출력도 복원 |
 | iOS 컴파일 | DerivedData의 Build·ModuleCache.noindex·SDKStatCaches.noindex·SDKExplicitPrecompiledModules | OS·CPU·Xcode·SDK·잠금 파일·프로젝트·빌드 스크립트·워크플로가 같으면 소스 변경 전 출력도 복원. Xcode가 변경 입력을 다시 빌드 |
-| Android | Gradle 의존성·작업 출력 | OS·CPU·Gradle Wrapper·빌드 설정·버전 목록; 작업 입력은 Gradle이 확인 |
+| Android 빌드 | Gradle 의존성·작업 출력 | OS·CPU·Gradle Wrapper·빌드 설정·버전 목록; 작업 입력은 Gradle이 확인 |
+| Android 기기 테스트 | Gradle 의존성·작업 출력(기기 테스트용 Unified Test Platform 의존성 포함) | Android 빌드 키에 `android-checks.yml`을 더한 값. 빌드 job과 키를 나눠야 기기 테스트용 의존성이 든 캐시가 저장된다 |
 
+Android 기기 테스트 캐시 항목은 약 520MB이고, Android 캐시 항목이 키마다 둘이 됩니다.
 iOS 컴파일 캐시 항목은 약 250MB입니다. 이 중 SDK 명시적 모듈이 약 98MB입니다.
 저장소 캐시 합계가 10GB를 넘으면 GitHub가 오래 쓰지 않은 항목부터 삭제합니다.
 캐시 명중 여부로 빌드나 테스트를 생략하지 않습니다.
