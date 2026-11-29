@@ -8,6 +8,7 @@ import java.util.Collections
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -19,6 +20,7 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -160,6 +162,135 @@ class SupabaseAnonymousIdentityTest {
         assertEquals(listOf("/auth/v1/signup", "/auth/v1/logout"), f.transport.paths)
     }
 
+    /**
+     * iOS testAccountDeletionNeverSignsUpAndKeepsTheSessionUntilTheServerDeletes. 세션이 없으면 가입도 삭제도 하지 않는다.
+     * 서버 삭제가 실패하면 세션을 남기고, 204를 잃은 뒤의 401은 Auth가 `user_not_found`로 확인할 때만 삭제로 본다.
+     */
+    @Test
+    fun testAccountDeletionNeverSignsUpAndKeepsTheSessionUntilTheServerDeletes() = runBlocking {
+        val empty = fixture()
+        assertFalse(empty.identity.hasSession())
+        empty.identity.deleteAccount { fail("no session means no account to delete") }
+        assertEquals(emptyList<String>(), empty.transport.paths)
+
+        val failing = fixture()
+        failing.store.value = StoreSessionManager.encode(session())
+        assertFailure(SuggestionFailure.UNAVAILABLE) { failing.identity.deleteAccount { throw SuggestionException(SuggestionFailure.CONNECTION_LOST) } }
+        assertTrue(failing.identity.hasSession())
+        assertNotNull(failing.store.value)
+
+        val f = fixture()
+        f.store.value = StoreSessionManager.encode(session())
+        val sent = mutableListOf<String>()
+        f.identity.deleteAccount { sent.add(it) }
+        assertEquals(listOf("synthetic-old"), sent)
+        assertFalse(f.identity.hasSession())
+        assertNull(f.store.value)
+        assertFalse(f.transport.paths.contains("/auth/v1/signup"))
+
+        // 204를 잃었다. 다시 시도하면 401이고, 계정이 아직 있으면 삭제로 보지 않는다. 지운 뒤에야 삭제로 본다.
+        val lost = fixture()
+        lost.store.value = StoreSessionManager.encode(session())
+        assertFailure(SuggestionFailure.UNAVAILABLE) { lost.identity.deleteAccount { throw SuggestionException(SuggestionFailure.REJECTED) } }
+        assertTrue(lost.identity.hasSession())
+        lost.transport.userGone = true
+        lost.identity.deleteAccount { throw SuggestionException(SuggestionFailure.REJECTED) }
+        assertFalse(lost.identity.hasSession())
+        assertFalse(lost.transport.paths.contains("/auth/v1/signup"))
+
+        // 서버가 401이 아니라 다른 이유로 실패하면 계정이 없어도 확인하지 않는다.
+        val other = fixture()
+        other.store.value = StoreSessionManager.encode(session())
+        other.transport.userGone = true
+        assertFailure(SuggestionFailure.UNAVAILABLE) { other.identity.deleteAccount { throw SuggestionException(SuggestionFailure.FAILED) } }
+        assertTrue(other.identity.hasSession())
+        assertFalse(other.transport.paths.contains("/auth/v1/user"))
+    }
+
+    /** 읽지 못하는 세션·잠긴 저장소·비익명 세션은 세션이 있다고 보고, 삭제를 성공으로 표시하지 않고 보내지도 않는다. */
+    @Test
+    fun accountDeletionNeverSendsForUnreadableOrNonAnonymousSessions() = runBlocking {
+        val unreadable = fixture()
+        unreadable.store.value = "not a session"
+        assertTrue(unreadable.identity.hasSession())
+        assertFailure(SuggestionFailure.UNAVAILABLE) { unreadable.identity.deleteAccount { fail("an unreadable session must not send") } }
+        assertEquals("not a session", unreadable.store.value)
+
+        val locked = fixture()
+        locked.store.value = StoreSessionManager.encode(session())
+        locked.store.failReads = true
+        assertTrue(locked.identity.hasSession())
+        assertFailure(SuggestionFailure.UNAVAILABLE) { locked.identity.deleteAccount { fail("a locked store must not send") } }
+
+        val named = fixture()
+        named.store.value = StoreSessionManager.encode(session(anonymous = false))
+        assertFailure(SuggestionFailure.UNAVAILABLE) { named.identity.deleteAccount { fail("only an anonymous account is deleted") } }
+        assertTrue(named.transport.paths.isEmpty())
+        assertNotNull(named.store.value)
+
+        for (f in listOf(unreadable, locked, named)) assertFalse(f.transport.paths.contains("/auth/v1/signup"))
+    }
+
+    /** 서버에서 지운 뒤 로그아웃 요청이 닿지 못해도 지운 계정의 세션은 남기지 않는다. */
+    @Test
+    fun deletedAccountSessionIsClearedEvenWhenLogoutCannotReachTheServer() = runBlocking {
+        val f = fixture()
+        f.transport.logoutFails = true
+        f.store.value = StoreSessionManager.encode(session())
+        f.identity.deleteAccount { }
+        assertNull(f.store.value)
+        assertFalse(f.identity.hasSession())
+    }
+
+    /**
+     * 204를 잃은 뒤 다시 시도하면 계정이 이미 지워져 갱신이 거절될 수 있다. 토큰이 아직 만료되지 않았으면(갱신 여유 60초 안)
+     * 갱신 실패로 멈추지 않고 서버와 `user_not_found` 확인까지 간다. 이미 만료된 토큰은 삭제로 볼 수 없어 사용 불가로 끝나고 세션을 남긴다.
+     */
+    @Test
+    fun refreshRejectionNearExpiryStillReachesTheDeletionCheck() = runBlocking {
+        val near = fixture(status = 403, errorCode = "refresh_token_not_found")
+        near.store.value = StoreSessionManager.encode(session(expiresInSeconds = 30))
+        near.transport.userGone = true
+        val sent = mutableListOf<String>()
+        near.identity.deleteAccount { sent.add(it); throw SuggestionException(SuggestionFailure.REJECTED) }
+        assertEquals(listOf("synthetic-old"), sent)
+        assertNull(near.store.value)
+        assertFalse(near.transport.paths.contains("/auth/v1/signup"))
+
+        // 계정이 아직 있으면 같은 경로에서도 삭제로 보지 않는다.
+        val alive = fixture(status = 403, errorCode = "refresh_token_not_found")
+        alive.store.value = StoreSessionManager.encode(session(expiresInSeconds = 30))
+        assertFailure(SuggestionFailure.UNAVAILABLE) { alive.identity.deleteAccount { throw SuggestionException(SuggestionFailure.REJECTED) } }
+        assertNotNull(alive.store.value)
+
+        val expired = fixture(status = 403, errorCode = "refresh_token_not_found")
+        expired.store.value = StoreSessionManager.encode(session(expired = true))
+        expired.transport.userGone = true
+        assertFailure(SuggestionFailure.UNAVAILABLE) { expired.identity.deleteAccount { fail("an expired token must not be sent") } }
+        assertNotNull(expired.store.value)
+        assertFalse(expired.transport.paths.contains("/auth/v1/signup"))
+    }
+
+    /** 삭제 전에 시작해 락을 기다리던 토큰 요청은 삭제 뒤에 새 익명 계정을 만들지 않는다. 삭제 뒤의 새 요청은 가입한다. */
+    @Test
+    fun tokenRequestQueuedBeforeDeletionNeverSignsUpAfterIt() = runBlocking {
+        val f = fixture()
+        f.store.value = StoreSessionManager.encode(session())
+        val gate = CompletableDeferred<Unit>()
+        val deleting = async { f.identity.deleteAccount { gate.await() } }
+        delay(100)
+        val queued = async { runCatching { f.identity.idToken() } }
+        delay(100)
+        gate.complete(Unit)
+        deleting.await()
+        assertEquals(SuggestionFailure.UNAVAILABLE, (queued.await().exceptionOrNull() as SuggestionException).failure)
+        assertNull(f.store.value)
+        assertFalse(f.transport.paths.contains("/auth/v1/signup"))
+
+        assertEquals("synthetic-access", f.identity.idToken())
+        assertEquals(1, f.transport.paths.count { it == "/auth/v1/signup" })
+    }
+
     private suspend fun assertFailure(expected: SuggestionFailure, block: suspend () -> Unit) {
         try {
             block()
@@ -169,13 +300,13 @@ class SupabaseAnonymousIdentityTest {
         }
     }
 
-    private fun session(expired: Boolean = false, anonymous: Boolean = true) = UserSession(
+    private fun session(expired: Boolean = false, anonymous: Boolean = true, expiresInSeconds: Int? = null) = UserSession(
         accessToken = "synthetic-old",
         refreshToken = "synthetic-refresh",
         expiresIn = 3600,
         tokenType = "bearer",
         user = UserInfo(aud = "authenticated", id = "00000000-0000-0000-0000-000000000001", isAnonymous = anonymous),
-        expiresAt = Clock.System.now() + (if (expired) -60 else 3600).seconds,
+        expiresAt = Clock.System.now() + (expiresInSeconds ?: if (expired) -60 else 3600).seconds,
     )
 
     private class Fixture(val identity: SupabaseAnonymousIdentity, val transport: AuthTransport, val store: MemoryStore)
@@ -192,12 +323,25 @@ class SupabaseAnonymousIdentityTest {
 
         @Volatile var logoutScope: String? = null
 
+        /** Auth가 현재 사용자를 조회하면 계정이 없다고(`user_not_found`) 답한다. */
+        @Volatile var userGone = false
+
+        @Volatile var logoutFails = false
+
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
             paths += request.url.encodedPath
             if (request.url.encodedPath == "/auth/v1/logout") {
                 logoutScope = request.url.queryParameter("scope")
+                if (logoutFails) throw java.io.IOException("synthetic network failure")
                 return response(chain, 204, "")
+            }
+            if (request.url.encodedPath == "/auth/v1/user") {
+                return if (userGone) {
+                    response(chain, 403, """{"msg":"synthetic","error_code":"user_not_found"}""")
+                } else {
+                    response(chain, 200, """{"id":"00000000-0000-0000-0000-000000000001","aud":"authenticated","is_anonymous":true}""")
+                }
             }
             if (delayMillis > 0) Thread.sleep(delayMillis)
             val body = if (status == 200) {

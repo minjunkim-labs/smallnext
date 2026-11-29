@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -47,6 +48,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.smallnext.app.data.AppDatabase
 import dev.smallnext.app.progress.SuggestionCandidate.Action
 import dev.smallnext.app.progress.SuggestionCandidate.GoalSummary
+import dev.smallnext.app.progress.SuggestionCandidate.InsufficientInfo
 import dev.smallnext.app.progress.SuggestionCandidate.NoAction
 import dev.smallnext.app.progress.SuggestionCandidate.Question
 import java.util.UUID
@@ -1198,5 +1200,234 @@ class CoreFlowScreenTest {
         compose.onNodeWithText(message).assertExists()
         assertFullyLaidOut(message, unmerged = true)
         compose.onNodeWithText("삭제").assertHeightIsAtLeast(48.dp)
+    }
+
+    // 정보 부족 안내와 행동 확인 질문(#356)
+
+    private val noticeTitle = "지금은 새 행동을 제안하기 어려워요"
+    private val goBack = "돌아가기"
+
+    /** 첫 행동 요청부터 [candidates]를 받는 흐름이다. 목표를 확인하고 결과가 적용될 때까지 기다린다. */
+    private fun flowWithFirstResult(vararg candidates: SuggestionCandidate): Pair<ProgressFlow, ScriptedProvider> {
+        val provider = ScriptedProvider(*candidates)
+        val flow = flow(goalPreparing(provider))
+        runBlocking {
+            flow.prepareGoal(GoalInput("분기 업무 보고서 초안 쓰기"))
+            flow.awaitSuggestion()
+            flow.confirmGoal("분기 업무 보고서 초안 쓰기")
+            flow.awaitSuggestion()
+        }
+        return flow to provider
+    }
+
+    /** 누르면 일어날 일을 읽는 클릭 레이블이 iOS 접근성 힌트와 같고, 버튼 자체의 클릭 동작도 남아 있다. */
+    private fun SemanticsNodeInteraction.assertClickLabel(label: String) = assert(
+        SemanticsMatcher("클릭 레이블 '$label'과 클릭 동작") {
+            val click = it.config.getOrNull(SemanticsActions.OnClick)
+            click?.label == label && click.action != null
+        },
+    )
+
+    // 안내 화면: 제목이 heading이고 초점을 받는다. 사유와 돌아가기 버튼은 48dp 이상이고, 돌아가기는 목표 목록을 열며 안내를 보존한다.
+    @Test
+    fun insufficientInfoNoticeTakesFocusAndGoesBackToGoalListKeepingTheNotice() {
+        val (flow, _) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        show(flow)
+        waitForText(noticeTitle)
+        assertHeading(noticeTitle)
+        compose.onNodeWithText(noticeTitle).assertIsFocused()
+        compose.onNodeWithText(InsufficientInfoFixture.REASON).assertIsDisplayed()
+        // 지금 입력에 대한 안내이므로 이전 입력 안내문은 없다. 안내는 실패가 아니므로 다시 시도·취소 버튼도 없다.
+        compose.onAllNodes(hasText("이전 입력에 대한 안내예요.")).assertCountEquals(0)
+        compose.onAllNodes(hasText("다시 시도")).assertCountEquals(0)
+        compose.onNodeWithText(goBack).assertHeightIsAtLeast(48.dp)
+            .assertClickLabel("목표 목록으로 돌아갑니다. 저장한 목표와 안내를 유지합니다.")
+            .performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE `key` LIKE 'supplemental_context:%'"))
+        assertTrue(flow.state.value.screen is ProgressScreen.InsufficientInfo)
+    }
+
+    // 더 작게 요청의 안내는 돌아가기로 보존한 현재 행동으로 간다. 안내는 남아 있어 다시 열면 복구된다.
+    @Test
+    fun smallerNoticeGoBackReturnsToTheCurrentActionAndKeepsTheNotice() {
+        val (flow, provider) = gatedFlowWithCard(InsufficientInfo(InsufficientInfoFixture.REASON))
+        show(flow)
+        waitForText(first.task)
+        compose.onNodeWithText("더 작게").performClick()
+        provider.release()
+        waitForText(noticeTitle)
+        assertHeading(noticeTitle)
+        compose.onNodeWithText(noticeTitle).assertIsFocused()
+        compose.onNodeWithText(goBack).assertHeightIsAtLeast(48.dp)
+            .assertClickLabel("현재 행동으로 돌아갑니다. 저장한 행동과 안내를 유지합니다.")
+            .performScrollTo().performClick()
+        waitForText(first.task)
+        compose.onAllNodes(hasText(noticeTitle)).assertCountEquals(0)
+        assertTrue(flow.state.value.screen is ProgressScreen.CurrentAction)
+        assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE `key` LIKE 'supplemental_context:%'"))
+        assertEquals(1L, count("SELECT COUNT(*) FROM action WHERE task = '${first.task}' AND status = 'current'"))
+    }
+
+    // 안내를 받은 뒤 목표 문구가 바뀌었으면 이전 입력에 대한 안내임을 함께 읽힌다.
+    @Test
+    fun previousInputNoticeIsLabeled() {
+        val (flow, _) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        runBlocking { flow.editGoalStatement("달라진 목표 문구") }
+        show(flow)
+        waitForText(noticeTitle)
+        compose.onNodeWithText("이전 입력에 대한 안내예요.").assertIsDisplayed()
+        compose.onNodeWithText(InsufficientInfoFixture.REASON).assertIsDisplayed()
+    }
+
+    // 행동 확인 질문: 질문이 heading이고 초점을 받는다. 답은 초안으로 저장되고 원래 요청에 붙어 한 번 다시 간다. 돌아가기는 작성 중인 답을 보존한다.
+    @Test
+    fun actionQuestionTakesFocusSavesDraftAndSendsAnswerWithTheOriginalRequest() {
+        val (flow, provider) = flowWithFirstResult(Question(InsufficientInfoFixture.QUESTION), InsufficientInfo(InsufficientInfoFixture.REASON))
+        show(flow)
+        waitForText(InsufficientInfoFixture.QUESTION)
+        assertHeading(InsufficientInfoFixture.QUESTION)
+        compose.onNodeWithText(InsufficientInfoFixture.QUESTION).assertIsFocused()
+        compose.onNode(hasSetTextAction() and hasText("알고 있는 답")).performTextInput(InsufficientInfoFixture.ANSWER)
+        compose.waitUntil(5_000) { flow.state.value.suggestionInput?.text == InsufficientInfoFixture.ANSWER }
+        compose.onNodeWithText(goBack).performScrollTo().assertHeightIsAtLeast(48.dp)
+            .assertClickLabel("목표 목록으로 돌아갑니다. 작성 중인 답은 보존합니다.")
+        compose.onNodeWithText("답하기").assertHeightIsAtLeast(48.dp).performScrollTo().clickAfterTyping()
+        waitForText(noticeTitle)
+        assertHeading(noticeTitle)
+        assertEquals(listOf(SuggestionKind.FIRST_ACTION, SuggestionKind.FIRST_ACTION), provider.requests.map { it.kind })
+        assertEquals(listOf(GoalAnswer(InsufficientInfoFixture.QUESTION, InsufficientInfoFixture.ANSWER)), provider.requests.last().actionAnswers)
+    }
+
+    // 최대 글꼴: 안내 제목·사유·질문이 본문에서 잘리지 않고, 돌아가기·답하기는 48dp 이상이다.
+    @Test
+    fun largestFontKeepsNoticeInBody() {
+        val (notice, _) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        show(notice, fontScale = 2f)
+        waitForText(noticeTitle)
+        compose.onNodeWithText(noticeTitle).performScrollTo()
+        assertFullyLaidOut(noticeTitle)
+        compose.onNodeWithText(InsufficientInfoFixture.REASON).performScrollTo()
+        assertFullyLaidOut(InsufficientInfoFixture.REASON)
+        compose.onNodeWithText(goBack).performScrollTo().assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun largestFontKeepsActionQuestionInBody() {
+        val (flow, _) = flowWithFirstResult(Question(InsufficientInfoFixture.QUESTION))
+        show(flow, fontScale = 2f)
+        waitForText(InsufficientInfoFixture.QUESTION)
+        assertFullyLaidOut(InsufficientInfoFixture.QUESTION)
+        compose.onNodeWithText("답하기").performScrollTo().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText(goBack).performScrollTo().assertHeightIsAtLeast(48.dp)
+    }
+
+    // 보충 입력과 새 정보로 한 번 재요청(#357)
+
+    private val supplementalAdd = "새 정보 추가"
+    private val supplementalConfirm = "확인하고 저장"
+    private val supplementalRequest = "새 정보로 다시 제안"
+    private val supplementalSaved = "보충 내용을 저장했어요."
+    private val supplementalTooLong = "추가 내용은 UTF-8 32KiB까지 저장할 수 있어요. 작성한 내용을 줄여 주세요. 현재 편집 내용은 화면에 남아 있어요."
+    private val supplementalField get() = compose.onNode(hasText("추가로 알려줄 내용") and hasSetTextAction())
+
+    private fun openSupplementalEditor() {
+        compose.onNodeWithText(supplementalAdd).performScrollTo().assertHeightIsAtLeast(48.dp)
+            .assertClickLabel("이 목표에 추가할 내용을 작성합니다. 저장만으로 AI에 보내지 않습니다.").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("추가로 알려줄 내용") and hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    // '새 정보 추가'를 누르면 초점이 입력란으로 옮겨지고, 입력은 초안으로만 자동 저장된다. 확인 전에는 다시 제안 버튼도 요청도 없다.
+    @Test
+    fun supplementalAddFocusesInputAndAutosavesDraftWithoutSending() {
+        val (flow, provider) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON), Action(second))
+        show(flow)
+        waitForText(noticeTitle)
+        compose.onAllNodes(hasText(supplementalRequest)).assertCountEquals(0)
+        openSupplementalEditor()
+        supplementalField.assertIsFocused()
+        supplementalField.performTextInput("직접 고른 자료가 있어요.")
+        compose.waitUntil(5_000) { flow.state.value.supplemental?.draftText == "직접 고른 자료가 있어요." }
+        assertEquals("", flow.state.value.supplemental?.confirmedText)
+        compose.onAllNodes(hasText(supplementalRequest)).assertCountEquals(0)
+        assertEquals(1, provider.requests.size)
+        compose.onNodeWithText("작성 중인 초안과 확인해 저장한 내용은 구분해 보관해요. 저장만으로 AI에 보내지 않아요.").assertExists()
+    }
+
+    // 확인해 저장하면 초점이 결과 문구로 옮겨지고, 그때서야 '새 정보로 다시 제안'이 나타난다. 누르면 확인한 내용만 담아 한 번 보낸다.
+    @Test
+    fun confirmingSavesMovesFocusToTheResultAndRequestsOnlyConfirmedInformation() {
+        val (flow, provider) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON), Action(second))
+        show(flow)
+        waitForText(noticeTitle)
+        openSupplementalEditor()
+        supplementalField.performTextInput("제가 첫 문단을 썼어요.")
+        compose.onNodeWithText(supplementalConfirm).assertHeightIsAtLeast(48.dp).performScrollTo().clickAfterTyping()
+        waitForText(supplementalSaved)
+        compose.onNodeWithText(supplementalSaved).assertIsFocused()
+        assertEquals("제가 첫 문단을 썼어요.", flow.state.value.supplemental?.confirmedText)
+        assertEquals(null, flow.state.value.supplemental?.draftText)
+        compose.onNodeWithText("이 안내 이후 새 정보를 저장했어요. 아직 다시 제안받지 않았어요.").assertExists()
+        compose.onNodeWithText("확인해 저장한 내용만 보내요. 편집 중인 초안은 보내지 않아요.").assertExists()
+        assertEquals(1, provider.requests.size)
+        compose.onNodeWithText(supplementalRequest).assertHeightIsAtLeast(48.dp)
+            .assertClickLabel("확인해 저장한 추가 내용으로 원래 요청을 한 번 이어갑니다. 작성 중인 초안은 보내지 않습니다.")
+            .performScrollTo().performClick()
+        waitForText(second.task)
+        assertEquals(listOf(SuggestionKind.FIRST_ACTION, SuggestionKind.FIRST_ACTION), provider.requests.map { it.kind })
+        assertEquals("제가 첫 문단을 썼어요.", provider.requests.last().supplementalText)
+    }
+
+    // 32 KiB를 넘으면 입력은 그대로 두고 iOS와 같은 문구를 알린다. 확인해도 저장하지 않고 결과 문구로 초점이 옮겨진다.
+    @Test
+    fun oversizedSupplementalInputKeepsTextAnnouncesAndFocusesTheMessage() {
+        val (flow, provider) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        show(flow)
+        waitForText(noticeTitle)
+        openSupplementalEditor()
+        val oversized = "가".repeat(11_000)
+        supplementalField.performTextInput(oversized)
+        assertAnnounced(supplementalTooLong)
+        compose.onNodeWithText(supplementalTooLong).assertExists()
+        supplementalField.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(oversized)))
+        compose.onNodeWithText(supplementalConfirm).performScrollTo().clickAfterTyping()
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText(supplementalTooLong).assertIsFocused() }.isSuccess }
+        assertEquals(null, flow.state.value.supplemental?.draftText)
+        assertEquals("", flow.state.value.supplemental?.confirmedText)
+        assertEquals(1, provider.requests.size)
+        compose.onAllNodes(hasText(supplementalRequest)).assertCountEquals(0)
+    }
+
+    // 화면을 다시 만들어도 저장하지 못한 입력을 잃지 않는다. 다시 만든 화면이 저장한 초안과 다르면 다시 저장한다.
+    @Test
+    fun recreatingTheScreenKeepsTheSupplementalDraft() {
+        val (flow, _) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { SmallnextTheme { CoreFlowScreen(flow) } }
+        waitForText(noticeTitle)
+        openSupplementalEditor()
+        // 첫 자동 저장을 거절해, 입력란에만 있고 저장되지 않은 초안이 회전 뒤에도 남아 다시 저장되는지 확인한다.
+        sql("CREATE TRIGGER reject_draft BEFORE INSERT ON app_metadata WHEN NEW.key LIKE 'supplemental_context:%' BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+        supplementalField.performTextInput("회전 전 초안")
+        compose.waitForIdle()
+        assertEquals(null, flow.state.value.supplemental?.draftText)
+        sql("DROP TRIGGER reject_draft")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("추가로 알려줄 내용") and hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        supplementalField.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("회전 전 초안")))
+        compose.waitUntil(5_000) { flow.state.value.supplemental?.draftText == "회전 전 초안" }
+    }
+
+    // 최대 글꼴: 입력 안내·버튼이 잘리지 않고 버튼은 48dp 이상이다.
+    @Test
+    fun largestFontKeepsSupplementalEditorInBody() {
+        val (flow, _) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        show(flow, fontScale = 2f)
+        waitForText(noticeTitle)
+        openSupplementalEditor()
+        val note = "작성 중인 초안과 확인해 저장한 내용은 구분해 보관해요. 저장만으로 AI에 보내지 않아요."
+        compose.onNodeWithText(note).performScrollTo()
+        assertFullyLaidOut(note)
+        compose.onNodeWithText(supplementalConfirm).performScrollTo().assertHeightIsAtLeast(48.dp)
     }
 }
