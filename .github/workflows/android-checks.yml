@@ -70,11 +70,15 @@ jobs:
           distribution: temurin
           java-version: ${{ steps.tools.outputs.java }}
           cache: ${{ inputs.use-cache && 'gradle' || '' }}
+          # build job과 같은 키를 쓰면 build job이 먼저 캐시를 저장해서, 기기 테스트용 의존성(UTP)이 빠진 캐시를 복원한다.
+          # 그러면 connectedDebugAndroidTest가 매번 Maven에서 받아 오고, 429가 오면 테스트 시작 전에 실패한다.
+          # 이 파일을 키에 넣어 device-tests가 자기 캐시를 따로 저장하게 한다.
           cache-dependency-path: |
             apps/android/**/*.gradle.kts
             apps/android/gradle.properties
             apps/android/gradle/libs.versions.toml
             apps/android/gradle/wrapper/gradle-wrapper.properties
+            .github/workflows/android-checks.yml
       - name: Install pinned Android SDK packages
         run: make android-sdk
       - name: Start emulator
