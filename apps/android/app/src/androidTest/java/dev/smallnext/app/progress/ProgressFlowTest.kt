@@ -2689,6 +2689,71 @@ class ProgressFlowTest {
         }
     }
 
+    @Test
+    fun testSupplementalInputPreservesOriginalContextProgressAndSameNamedGoalOnDeletion() = runBlocking {
+        val provider = ScriptedProvider(Action(first), Action(second), NoAction, InsufficientInfo(InsufficientInfoFixture.REASON))
+        val flow = makeFlow(provider)
+        flow.updateGoalInput(
+            GoalInput(
+                statement = "같은 목표", currentState = "기존 상태", blocker = "기존 막힘",
+                materialLinks = "https://example.com/original", materialExcerpt = "직접 고른 자료",
+            ),
+        )
+        flow.prepareGoal()
+        flow.awaitSuggestion()
+        val originalId = flow.goalId()
+        flow.confirmGoal("완료 기준")
+        flow.awaitSuggestion()
+        val card = flow.card()
+        flow.recordResult("원래 행동 결과", card.id)
+        flow.complete(card.id)
+        flow.awaitSuggestion()
+        flow.deferAction()
+        flow.awaitSuggestion()
+        val progress = flow.state.value.screen
+        val details = flow.state.value.goal
+        flow.updateSupplementalDraft("첫 목표 초안", originalId)
+        flow.confirmSupplementalContext("첫 목표 확인값", originalId)
+        flow.updateSupplementalDraft("수정 중", originalId)
+        // 보충 입력은 원래 맥락·진행·보류 목록을 바꾸지 않는다.
+        assertEquals(progress, flow.state.value.screen)
+        assertEquals(details?.statement, flow.state.value.goal?.statement)
+        assertEquals(details?.context, flow.state.value.goal?.context)
+        assertEquals(details?.deferredActions, flow.state.value.goal?.deferredActions)
+        startAnotherGoal(flow, "같은 목표")
+        flow.awaitSuggestion()
+        val otherId = flow.goalId()
+        assertNotEquals(originalId, otherId)
+        assertEquals("", flow.supplemental?.confirmedText)
+        flow.confirmSupplementalContext("다른 목표 확인값", otherId)
+        flow.updateSupplementalDraft("다른 목표 초안", otherId)
+        val otherContext = flow.supplemental
+        flow.startNewGoal()
+        val newInput = GoalInput(statement = "새 목표 초안", materialLinks = "https://example.com/original")
+        flow.updateGoalInput(newInput)
+        flow.selectGoal(originalId)
+        // 이름이 같아도 다른 목표의 입력은 선택한 목표에 들어가지 않는다.
+        assertTrue(failure { flow.updateSupplementalDraft("다른 목표의 늦은 입력", otherId) } != null)
+        assertEquals("수정 중", flow.supplemental?.draftText)
+        assertEquals(1, flow.state.value.goals.first().completedActionCount)
+        // 안내 메타데이터를 지우지 못하면 삭제 전체를 되돌린다.
+        probe.execSQL(
+            "CREATE TRIGGER reject_context_delete BEFORE DELETE ON app_metadata WHEN OLD.`key` = 'supplemental_context:$originalId' " +
+                "BEGIN SELECT RAISE(ABORT, 'test failure'); END",
+        )
+        assertTrue(failure { flow.deleteGoal(originalId, confirmed = true) } != null)
+        assertEquals(flow.supplemental, makeFlow(provider).supplemental)
+        assertEquals(progress, flow.state.value.screen)
+        probe.execSQL("DROP TRIGGER reject_context_delete")
+        flow.deleteGoal(originalId, confirmed = true)
+        assertEquals(newInput, flow.state.value.goalInput)
+        flow.selectGoal(otherId)
+        val reopened = makeFlow(provider)
+        assertEquals(otherContext, reopened.supplemental)
+        assertEquals(listOf(otherId), reopened.state.value.goals.map { it.id })
+        assertEquals(4, provider.requests.size)
+    }
+
     // AI 전송 동의·기기 기록 전체 삭제(#359)
 
     /** iOS `testDeleteAllGoalsClearsGoalsRecordsAndDrafts`와 같은 결과다. 목표별 키와 새 목표 입력 키를 모두 지운다. */

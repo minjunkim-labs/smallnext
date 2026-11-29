@@ -266,10 +266,12 @@ class ServerSuggestionFlowTest {
         assertTrue("${flow.state.value.screen}", flow.state.value.screen is ProgressScreen.InsufficientInfo)
         flow.confirmSupplementalContext("다른 목표의 보내면 안 되는 내용", flow.state.value.goal!!.id)
         flow.startNewGoal()
-        flow.updateGoalInput(GoalInput(statement = "과거 경력 사실 정리", currentState = "확인 가능한 자료와 추가로 답할 내용이 없어요."))
+        flow.updateGoalInput(
+            GoalInput(statement = InsufficientInfoFixture.INPUT_GOAL, currentState = InsufficientInfoFixture.INPUT_STATE, blocker = InsufficientInfoFixture.INPUT_BLOCKER),
+        )
         flow.prepareGoal()
         flow.awaitSuggestion()
-        flow.confirmGoal("과거 경력 사실 정리")
+        flow.confirmGoal(InsufficientInfoFixture.INPUT_GOAL)
         flow.awaitSuggestion()
         val goalId = flow.state.value.goal!!.id
         flow.confirmSupplementalContext(InsufficientInfoFixture.SUPPLEMENTAL_CONFIRMED, goalId)
@@ -286,6 +288,14 @@ class ServerSuggestionFlowTest {
         assertEquals("/v1/suggestions", path)
         assertEquals("first_action", input["request_kind"].asString)
         assertEquals(availableOf(previous) + fact, availableOf(input))
+        // 공유 fixture `input`에 `available_fact` 하나를 더한 값과 같다.
+        assertEquals(InsufficientInfoFixture.INPUT_GOAL, input["goal"].asString)
+        assertEquals(InsufficientInfoFixture.INPUT_BLOCKER, input["current_blocker"].asString)
+        assertEquals(
+            listOf("확정 완료 조건: ${InsufficientInfoFixture.INPUT_GOAL}", "현재 상태: ${InsufficientInfoFixture.INPUT_STATE}", fact),
+            availableOf(input),
+        )
+        assertEquals(listOf(InsufficientInfoFixture.INPUT_GOAL), input["remaining_work"].asJsonArray.map { it.asString })
         assertEquals(previous["remaining_work"], input["remaining_work"])
         assertEquals(previous["completed_ids"], input["completed_ids"])
         // 확인하지 않은 초안과 다른 목표의 확인값은 본문 어디에도 없다.

@@ -429,7 +429,7 @@ internal fun CoreFlowScreen(
                         SuggestionStatus(R.string.preparing_next_action, target.problem, flow, run)
                     }
                     is ProgressScreen.OnHold -> OnHoldContent(target, flow, run, resume)
-                    is ProgressScreen.InsufficientInfo -> InsufficientInfoContent(target, state, flow, run, announce) { showingGoals = true }
+                    is ProgressScreen.InsufficientInfo -> InsufficientInfoContent(target, state, flow, run, announce, clearProblem = { goalInputProblem = null }) { showingGoals = true }
                     is ProgressScreen.ActionQuestion -> ActionQuestionContent(target, state.suggestionInput, flow, run, save) { showingGoals = true }
                     is ProgressScreen.StoppedGoal -> StoppedGoalContent(target.card)
                 }
@@ -755,6 +755,7 @@ private fun InsufficientInfoContent(
     flow: ProgressFlow,
     run: (suspend () -> Unit) -> Unit,
     announce: (String) -> Unit,
+    clearProblem: () -> Unit,
     openGoals: () -> Unit,
 ) {
     val notice = screen.notice
@@ -764,7 +765,8 @@ private fun InsufficientInfoContent(
     val resources = LocalResources.current
     val focus = remember { FocusRequester() }
     var editing by rememberSaveable(goalId) { mutableStateOf(supplemental?.draftText != null) }
-    val text = rememberTextFieldState(supplemental?.draftText ?: supplemental?.confirmedText.orEmpty())
+    // 목표가 바뀌면 입력 상태도 새로 만든다. 전환 중 사라지는 화면이 다른 목표의 글자를 이 목표의 초안으로 저장하지 않게 한다.
+    val text = key(goalId) { rememberTextFieldState(supplemental?.draftText ?: supplemental?.confirmedText.orEmpty()) }
     // 0은 결과 문구가 없다는 뜻이다. 같은 문구가 이어져도 초점을 다시 옮기도록 번호를 함께 올린다.
     var feedback by rememberSaveable(goalId) { mutableStateOf(0) }
     var feedbackSerial by rememberSaveable(goalId) { mutableStateOf(0) }
@@ -809,6 +811,7 @@ private fun InsufficientInfoContent(
                     saved = supplemental?.draftText ?: supplemental?.confirmedText.orEmpty(),
                     flow = flow,
                     onFeedback = showFeedback,
+                    onConfirm = clearProblem,
                     onSaved = {
                         editing = false
                         showFeedback(R.string.supplemental_saved, true)

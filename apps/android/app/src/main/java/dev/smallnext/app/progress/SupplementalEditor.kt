@@ -39,6 +39,8 @@ internal fun SupplementalEditor(
     saved: String,
     flow: ProgressFlow,
     onFeedback: (message: Int, focus: Boolean) -> Unit,
+    /** '확인하고 저장'을 누를 때 이전 오류 문구를 지우려고 부른다. */
+    onConfirm: () -> Unit,
     onSaved: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -77,6 +79,7 @@ internal fun SupplementalEditor(
         CommandButton(R.string.supplemental_confirm) {
             // 입력을 마치고 확인하므로 키보드를 닫는다. 남은 키보드가 결과 문구와 다음 버튼을 가리지 않게 한다.
             focusManager.clearFocus()
+            onConfirm()
             val value = text.text.toString()
             saving(true, onSaved) { flow.confirmSupplementalContext(value, goalId) }
         }
