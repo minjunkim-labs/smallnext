@@ -121,6 +121,19 @@ jobs:
           exit 1
       - name: Test Room persistence
         run: make android-device-check
+      - name: Generate dependency verification metadata (temporary, #365)
+        run: |
+          cd apps/android
+          ./gradlew --no-daemon --no-build-cache --rerun-tasks \
+            --write-verification-metadata sha256 \
+            assembleDebug assembleDebugAndroidTest lintDebug testDebugUnitTest connectedDebugAndroidTest
+          wc -l gradle/verification-metadata.xml
+      - name: Upload generated verification metadata (temporary, #365)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gradle-verification-metadata
+          path: apps/android/gradle/verification-metadata.xml
+          retention-days: 3
       - name: Preserve failing device test reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
