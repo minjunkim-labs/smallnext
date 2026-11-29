@@ -1,5 +1,6 @@
 package dev.smallnext.app.progress
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
@@ -85,13 +87,13 @@ class ConsentScreenTest {
         return flow
     }
 
-    private fun show(
+    private fun content(
         flow: ProgressFlow,
         consent: AIConsent? = this.consent,
         url: String? = privacy,
         fontScale: Float? = null,
         account: AccountDeletion? = null,
-    ) = compose.setContent {
+    ): @Composable () -> Unit = {
         val density = LocalDensity.current
         val links = object : UriHandler {
             override fun openUri(uri: String) {
@@ -102,6 +104,14 @@ class ConsentScreenTest {
             CoreFlowApp(CompletableDeferred(flow), consent, url, account = { account })
         }
     }
+
+    private fun show(
+        flow: ProgressFlow,
+        consent: AIConsent? = this.consent,
+        url: String? = privacy,
+        fontScale: Float? = null,
+        account: AccountDeletion? = null,
+    ) = compose.setContent(content(flow, consent, url, fontScale, account))
 
     private fun sql(statement: String) = database.openHelper.writableDatabase.execSQL(statement)
 
@@ -166,11 +176,15 @@ class ConsentScreenTest {
 
         @Volatile var beforeDelete: () -> Unit = {}
 
+        /** 주면 서버 응답을 기다리는 것처럼 [CompletableDeferred.complete]할 때까지 삭제가 끝나지 않는다. */
+        @Volatile var hold: CompletableDeferred<Unit>? = null
+
         override fun exists() = present
 
         override suspend fun delete() {
             deletions++
             beforeDelete()
+            hold?.await()
             if (failing) throw SuggestionException(SuggestionFailure.UNAVAILABLE)
             present = false
         }
@@ -524,6 +538,100 @@ class ConsentScreenTest {
         waitForText(accountDeleted)
         assertEquals(1, account.deletions)
         compose.onNodeWithText(accountButton).assertDoesNotExist()
+        assertFalse(consent.isGranted())
+    }
+
+    private val deleting = "삭제하는 중"
+    private val storageFailed = "저장하지 못했어요. 다시 시도해 주세요."
+
+    // 서버 응답을 기다리는 동안 화면이 다시 만들어져도(회전 등) '삭제하는 중'이 남고, 동의·삭제 버튼은 눌리지 않으며, 결과가 새 화면에 나온다.
+    // 삭제 상태를 화면이 갖던 때(#445 리뷰)는 새 화면의 버튼이 다시 켜지고 결과 문구가 나오지 않았다.
+    @Test
+    fun accountDeletionInProgressSurvivesRecreatingTheScreen() {
+        val account = FakeAccount().apply { hold = CompletableDeferred() }
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent(content(flowWithGoal(), account = account))
+        waitForText(accountButton)
+        click(accountButton)
+        waitForText(accountDialogTitle)
+        tap("삭제")
+        waitForText(deleting)
+        compose.waitUntil(5_000) { account.deletions == 1 }
+
+        restoration.emulateSavedInstanceStateRestore()
+        waitForText(deleting)
+        // 세션 확인을 마치면 삭제 버튼이 다시 보이지만 삭제 중이라 눌리지 않는다.
+        waitForText(accountButton)
+        assertTrue(compose.onAllNodes(hasText(agree) and isEnabled()).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodes(hasText(accountButton) and isEnabled()).fetchSemanticsNodes().isEmpty())
+
+        account.hold?.complete(Unit)
+        waitForText(accountDeleted)
+        waitUntilFocused(accountDeleted)
+        waitUntilGone(deleting)
+        assertEquals(1, account.deletions)
+        assertFalse(account.exists())
+        compose.onNodeWithText(accountButton).assertDoesNotExist()
+        assertFalse(consent.isGranted())
+    }
+
+    // 삭제가 끝난 뒤 화면이 다시 만들어져도 결과 문구가 남는다.
+    @Test
+    fun deletionResultSurvivesRecreatingTheScreen() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent(content(flowWithGoal()))
+        waitForText(deleteButton)
+        click(deleteButton)
+        waitForText(dialogTitle)
+        tap("삭제")
+        waitForText(deleted)
+
+        restoration.emulateSavedInstanceStateRestore()
+        waitForText(deleted)
+        compose.onNodeWithText(deleting).assertDoesNotExist()
+    }
+
+    // 동의 화면의 결과 문구는 그 화면을 떠나면 사라진다. 동의했다가 다시 철회해 돌아오면 이전 결과 없이 처음 화면이다.
+    @Test
+    fun resultIsClearedAfterAgreeingAndWithdrawingAgain() {
+        show(flowWithGoal())
+        waitForText(deleteButton)
+        click(deleteButton)
+        waitForText(dialogTitle)
+        tap("삭제")
+        waitForText(deleted)
+        click(agree)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록")).fetchSemanticsNodes().isNotEmpty() }
+        click("목표 목록")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
+        click("AI 전송 동의 철회")
+        waitForText(title)
+        compose.onNodeWithText(deleted).assertDoesNotExist()
+    }
+
+    // 철회를 저장하지 못한 실패는 화면이 다시 만들어져도 목록에 남는다. 동의는 그대로다.
+    @Test
+    fun withdrawalFailureSurvivesRecreatingTheScreen() {
+        consent.grant()
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent(content(flowWithGoal()))
+        waitForText(first.task)
+        click("목표 목록")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
+        store.failing = true
+        click("AI 전송 동의 철회")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(storageFailed)).fetchSemanticsNodes().isNotEmpty() }
+
+        restoration.emulateSavedInstanceStateRestore()
+        // 열려 있던 목록이 다시 나오고 철회 실패가 그 안에 남는다.
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(storageFailed)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(title).assertDoesNotExist()
+        assertTrue(consent.isGranted())
+        // 저장소가 돌아오면 다시 철회할 수 있다.
+        store.failing = false
+        click("AI 전송 동의 철회")
+        waitForText(title)
         assertFalse(consent.isGranted())
     }
 
