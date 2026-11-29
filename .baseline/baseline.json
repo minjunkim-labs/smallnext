@@ -667,7 +667,7 @@
       "sha256": "be9bb5adbfed5a924d05625197af43dcd48aef4099b264d1fef58c580db5494b"
     },
     "AGENTS.md": {
-      "block_sha256": "1492f3d676395887479dd805ead043f844f85a235fe152fa9995de8fbc617cb7"
+      "block_sha256": "6f6baacc1beeeac6a91e6613cfdb4330063f3375efe3b5fc7a65fda861cfd19c"
     },
     "CLAUDE.md": {
       "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"
@@ -691,5 +691,5 @@
   "profiles": [
     "ops"
   ],
-  "version": "2.4.1"
+  "version": "2.5.0"
 }
