@@ -61,6 +61,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -151,7 +152,6 @@ class CoreFlowScreenTest {
         return a.right.value <= b.left.value + slack || b.right.value <= a.left.value + slack ||
             a.bottom.value <= b.top.value + slack || b.bottom.value <= a.top.value + slack
     }
-
 
     /**
      * 모든 글자가 줄 수 제한·말줄임 없이 제약 안에 배치됐는지 확인한다.
@@ -345,7 +345,7 @@ class CoreFlowScreenTest {
 
     // 큰 글꼴: 머리 버튼이 제목과 겹치지 않고 하단 고정 버튼을 본문으로 옮긴다. 최대 배율에서 카드 글자가 잘리지 않는다.
     @Test
-    fun largestFontStacksHeaderAndMovesCompleteIntoBody() {
+    fun largestFontKeepsHeaderApartAndMovesCompleteIntoBody() {
         val provider = ScriptedProvider(Action(first))
         val flow = flow(goalPreparing(provider))
         runBlocking {
@@ -357,7 +357,7 @@ class CoreFlowScreenTest {
         show(flow, fontScale = 2f)
         waitForText(first.task)
         compose.onNodeWithTag(PINNED_COMMANDS).assertDoesNotExist()
-        // 한 줄에 들어가는 넓은 화면이면 한 줄로 두므로 쌓였는지가 아니라 겹치지 않는지를 본다.
+        // 이 화면 폭에서 한 줄이든 쌓든 서로 겹치지 않는지를 본다. 배치 선택은 위의 폭 테스트가 본다.
         for (label in listOf("목표 목록", "목표 보기")) {
             val title = bounds("Smallnext")
             val button = bounds(label)
@@ -370,7 +370,32 @@ class CoreFlowScreenTest {
         waitForText("다음 행동 대기")
     }
 
-    // 머리의 제목·'목표 목록'·'목표 보기'는 320dp 폭에서 글꼴 배율 1.0~1.49 어디서나 한 줄 글자가 잘리거나 줄바꿈되지 않고 서로 겹치지 않는다.
+    // 머리는 한 줄에 들어가면 한 줄로 두고, 모자라면 위에서 아래로 쌓는다(제목, '목표 목록', '목표 보기' 순서).
+    // 폭만 바꿔 두 배치를 모두 본다. 항상 쌓거나 항상 한 줄이 되는 회귀를 잡는다.
+    @Test
+    fun headerStaysInOneRowWhenItFitsAndStacksInOrderWhenItDoesNot() {
+        val flow = flowWithCard(first)
+        val width = mutableStateOf(600.dp)
+        compose.setContent { SmallnextTheme { Box(Modifier.width(width.value)) { CoreFlowScreen(flow, false) } } }
+        waitForText(first.task)
+        val labels = listOf("Smallnext", "목표 목록", "목표 보기")
+        val title = bounds("Smallnext")
+        for (label in labels.drop(1)) {
+            val button = bounds(label)
+            assertTrue("넓으면 한 줄: $label", button.top < title.bottom && title.top < button.bottom)
+        }
+
+        compose.runOnIdle { width.value = 200.dp }
+        compose.waitForIdle()
+        var previous = bounds(labels.first())
+        for (label in labels.drop(1)) {
+            val box = bounds(label)
+            assertTrue("좁으면 쌓는다: $label 위쪽 ${box.top} 앞 항목 아래쪽 ${previous.bottom}", box.top.value >= previous.bottom.value - 0.01f)
+            previous = box
+        }
+    }
+
+    // 머리의 제목·'목표 목록'·'목표 보기'는 320dp 폭에서 글꼴 배율 1.0, 1.15, 1.3, 1.4, 1.49 각각에서 한 줄 글자가 잘리거나 줄바꿈되지 않고 서로 겹치지 않는다.
     // 한 줄에 모자라면 세로로 쌓는다. 1.5 이상은 위 테스트가 본다.
     @Test
     fun headerKeepsTitleAndBothButtonsWholeAt320dpUpToTheLargeFontThreshold() {
@@ -1274,9 +1299,7 @@ class CoreFlowScreenTest {
         assertEquals(0L, count("SELECT COUNT(*) FROM goal WHERE status = 'stopped'"))
     }
 
-    // 목표를 옮기거나 중단하는 명령(goalCommand)은 보이는 카드의 저장하지 못한 입력을 먼저 저장한다.
-
-    /** 둘째 목표의 현재 행동에서 초안 '가'가 저장된 뒤 고친 '가나'가 저장되지 않은 상태로 만든다. [rejecting]이면 저장을 계속 막는다. */
+    /** 목표를 옮기거나 중단하는 명령(goalCommand)은 보이는 카드의 저장하지 못한 입력을 먼저 저장한다. 둘째 목표의 현재 행동에서 초안 '가'가 저장된 뒤 고친 '가나'가 저장되지 않은 상태로 만든다. [rejecting]이면 저장을 계속 막는다. */
     private fun leaveUnsavedDraft(rejecting: Boolean) {
         resultField.performScrollTo().performTextInput("가")
         compose.waitUntil(5_000) { count("SELECT COUNT(*) FROM action_note WHERE is_draft AND body = '가'") == 1L }
@@ -1338,6 +1361,17 @@ class CoreFlowScreenTest {
         compose.onNodeWithText("가나").assertExists()
     }
 
+    /**
+     * 막힌 명령이 실행되지 않았음을 확인하기 전에 기다린다. 화면의 명령 잠금과 입출력 코루틴은 흐름의 순서 장벽(retrySuggestion)이
+     * 기다려 주지 않아서, 명령이 늦게 실행돼도 단언이 먼저 끝나 통과하지 않도록 실제 시간으로 잠시 더 둔다.
+     */
+    private fun settleAfterBlockedCommand(flow: ProgressFlow) {
+        compose.waitForIdle()
+        runBlocking { delay(1_000) }
+        runBlocking { flow.retrySuggestion() }
+        compose.waitForIdle()
+    }
+
     // 저장하지 못하면 명령을 실행하지 않는다. 목표를 옮기지도 중단하지도 않고 마지막에 저장한 초안이 남는다.
     @Test
     fun goalCommandsDoNotRunWhenTheUnsavedDraftCannotBeSaved() {
@@ -1350,9 +1384,7 @@ class CoreFlowScreenTest {
         openGoalList()
         awaitGoalListSheet()
         goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitForIdle()
-        runBlocking { flow.retrySuggestion() }
-        compose.waitForIdle()
+        settleAfterBlockedCommand(flow)
         assertEquals(goalId, flow.state.value.goal?.id)
         compose.onAllNodes(hasText("목표 목록") and isHeading).assertCountEquals(1)
         compose.onNodeWithText("닫기").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
@@ -1361,9 +1393,7 @@ class CoreFlowScreenTest {
         openGoalView()
         awaitGoalViewSheet()
         compose.onNode(hasText("목표 중단") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitForIdle()
-        runBlocking { flow.retrySuggestion() }
-        compose.waitForIdle()
+        settleAfterBlockedCommand(flow)
         assertEquals(0L, count("SELECT COUNT(*) FROM goal WHERE status = 'stopped'"))
         assertEquals(third.task, flow.currentCard().task)
         assertEquals(0L, savedDraftCount)
