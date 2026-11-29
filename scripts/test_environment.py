@@ -60,8 +60,8 @@ class EnvironmentTests(unittest.TestCase):
         app = (ROOT / "apps/android/app/build.gradle.kts").read_text()
         major, minor = pins["android_platform"].split(".")
         self.assertEqual(major, pins["android_compile_sdk"])
-        self.assertIn(f'version = release({major}) {{', app)
-        self.assertIn(f'minorApiLevel = {minor}', app)
+        # minorApiLevel = 1이 10 같은 다른 값이나 다른 블록·주석의 글자와 섞이지 않게 한 블록 안에서 숫자 전체를 비교한다.
+        self.assertRegex(app, rf'(?m)^\s*version = release\({major}\) \{{[^}}]*^\s*minorApiLevel = {minor}$')
         self.assertIn(f'buildToolsVersion = "{pins["android_build_tools"]}"', app)
         dockerfile = (ROOT / "services/api/Dockerfile").read_text()
         self.assertIn(f'FROM rust:{environment.rust_version()}-bookworm@sha256:', dockerfile)
