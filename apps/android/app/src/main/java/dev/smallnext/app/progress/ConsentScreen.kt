@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.smallnext.app.R
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,27 +53,37 @@ import kotlinx.coroutines.withContext
  * 기기에 목표나 작성 중인 입력이 있으면 동의 없이도 모두 지울 수 있다. 진행 규칙은 [ProgressFlow]에 있다.
  */
 @Composable
-internal fun AIConsentScreen(flow: ProgressFlow, consent: AIConsent, privacyPolicyUrl: String?) {
+internal fun AIConsentScreen(flow: ProgressFlow, consent: AIConsent, privacyPolicyUrl: String?, account: AccountDeletion? = null) {
     val state by flow.state.collectAsState()
     AIConsentContent(
         hasLocalData = state.goals.isNotEmpty() || state.goalInput != GoalInput(),
         privacyPolicyUrl = privacyPolicyUrl,
         agree = consent::grant,
         deleteLocalData = { flow.deleteAllGoals(confirmed = true) },
+        account = account,
     )
 }
 
-/** [agree]는 동의를 저장하지 못하면 false를 돌려준다. 그때는 동의 화면에 남고 저장 실패를 알린다. */
+/**
+ * [agree]는 동의를 저장하지 못하면 false를 돌려준다. 그때는 동의 화면에 남고 저장 실패를 알린다.
+ * [account]에 서버 익명 계정의 세션이 있으면 삭제 버튼이 '목표·기록과 익명 계정 삭제'가 된다(#360). 기기 기록을 먼저 지우고
+ * 서버가 204로 답한 뒤에야 기기 세션이 지워진다. 계정 삭제가 실패하면 버튼이 남아 다시 시도할 수 있다.
+ */
 @Composable
 internal fun AIConsentContent(
     hasLocalData: Boolean,
     privacyPolicyUrl: String?,
     agree: () -> Boolean,
     deleteLocalData: suspend () -> Unit,
+    account: AccountDeletion? = null,
 ) {
     val scope = rememberCoroutineScope()
     var confirming by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    // 세션 저장소(디스크·Keystore)는 메인 스레드 밖에서 읽는다. 읽는 동안(null)에는 삭제 버튼을 누를 수 없다. 기록만 지우고 계정을 남기지 않게 한다.
+    val sessionPresent by produceState<Boolean?>(if (account == null) false else null, account) { value = account != null && withContext(Dispatchers.IO) { account.exists() } }
+    var accountDeleted by rememberSaveable { mutableStateOf(false) }
+    val hasAccount = account != null && sessionPresent == true && !accountDeleted
     // 결과 문구의 문자열 리소스다. 같은 문구가 이어져도 초점을 다시 옮기도록 번호를 함께 올린다.
     var message by rememberSaveable { mutableStateOf(0) }
     var messageSerial by rememberSaveable { mutableStateOf(0) }
@@ -101,8 +113,11 @@ internal fun AIConsentContent(
             enabled = !deleting,
             clickLabel = stringResource(R.string.ai_consent_agree_hint),
         ) { if (!agree()) show(R.string.storage_failed) }
-        if (hasLocalData) {
-            DestructiveButton(R.string.delete_device_data, enabled = !deleting) { confirming = true }
+        if (hasLocalData || hasAccount) {
+            DestructiveButton(
+                if (hasAccount) R.string.delete_account_data else R.string.delete_device_data,
+                enabled = !deleting && sessionPresent != null,
+            ) { confirming = true }
         }
         if (deleting) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -117,23 +132,45 @@ internal fun AIConsentContent(
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },
-            title = { Text(stringResource(R.string.delete_device_data_title)) },
+            title = { Text(stringResource(if (hasAccount) R.string.delete_account_data_title else R.string.delete_device_data_title)) },
             // 큰 글꼴에서 메시지가 잘리지 않게 스크롤한다.
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(stringResource(R.string.delete_device_data_message)) } },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(if (hasAccount) R.string.delete_account_data_message else R.string.delete_device_data_message))
+                }
+            },
             confirmButton = {
                 TextButton(
                     {
                         confirming = false
                         deleting = true
+                        // 누른 때의 안내에 맞춰 지운다. 삭제하는 동안 화면이 바뀌어도 같은 범위를 끝낸다.
+                        val withAccount = hasAccount
                         scope.launch {
                             try {
-                                // 시작한 삭제는 화면을 다시 만들어도 끝까지 실행한다.
-                                withContext(NonCancellable) { deleteLocalData() }
-                                show(R.string.device_data_deleted)
+                                // 시작한 삭제는 화면을 다시 만들어도 끝까지 실행한다. 기기 기록을 먼저 지운다.
+                                val result = withContext(NonCancellable) {
+                                    try {
+                                        deleteLocalData()
+                                    } catch (error: CancellationException) {
+                                        throw error
+                                    } catch (_: Exception) {
+                                        return@withContext R.string.deletion_failed
+                                    }
+                                    if (!withAccount || account == null) return@withContext R.string.device_data_deleted
+                                    try {
+                                        account.delete()
+                                        R.string.account_deleted
+                                    } catch (error: CancellationException) {
+                                        throw error
+                                    } catch (_: Exception) {
+                                        R.string.account_deletion_failed
+                                    }
+                                }
+                                if (result == R.string.account_deleted) accountDeleted = true
+                                show(result)
                             } catch (error: CancellationException) {
                                 throw error
-                            } catch (_: Exception) {
-                                show(R.string.deletion_failed)
                             } finally {
                                 deleting = false
                             }

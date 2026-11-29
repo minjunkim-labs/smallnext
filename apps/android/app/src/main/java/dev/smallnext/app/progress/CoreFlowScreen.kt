@@ -141,9 +141,15 @@ private const val COMPACT_HEIGHT = 480
 /**
  * [consent]가 있으면(`android_server_ai` ON) 동의하기 전에는 동의 화면만 보인다. 동의를 철회하면 이 화면으로 돌아온다.
  * 없으면 기존 흐름 그대로다. [privacyPolicyUrl]은 검사를 마친 https 주소이고 없으면 링크를 보이지 않는다.
+ * [account]는 흐름을 연 뒤에 읽는다. 서버 익명 계정이 있으면 동의 화면의 삭제 버튼이 계정까지 지운다(#360).
  */
 @Composable
-fun CoreFlowApp(flow: Deferred<ProgressFlow>, consent: AIConsent? = null, privacyPolicyUrl: String? = null) {
+fun CoreFlowApp(
+    flow: Deferred<ProgressFlow>,
+    consent: AIConsent? = null,
+    privacyPolicyUrl: String? = null,
+    account: () -> AccountDeletion? = { null },
+) {
     val opened by produceState<Result<ProgressFlow>?>(null, flow) {
         value = try {
             Result.success(flow.await())
@@ -158,7 +164,7 @@ fun CoreFlowApp(flow: Deferred<ProgressFlow>, consent: AIConsent? = null, privac
     SmallnextTheme {
         Surface(Modifier.fillMaxSize()) {
             opened?.fold(
-                onSuccess = { ConsentGate(it, consent, privacyPolicyUrl) },
+                onSuccess = { ConsentGate(it, consent, privacyPolicyUrl, account()) },
                 onFailure = {
                     Text(
                         stringResource(R.string.storage_error),
@@ -172,13 +178,13 @@ fun CoreFlowApp(flow: Deferred<ProgressFlow>, consent: AIConsent? = null, privac
 }
 
 @Composable
-private fun ConsentGate(flow: ProgressFlow, consent: AIConsent?, privacyPolicyUrl: String?) {
+private fun ConsentGate(flow: ProgressFlow, consent: AIConsent?, privacyPolicyUrl: String?, account: AccountDeletion?) {
     if (consent == null) {
         CoreFlowScreen(flow, privacyPolicyUrl = privacyPolicyUrl)
         return
     }
     val granted by consent.state.collectAsState()
-    if (granted) CoreFlowScreen(flow, privacyPolicyUrl = privacyPolicyUrl, consent = consent) else AIConsentScreen(flow, consent, privacyPolicyUrl)
+    if (granted) CoreFlowScreen(flow, privacyPolicyUrl = privacyPolicyUrl, consent = consent) else AIConsentScreen(flow, consent, privacyPolicyUrl, account)
 }
 
 @Composable

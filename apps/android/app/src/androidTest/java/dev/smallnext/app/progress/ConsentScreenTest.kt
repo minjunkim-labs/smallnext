@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -84,7 +85,13 @@ class ConsentScreenTest {
         return flow
     }
 
-    private fun show(flow: ProgressFlow, consent: AIConsent? = this.consent, url: String? = privacy, fontScale: Float? = null) = compose.setContent {
+    private fun show(
+        flow: ProgressFlow,
+        consent: AIConsent? = this.consent,
+        url: String? = privacy,
+        fontScale: Float? = null,
+        account: AccountDeletion? = null,
+    ) = compose.setContent {
         val density = LocalDensity.current
         val links = object : UriHandler {
             override fun openUri(uri: String) {
@@ -92,7 +99,7 @@ class ConsentScreenTest {
             }
         }
         CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale), LocalUriHandler provides links) {
-            CoreFlowApp(CompletableDeferred(flow), consent, url)
+            CoreFlowApp(CompletableDeferred(flow), consent, url, account = { account })
         }
     }
 
@@ -146,6 +153,28 @@ class ConsentScreenTest {
     private val deleted = "이 기기의 목표와 기록을 삭제했어요."
     private val failed = "삭제하지 못했어요. 다시 시도해 주세요."
     private val dialogTitle = "이 기기의 목표와 기록을 삭제할까요?"
+    private val accountButton = "목표·기록과 익명 계정 삭제"
+    private val accountDialogTitle = "목표·기록과 익명 계정을 삭제할까요?"
+    private val accountDeleted = "목표·기록과 익명 계정을 삭제했어요."
+    private val accountFailed = "이 기기의 목표와 기록은 삭제했지만 서버의 익명 계정은 삭제하지 못했어요. 잠시 후 다시 시도해 주세요."
+
+    /** 서버 익명 계정의 가짜다. 삭제하면 세션이 없어지고, [failing]이면 세션을 남긴 채 실패한다. */
+    private class FakeAccount(@Volatile var present: Boolean = true) : AccountDeletion {
+        @Volatile var failing = false
+
+        @Volatile var deletions = 0
+
+        @Volatile var beforeDelete: () -> Unit = {}
+
+        override fun exists() = present
+
+        override suspend fun delete() {
+            deletions++
+            beforeDelete()
+            if (failing) throw SuggestionException(SuggestionFailure.UNAVAILABLE)
+            present = false
+        }
+    }
 
     // 동의 전에는 동의 화면만 나온다. 문구는 iOS와 같고, 제목은 heading이다. 동의하고 계속은 48dp 이상이고 동작 레이블이 있다.
     @Test
@@ -246,7 +275,7 @@ class ConsentScreenTest {
         click("목표 목록")
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText("AI 전송 동의 철회").performScrollTo().assertHeightIsAtLeast(48.dp)
-            .assertClickLabel("이후 목표와 자료를 AI로 보내지 않습니다. 동의 화면에서 기기의 기록을 삭제할 수 있습니다.")
+            .assertClickLabel("이후 목표와 자료를 AI로 보내지 않습니다. 동의 화면에서 기록과 익명 계정을 삭제할 수 있습니다.")
         click("AI 전송 동의 철회")
         waitForText(title)
         assertFalse(store.value)
@@ -392,5 +421,123 @@ class ConsentScreenTest {
         compose.onNodeWithText(agree).performScrollTo().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithText(deleteButton).performScrollTo().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithText("개인정보 처리방침").performScrollTo().assertHeightIsAtLeast(48.dp)
+    }
+
+    // 익명 세션이 있으면 삭제 버튼이 '목표·기록과 익명 계정 삭제'가 된다. 기기 기록을 먼저 지운 뒤 서버 계정을 지우고, 결과 문구가 초점을 받는다.
+    // iOS testAccountDeletionNeverSignsUpAndKeepsTheSessionUntilTheServerDeletes의 화면 흐름이다.
+    @Test
+    fun accountVariantDeletesDeviceRecordsThenTheAccount() {
+        val account = FakeAccount()
+        var recordsLeftWhenAccountWasDeleted = -1L
+        account.beforeDelete = { recordsLeftWhenAccountWasDeleted = count("SELECT COUNT(*) FROM goal") }
+        show(flowWithGoal(), account = account)
+        waitForText(accountButton)
+        compose.onNodeWithText(deleteButton).assertDoesNotExist()
+        compose.onNodeWithText(accountButton).performScrollTo().assertHeightIsAtLeast(48.dp)
+        click(accountButton)
+        waitForText(accountDialogTitle)
+        compose.onNodeWithText(
+            "모든 목표의 행동·결과·입력·완료 기록과 작성 중인 목표를 지우고, 서버의 익명 계정과 AI 사용 횟수도 지워요. 삭제 후에는 복구할 수 없어요.",
+        ).assertExists()
+        compose.onNodeWithText("삭제").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("취소").assertHeightIsAtLeast(48.dp)
+        // 취소하면 아무것도 지우지 않는다.
+        tap("취소")
+        waitUntilGone(accountDialogTitle)
+        assertEquals(1L, count("SELECT COUNT(*) FROM goal"))
+        assertEquals(0, account.deletions)
+
+        click(accountButton)
+        waitForText(accountDialogTitle)
+        tap("삭제")
+        waitForText(accountDeleted)
+        waitUntilFocused(accountDeleted)
+        assertEquals(0L, recordsLeftWhenAccountWasDeleted)
+        assertEquals(1, account.deletions)
+        assertFalse(account.exists())
+        assertEquals(0L, count("SELECT COUNT(*) FROM goal"))
+        // 기록도 계정도 없으므로 삭제 버튼은 사라진다. 동의는 하지 않았다.
+        compose.onNodeWithText(accountButton).assertDoesNotExist()
+        compose.onNodeWithText(deleteButton).assertDoesNotExist()
+        assertFalse(consent.isGranted())
+    }
+
+    // 서버 계정 삭제가 실패하면 이 기기의 기록은 지운 채 안내하고 버튼이 남는다. 다시 시도하면 지운다.
+    @Test
+    fun accountDeletionFailureKeepsTheButtonAndCanBeRetried() {
+        val account = FakeAccount().apply { failing = true }
+        show(flowWithGoal(), account = account)
+        waitForText(accountButton)
+        click(accountButton)
+        waitForText(accountDialogTitle)
+        tap("삭제")
+        waitForText(accountFailed)
+        waitUntilFocused(accountFailed)
+        assertEquals(0L, count("SELECT COUNT(*) FROM goal"))
+        assertEquals(1, account.deletions)
+        assertTrue(account.exists())
+        compose.onNodeWithText(accountButton).assertExists()
+
+        account.failing = false
+        click(accountButton)
+        waitForText(accountDialogTitle)
+        tap("삭제")
+        waitForText(accountDeleted)
+        waitUntilFocused(accountDeleted)
+        assertEquals(2, account.deletions)
+        assertFalse(account.exists())
+        compose.onNodeWithText(accountButton).assertDoesNotExist()
+    }
+
+    // 세션이 없으면 계정을 지우려 하지 않고, 버튼은 기기 기록 삭제다.
+    @Test
+    fun withoutASessionTheDeviceVariantNeverTouchesTheAccount() {
+        val account = FakeAccount(present = false)
+        show(flowWithGoal(), account = account)
+        // 세션을 확인하는 동안에는 버튼을 누를 수 없다.
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(deleteButton) and isEnabled()).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText(accountButton).assertDoesNotExist()
+        click(deleteButton)
+        waitForText(dialogTitle)
+        tap("삭제")
+        waitForText(deleted)
+        assertEquals(0, account.deletions)
+        assertEquals(0L, count("SELECT COUNT(*) FROM goal"))
+    }
+
+    // 동의를 철회한 뒤에도 계정을 지울 수 있다. 기록이 없어도 계정이 있으면 버튼이 있다.
+    @Test
+    fun accountCanBeDeletedAfterWithdrawingConsent() {
+        consent.grant()
+        val account = FakeAccount()
+        show(emptyFlow(), account = account)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록")).fetchSemanticsNodes().isNotEmpty() }
+        click("목표 목록")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
+        click("AI 전송 동의 철회")
+        waitForText(title)
+        assertFalse(consent.isGranted())
+        waitForText(accountButton)
+        click(accountButton)
+        waitForText(accountDialogTitle)
+        tap("삭제")
+        waitForText(accountDeleted)
+        assertEquals(1, account.deletions)
+        compose.onNodeWithText(accountButton).assertDoesNotExist()
+        assertFalse(consent.isGranted())
+    }
+
+    // 최대 글꼴에서도 계정 삭제 문구가 잘리지 않고 버튼은 48dp 이상이다.
+    @Test
+    fun largestFontKeepsAccountDeletionUsable() {
+        show(flowWithGoal(), fontScale = 2f, account = FakeAccount())
+        waitForText(accountButton)
+        compose.onNodeWithText(accountButton).performScrollTo().assertHeightIsAtLeast(48.dp)
+        click(accountButton)
+        waitForText(accountDialogTitle)
+        tap("삭제")
+        waitForText(accountDeleted)
+        compose.onNodeWithText(accountDeleted).performScrollTo()
+        assertFullyLaidOut(accountDeleted)
     }
 }
