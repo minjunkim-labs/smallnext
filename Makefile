@@ -52,8 +52,8 @@ android-check:
 
 android-device-check:
 	python3 scripts/environment.py android
-	# TEMP-DIAGNOSTIC: 간헐 실패를 잡으려고 같은 에뮬레이터에서 4번 돌린다(3·4번째는 CPU 부하를 준다). 병합 전에 되돌린다.
-	nproc; cd apps/android && failed=0; for pass in 1 2 3 4; do echo "== device test pass $$pass =="; if [ $$pass -ge 3 ]; then (yes > /dev/null &); (yes > /dev/null &); fi; ./gradlew --no-daemon --parallel --build-cache connectedDebugAndroidTest || failed=1; pkill -x yes || true; done; exit $$failed
+	# TEMP-DIAGNOSTIC: 복원한 Gradle 캐시에 기기 테스트 의존성이 다 들어 있는지 --offline으로 확인하고, 이어서 온라인으로 한 번 돌린다. 병합 전에 되돌린다.
+	cd apps/android && failed=0; echo "== offline pass =="; ./gradlew --offline --no-daemon --parallel --build-cache connectedDebugAndroidTest || echo "OFFLINE-PASS-FAILED"; echo "== online pass =="; ./gradlew --no-daemon --parallel --build-cache connectedDebugAndroidTest || failed=1; exit $$failed
 
 api-image-build:
 	docker buildx build --load --progress plain --file services/api/Dockerfile --tag smallnext-api:ci $(IMAGE_BUILD_ARGS) .
