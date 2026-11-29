@@ -55,6 +55,11 @@ jobs:
           printf 'Android build cache enabled: %s; exact Gradle hit: %s\n' "$CACHE_ENABLED" "${CACHE_HIT:-false}" >> "$GITHUB_STEP_SUMMARY"
 
   device-tests:
+    # TEMPORARY EXPERIMENT: 통과율을 한 번에 재려고 같은 job을 6번 병렬로 돌린다. 확인 뒤 되돌린다.
+    strategy:
+      fail-fast: false
+      matrix:
+        rep: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
