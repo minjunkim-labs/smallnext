@@ -189,6 +189,33 @@ val reportDeviceTestFailures = tasks.register("reportDeviceTestFailures") {
         if (failed.isNotEmpty()) {
             println("[device-tests] 결과 폴더 파일: " + outputs.take(30).joinToString { "${it.name} ${it.length()}B" })
         }
+        // TEMPORARY DIAGNOSTIC: 실패 때 에뮬레이터 시스템 로그(ANR·프로세스 종료·메모리 부족)와 실패 테스트 logcat의 관련 줄을 남긴다. 원인을 찾은 뒤 되돌린다.
+        if (failed.isNotEmpty()) {
+            val adb = (System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT"))?.let { "$it/platform-tools/adb" }
+            fun adbLines(vararg args: String): List<String> = runCatching {
+                val process = ProcessBuilder(listOf(adb!!) + args).redirectErrorStream(true).start()
+                val lines = process.inputStream.bufferedReader().readLines()
+                process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)
+                lines
+            }.getOrElse { listOf("adb 실패: ${it.message}") }
+            val interesting = Regex("am_anr|am_crash|am_kill|am_proc_died|am_low_memory|lowmemory|lmkd|ANR in|has died|Input dispatching|keyboard|inputmethod|InputMethod|not responding|FATAL|GC_|Slow|dropped|Davey")
+            listOf(listOf("-b", "events,crash,system"), listOf("-b", "main")).forEach { buffers ->
+                val lines = adbLines("logcat", "-d", "-v", "time", *buffers.toTypedArray()).filter { interesting.containsMatchIn(it) }
+                println("[device-tests] adb logcat ${buffers.joinToString(" ")} 관련 ${lines.size}줄(마지막 80줄)")
+                lines.takeLast(80).forEach { println("[device-tests]   $it") }
+            }
+            println("[device-tests] meminfo: " + adbLines("shell", "cat", "/proc/meminfo").take(4).joinToString(" / "))
+            println("[device-tests] loadavg: " + adbLines("shell", "cat", "/proc/loadavg").joinToString(" "))
+            failed.forEach { case ->
+                outputs.filter { it.name.contains("logcat") && it.name.contains(case.classname) && it.name.contains(case.method) }.forEach { log ->
+                    runCatching { log.readLines() }.onSuccess { all ->
+                        val hits = all.filter { interesting.containsMatchIn(it) }
+                        println("[device-tests] ${case.name} logcat 전체 ${all.size}줄, 관련 ${hits.size}줄(처음 40줄)")
+                        hits.take(40).forEach { println("[device-tests]   $it") }
+                    }
+                }
+            }
+        }
     }
 }
 tasks.matching { it.name == "connectedDebugAndroidTest" }.configureEach {
