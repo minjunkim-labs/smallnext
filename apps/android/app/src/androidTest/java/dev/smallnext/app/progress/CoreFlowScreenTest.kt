@@ -1430,4 +1430,184 @@ class CoreFlowScreenTest {
         assertFullyLaidOut(note)
         compose.onNodeWithText(supplementalConfirm).performScrollTo().assertHeightIsAtLeast(48.dp)
     }
+
+    // 저장하지 못한 입력은 목표를 옮기기 전에 다시 저장한다. 저장하지 못하면 옮기지 않고 입력을 둔다(#447, iOS `run(saving:)`).
+
+    private fun rejectInputWrites() = sql(
+        "CREATE TRIGGER reject_input BEFORE INSERT ON app_metadata " +
+            "WHEN NEW.key = 'goal_input' OR NEW.key LIKE 'suggestion_input:%' OR NEW.key LIKE 'supplemental_context:%' " +
+            "BEGIN SELECT RAISE(ABORT, 'test failure'); END",
+    )
+
+    private fun allowInputWrites() = sql("DROP TRIGGER reject_input")
+
+    /** 화면이 보낸 저장과 명령이 차례 대기열에서 모두 끝날 때까지 기다린다. */
+    private fun settle(flow: ProgressFlow) {
+        compose.waitForIdle()
+        runBlocking { flow.canRequestWithNewInformation() }
+        compose.waitForIdle()
+    }
+
+    /** 저장하지 못한 뒤에도 입력란의 글자는 그대로 남는다. */
+    private fun assertFieldText(label: String, text: String) =
+        compose.onNode(hasText(label) and hasSetTextAction())
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(text)))
+
+    private fun waitForGoalList() =
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록") and isHeading).fetchSemanticsNodes().size == 1 }
+
+    /** 목표 목록을 열어 '새 목표'를 누른다. 옮기지 못하면 목록은 열려 있다. */
+    private fun pressNewGoal(flow: ProgressFlow) {
+        openGoalList()
+        waitForGoalList()
+        compose.onNodeWithText("새 목표").performSemanticsAction(SemanticsActions.OnClick)
+        settle(flow)
+    }
+
+    /** 저장하지 못해 열려 있는 목록에서 저장이 돌아온 뒤 '새 목표'를 다시 눌러 옮긴다. */
+    private fun pressNewGoalAgain(flow: ProgressFlow) {
+        compose.onNodeWithText("새 목표").performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+        settle(flow)
+    }
+
+    // iOS testRunDoesNotMoveGoalWhenGoalInputDraftSaveFails
+    @Test
+    fun goalInputIsSavedBeforeSwitchingGoalsAndBlocksTheMoveWhenItCannotBeSaved() {
+        val flow = flowWithTwoGoals()
+        runBlocking { flow.startNewGoal() }
+        show(flow)
+        waitForText("목표를 한 문장으로 적어 주세요.")
+        rejectInputWrites()
+        compose.onNode(hasSetTextAction() and hasText("목표 한 문장")).performTextInput("저장하지 못한 새 목표")
+        settle(flow)
+        openGoalList()
+        waitForGoalList()
+        goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
+        settle(flow)
+        assertEquals(ProgressScreen.GoalInput, flow.state.value.screen)
+        assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key = 'goal_input' AND value LIKE '%저장하지 못한 새 목표%'"))
+        compose.onNode(hasSetTextAction() and hasText("저장하지 못한 새 목표")).assertExists()
+
+        allowInputWrites()
+        goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+        waitForText(second.task)
+        assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE key = 'goal_input' AND value LIKE '%저장하지 못한 새 목표%'"))
+    }
+
+    // iOS testRunDoesNotMoveGoalWhenGoalQuestionAnswerSaveFails
+    @Test
+    fun goalQuestionAnswerIsSavedBeforeLeavingAndBlocksTheMoveWhenItCannotBeSaved() {
+        val question = "무엇을 정리하려고 하나요?"
+        // 목표 준비 요청의 질문을 보려면 goalPreparing으로 감싸지 않는다. 감싸면 준비 요청이 질문 없이 끝난다.
+        val flow = flow(ScriptedProvider(Question(question), GoalSummary("서류를 정리했다")))
+        runBlocking {
+            flow.prepareGoal(GoalInput("정리하기"))
+            flow.awaitSuggestion()
+        }
+        show(flow)
+        waitForText(question)
+        val before = flow.state.value.screen
+        rejectInputWrites()
+        compose.onNode(hasSetTextAction() and hasText("목표 확인 질문 답")).performScrollTo().performTextInput("책상 위 서류")
+        settle(flow)
+        pressNewGoal(flow)
+        assertEquals(before, flow.state.value.screen)
+        assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '책상 위 서류'"))
+        assertFieldText("목표 확인 질문 답", "책상 위 서류")
+
+        allowInputWrites()
+        pressNewGoalAgain(flow)
+        assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '책상 위 서류'"))
+    }
+
+    // iOS testRunDoesNotMoveGoalWhenCompletionCriteriaSaveFails
+    @Test
+    fun editedCompletionCriteriaIsSavedBeforeLeavingAndBlocksTheMoveWhenItCannotBeSaved() {
+        val flow = flow(goalPreparing(ScriptedProvider(Action(first))))
+        runBlocking {
+            flow.prepareGoal(GoalInput("정리하기"))
+            flow.awaitSuggestion()
+        }
+        show(flow)
+        waitForText("확인하고 시작")
+        val before = flow.state.value.screen
+        rejectInputWrites()
+        compose.onNode(hasSetTextAction() and hasText("이 목표가 끝난 기준")).performScrollTo().performTextReplacement("고쳐 쓴 기준")
+        settle(flow)
+        pressNewGoal(flow)
+        assertEquals(before, flow.state.value.screen)
+        assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '고쳐 쓴 기준'"))
+        assertFieldText("이 목표가 끝난 기준", "고쳐 쓴 기준")
+
+        allowInputWrites()
+        pressNewGoalAgain(flow)
+        assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '고쳐 쓴 기준'"))
+    }
+
+    // iOS testRunDoesNotMoveGoalWhenActionQuestionAnswerSaveFails
+    @Test
+    fun actionQuestionAnswerIsSavedBeforeLeavingAndBlocksTheMoveWhenItCannotBeSaved() {
+        val (flow, _) = flowWithFirstResult(Question(InsufficientInfoFixture.QUESTION))
+        show(flow)
+        waitForText(InsufficientInfoFixture.QUESTION)
+        val before = flow.state.value.screen
+        rejectInputWrites()
+        compose.onNode(hasSetTextAction() and hasText("알고 있는 답")).performScrollTo().performTextInput(InsufficientInfoFixture.ANSWER)
+        settle(flow)
+        pressNewGoal(flow)
+        assertEquals(before, flow.state.value.screen)
+        assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '${InsufficientInfoFixture.ANSWER}'"))
+        assertFieldText("알고 있는 답", "${InsufficientInfoFixture.ANSWER}")
+
+        allowInputWrites()
+        pressNewGoalAgain(flow)
+        assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '${InsufficientInfoFixture.ANSWER}'"))
+    }
+
+    // iOS testRunDoesNotMoveGoalWhenSmallerQuestionAnswerSaveFails
+    @Test
+    fun smallerQuestionAnswerIsSavedBeforeLeavingAndBlocksTheMoveWhenItCannotBeSaved() {
+        val question = "가장 먼저 막히는 지점은 무엇인가요?"
+        val (flow, provider) = gatedFlowWithCard(Question(question))
+        runBlocking { flow.makeSmaller() }
+        provider.release()
+        runBlocking { flow.awaitSuggestion() }
+        show(flow)
+        waitForText(question)
+        val before = flow.state.value.screen
+        rejectInputWrites()
+        compose.onNode(hasSetTextAction() and hasText("가장 먼저 막히는 지점")).performScrollTo().performTextInput("자료 위치를 모름")
+        settle(flow)
+        pressNewGoal(flow)
+        assertEquals(before, flow.state.value.screen)
+        assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '자료 위치를 모름'"))
+        assertFieldText("가장 먼저 막히는 지점", "자료 위치를 모름")
+
+        allowInputWrites()
+        pressNewGoalAgain(flow)
+        assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '자료 위치를 모름'"))
+    }
+
+    // iOS testRunDoesNotMoveGoalWhenSupplementalDraftSaveFails
+    @Test
+    fun supplementalDraftIsSavedBeforeLeavingAndBlocksTheMoveWhenItCannotBeSaved() {
+        val (flow, _) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        show(flow)
+        waitForText(noticeTitle)
+        openSupplementalEditor()
+        val before = flow.state.value.screen
+        rejectInputWrites()
+        supplementalField.performTextInput("저장하지 못한 보충 글")
+        settle(flow)
+        pressNewGoal(flow)
+        assertEquals(before, flow.state.value.screen)
+        assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'supplemental_context:%' AND value LIKE '%저장하지 못한 보충 글%'"))
+        assertFieldText("추가로 알려줄 내용", "저장하지 못한 보충 글")
+
+        allowInputWrites()
+        pressNewGoalAgain(flow)
+        assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'supplemental_context:%' AND value LIKE '%저장하지 못한 보충 글%'"))
+    }
 }
