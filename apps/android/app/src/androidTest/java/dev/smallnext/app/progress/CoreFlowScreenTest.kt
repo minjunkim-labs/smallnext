@@ -1448,6 +1448,11 @@ class CoreFlowScreenTest {
         compose.waitForIdle()
     }
 
+    /** 저장하지 못한 뒤에도 입력란의 글자는 그대로 남는다. */
+    private fun assertFieldText(label: String, text: String) =
+        compose.onNode(hasText(label) and hasSetTextAction())
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(text)))
+
     private fun waitForGoalList() =
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록") and isHeading).fetchSemanticsNodes().size == 1 }
 
@@ -1509,6 +1514,7 @@ class CoreFlowScreenTest {
         pressNewGoal(flow)
         assertEquals(before, flow.state.value.screen)
         assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '책상 위 서류'"))
+        assertFieldText("목표 확인 질문 답", "책상 위 서류")
 
         allowInputWrites()
         pressNewGoalAgain(flow)
@@ -1532,6 +1538,7 @@ class CoreFlowScreenTest {
         pressNewGoal(flow)
         assertEquals(before, flow.state.value.screen)
         assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '고쳐 쓴 기준'"))
+        assertFieldText("이 목표가 끝난 기준", "고쳐 쓴 기준")
 
         allowInputWrites()
         pressNewGoalAgain(flow)
@@ -1551,6 +1558,7 @@ class CoreFlowScreenTest {
         pressNewGoal(flow)
         assertEquals(before, flow.state.value.screen)
         assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '${InsufficientInfoFixture.ANSWER}'"))
+        assertFieldText("알고 있는 답", "${InsufficientInfoFixture.ANSWER}")
 
         allowInputWrites()
         pressNewGoalAgain(flow)
@@ -1574,6 +1582,7 @@ class CoreFlowScreenTest {
         pressNewGoal(flow)
         assertEquals(before, flow.state.value.screen)
         assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '자료 위치를 모름'"))
+        assertFieldText("가장 먼저 막히는 지점", "자료 위치를 모름")
 
         allowInputWrites()
         pressNewGoalAgain(flow)
@@ -1594,6 +1603,7 @@ class CoreFlowScreenTest {
         pressNewGoal(flow)
         assertEquals(before, flow.state.value.screen)
         assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'supplemental_context:%' AND value LIKE '%저장하지 못한 보충 글%'"))
+        assertFieldText("추가로 알려줄 내용", "저장하지 못한 보충 글")
 
         allowInputWrites()
         pressNewGoalAgain(flow)

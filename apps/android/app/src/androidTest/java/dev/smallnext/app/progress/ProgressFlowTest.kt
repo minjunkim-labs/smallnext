@@ -350,6 +350,17 @@ class ProgressFlowTest {
     }
 
     @Test
+    fun testRunWithoutReportedInputsKeepsSavedCompletionCriteria() = runBlocking {
+        val flow = makeFlow(ScriptedProvider(GoalSummary("자료를 정리했다")), preparing = false)
+        flow.prepareGoal(GoalInput("학습 자료 정리"))
+        flow.awaitSuggestion()
+        val request = flow.state.value.suggestionInput!!.requestId
+        flow.updateSuggestionInput("고쳐 쓴 기준", request)
+        flow.run(Drafts()) {}
+        assertEquals(SuggestionInput(request, "고쳐 쓴 기준"), flow.state.value.suggestionInput)
+    }
+
+    @Test
     fun testGoalToFirstActionToCompletionToNextActionSurvivesReopen() = runBlocking {
         val provider = ScriptedProvider(Action(first), Action(second), gated = true)
         val flow = makeFlow(provider)
