@@ -1500,7 +1500,8 @@ class CoreFlowScreenTest {
     @Test
     fun goalQuestionAnswerIsSavedBeforeLeavingAndBlocksTheMoveWhenItCannotBeSaved() {
         val question = "무엇을 정리하려고 하나요?"
-        val flow = flow(goalPreparing(ScriptedProvider(Question(question), GoalSummary("서류를 정리했다"))))
+        // 목표 준비 요청의 질문을 보려면 goalPreparing으로 감싸지 않는다. 감싸면 준비 요청이 질문 없이 끝난다.
+        val flow = flow(ScriptedProvider(Question(question), GoalSummary("서류를 정리했다")))
         runBlocking {
             flow.prepareGoal(GoalInput("정리하기"))
             flow.awaitSuggestion()
