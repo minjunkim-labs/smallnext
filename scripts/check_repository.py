@@ -129,7 +129,9 @@ def main():
             if line.rstrip(" \t") != line:
                 errors.append(f"{name}:{number}: trailing whitespace")
 
-        if path.suffix == ".md":
+        # .claude/skills/ holds upstream bytes that `baseline check` pins; a link to a skill
+        # the baseline deliberately leaves out (statechart) is not ours to fix here.
+        if path.suffix == ".md" and not name.startswith(".claude/skills/"):
             without_fences = re.sub(r"```[^\n]*\n.*?```", "", text, flags=re.DOTALL)
             for target in LINK_PATTERN.findall(without_fences):
                 parts = urlsplit(target)
