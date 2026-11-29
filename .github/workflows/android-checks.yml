@@ -122,13 +122,16 @@ jobs:
       - name: Test Room persistence
         run: make android-device-check
       - name: Generate dependency verification metadata (temporary, #365)
+        if: always()
         run: |
           cd apps/android
-          ./gradlew --no-daemon --no-build-cache --rerun-tasks \
+          # 테스트가 간헐적으로 실패해도 의존성은 해석되므로 --continue로 끝까지 돌리고 파일만 확인한다.
+          ./gradlew --no-daemon --no-build-cache --rerun-tasks --continue \
             --write-verification-metadata sha256 \
-            assembleDebug assembleDebugAndroidTest lintDebug testDebugUnitTest connectedDebugAndroidTest
+            assembleDebug assembleDebugAndroidTest lintDebug testDebugUnitTest connectedDebugAndroidTest || true
           wc -l gradle/verification-metadata.xml
       - name: Upload generated verification metadata (temporary, #365)
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gradle-verification-metadata
