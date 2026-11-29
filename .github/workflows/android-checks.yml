@@ -130,6 +130,9 @@ jobs:
             --write-verification-metadata sha256 \
             assembleDebug assembleDebugAndroidTest lintDebug testDebugUnitTest connectedDebugAndroidTest || true
           wc -l gradle/verification-metadata.xml
+          echo '=====BEGIN-VERIFICATION-METADATA====='
+          cat gradle/verification-metadata.xml
+          echo '=====END-VERIFICATION-METADATA====='
       - name: Upload generated verification metadata (temporary, #365)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
