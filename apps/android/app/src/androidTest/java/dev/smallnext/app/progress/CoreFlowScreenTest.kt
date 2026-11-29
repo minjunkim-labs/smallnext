@@ -334,7 +334,7 @@ class CoreFlowScreenTest {
         assertEquals(listOf(GoalAnswer(question, "책상 위 서류")), provider.requests[1].context.answers)
     }
 
-    // 큰 글꼴: 머리 영역을 세로로 쌓고 하단 고정 버튼을 본문으로 옮긴다. 최대 배율에서 카드 글자가 잘리지 않는다.
+    // 큰 글꼴: 머리 버튼이 제목과 겹치지 않고 하단 고정 버튼을 본문으로 옮긴다. 최대 배율에서 카드 글자가 잘리지 않는다.
     @Test
     fun largestFontStacksHeaderAndMovesCompleteIntoBody() {
         val provider = ScriptedProvider(Action(first))
@@ -348,7 +348,12 @@ class CoreFlowScreenTest {
         show(flow, fontScale = 2f)
         waitForText(first.task)
         compose.onNodeWithTag(PINNED_COMMANDS).assertDoesNotExist()
-        assertTrue(bounds("목표 보기").top >= bounds("Smallnext").bottom)
+        // 한 줄에 들어가는 넓은 화면이면 한 줄로 두므로 쌓였는지가 아니라 겹치지 않는지를 본다.
+        for (label in listOf("목표 목록", "목표 보기")) {
+            val title = bounds("Smallnext")
+            val button = bounds(label)
+            assertTrue(label, button.right <= title.left || title.right <= button.left || button.top >= title.bottom || title.top >= button.bottom)
+        }
         for (text in listOf(first.task, first.doneWhen, "약 3분 · 예상")) {
             assertFullyLaidOut(text)
         }
@@ -357,7 +362,7 @@ class CoreFlowScreenTest {
     }
 
     // 머리의 제목·'목표 목록'·'목표 보기'는 320dp 폭에서 글꼴 배율 1.0~1.49 어디서나 한 줄 글자가 잘리거나 줄바꿈되지 않고 서로 겹치지 않는다.
-    // 한 줄에 모자라면 세로로 쌓는다(1.5 이상은 위 테스트).
+    // 한 줄에 모자라면 세로로 쌓는다. 1.5 이상은 위 테스트가 본다.
     @Test
     fun headerKeepsTitleAndBothButtonsWholeAt320dpUpToTheLargeFontThreshold() {
         val flow = flowWithCard(first)
@@ -1415,8 +1420,8 @@ class CoreFlowScreenTest {
         compose.onNodeWithTag(ANNOUNCEMENT).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("").orEmpty()
 
     /** 첫째 목표는 [firstGoalOutcomes]로 만든 화면에 있고 둘째 목표는 현재 행동 [third]이다. */
-    private fun flowWithFirstGoalElsewhere(vararg firstGoalOutcomes: Result<SuggestionCandidate>, leave: suspend (ProgressFlow) -> Unit): ProgressFlow {
-        val flow = flow(goalPreparing(ScriptedProvider(listOf(*firstGoalOutcomes, Result.success(Action(third))))))
+    private fun flowWithFirstGoalElsewhere(firstGoalOutcomes: List<Result<SuggestionCandidate>>, leave: suspend (ProgressFlow) -> Unit): ProgressFlow {
+        val flow = flow(goalPreparing(ScriptedProvider(firstGoalOutcomes + Result.success(Action(third)))))
         runBlocking {
             flow.prepareGoal(GoalInput(firstGoal))
             flow.awaitSuggestion()
@@ -1441,7 +1446,7 @@ class CoreFlowScreenTest {
 
     @Test
     fun switchingToAnotherGoalsOnHoldScreenDoesNotAnnounceCompletion() {
-        val flow = flowWithFirstGoalElsewhere(Result.success(Action(first)), Result.success(NoAction)) {
+        val flow = flowWithFirstGoalElsewhere(listOf(Result.success(Action(first)), Result.success(NoAction))) {
             it.deferAction()
             it.awaitSuggestion()
         }
@@ -1455,7 +1460,7 @@ class CoreFlowScreenTest {
 
     @Test
     fun switchingToAnotherGoalsAwaitingNextActionScreenDoesNotAnnounceCompletion() {
-        val flow = flowWithFirstGoalElsewhere(Result.success(Action(first)), Result.failure(SuggestionException(SuggestionFailure.FAILED))) {
+        val flow = flowWithFirstGoalElsewhere(listOf(Result.success(Action(first)), Result.failure(SuggestionException(SuggestionFailure.FAILED)))) {
             it.complete(it.currentCard().id)
             it.awaitSuggestion()
         }
@@ -1463,7 +1468,7 @@ class CoreFlowScreenTest {
         waitForText(third.task)
         selectFirstGoalFromList()
         waitForText("다음 행동 대기")
-        compose.waitUntil(5_000) { announcedText().isNotEmpty() }
+        assertAnnounced("행동을 준비하지 못했어요.")
         assertFalse(announcedText(), announcedText().contains("행동을 완료했어요."))
     }
 
