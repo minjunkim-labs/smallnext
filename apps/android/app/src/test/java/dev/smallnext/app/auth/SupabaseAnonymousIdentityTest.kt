@@ -242,6 +242,35 @@ class SupabaseAnonymousIdentityTest {
         assertFalse(f.identity.hasSession())
     }
 
+    /**
+     * 204를 잃은 뒤 다시 시도하면 계정이 이미 지워져 갱신이 거절될 수 있다. 토큰이 아직 만료되지 않았으면(갱신 여유 60초 안)
+     * 갱신 실패로 멈추지 않고 서버와 `user_not_found` 확인까지 간다. 이미 만료된 토큰은 삭제로 볼 수 없어 사용 불가로 끝나고 세션을 남긴다.
+     */
+    @Test
+    fun refreshRejectionNearExpiryStillReachesTheDeletionCheck() = runBlocking {
+        val near = fixture(status = 403, errorCode = "refresh_token_not_found")
+        near.store.value = StoreSessionManager.encode(session(expiresInSeconds = 30))
+        near.transport.userGone = true
+        val sent = mutableListOf<String>()
+        near.identity.deleteAccount { sent.add(it); throw SuggestionException(SuggestionFailure.REJECTED) }
+        assertEquals(listOf("synthetic-old"), sent)
+        assertNull(near.store.value)
+        assertFalse(near.transport.paths.contains("/auth/v1/signup"))
+
+        // 계정이 아직 있으면 같은 경로에서도 삭제로 보지 않는다.
+        val alive = fixture(status = 403, errorCode = "refresh_token_not_found")
+        alive.store.value = StoreSessionManager.encode(session(expiresInSeconds = 30))
+        assertFailure(SuggestionFailure.UNAVAILABLE) { alive.identity.deleteAccount { throw SuggestionException(SuggestionFailure.REJECTED) } }
+        assertNotNull(alive.store.value)
+
+        val expired = fixture(status = 403, errorCode = "refresh_token_not_found")
+        expired.store.value = StoreSessionManager.encode(session(expired = true))
+        expired.transport.userGone = true
+        assertFailure(SuggestionFailure.UNAVAILABLE) { expired.identity.deleteAccount { fail("an expired token must not be sent") } }
+        assertNotNull(expired.store.value)
+        assertFalse(expired.transport.paths.contains("/auth/v1/signup"))
+    }
+
     /** 삭제 전에 시작해 락을 기다리던 토큰 요청은 삭제 뒤에 새 익명 계정을 만들지 않는다. 삭제 뒤의 새 요청은 가입한다. */
     @Test
     fun tokenRequestQueuedBeforeDeletionNeverSignsUpAfterIt() = runBlocking {
@@ -271,13 +300,13 @@ class SupabaseAnonymousIdentityTest {
         }
     }
 
-    private fun session(expired: Boolean = false, anonymous: Boolean = true) = UserSession(
+    private fun session(expired: Boolean = false, anonymous: Boolean = true, expiresInSeconds: Int? = null) = UserSession(
         accessToken = "synthetic-old",
         refreshToken = "synthetic-refresh",
         expiresIn = 3600,
         tokenType = "bearer",
         user = UserInfo(aud = "authenticated", id = "00000000-0000-0000-0000-000000000001", isAnonymous = anonymous),
-        expiresAt = Clock.System.now() + (if (expired) -60 else 3600).seconds,
+        expiresAt = Clock.System.now() + (expiresInSeconds ?: if (expired) -60 else 3600).seconds,
     )
 
     private class Fixture(val identity: SupabaseAnonymousIdentity, val transport: AuthTransport, val store: MemoryStore)

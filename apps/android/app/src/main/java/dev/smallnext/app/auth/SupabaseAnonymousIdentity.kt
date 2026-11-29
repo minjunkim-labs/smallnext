@@ -176,9 +176,21 @@ class SupabaseAnonymousIdentity internal constructor(
         if (store.read() == null) return null
         if (auth.currentSessionOrNull() == null) auth.loadFromStorage(autoRefresh = false)
         val current = auth.currentSessionOrNull() ?: throw SuggestionException(SuggestionFailure.UNAVAILABLE)
-        if (current.expiresAt - Clock.System.now() < REFRESH_MARGIN) auth.refreshCurrentSession()
-        if (auth.currentUserOrNull()?.isAnonymous != true) throw SuggestionException(SuggestionFailure.UNAVAILABLE)
-        return auth.currentSessionOrNull()?.accessToken ?: throw SuggestionException(SuggestionFailure.UNAVAILABLE)
+        var session = current
+        if (current.expiresAt - Clock.System.now() < REFRESH_MARGIN) {
+            try {
+                auth.refreshCurrentSession()
+                session = auth.currentSessionOrNull() ?: throw SuggestionException(SuggestionFailure.UNAVAILABLE)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // 204를 잃은 뒤 계정이 이미 지워졌다면 갱신은 거절된다. 아직 만료되지 않은 토큰이면 서버와 Auth가 정하게 한다(삭제·`user_not_found` 확인).
+                // 만료된 토큰은 Auth도 계정 유무를 알려 주지 않으므로 삭제로 보지 않고 사용 불가로 끝낸다.
+                if (current.expiresAt <= Clock.System.now()) throw error
+            }
+        }
+        if (session.user?.isAnonymous != true) throw SuggestionException(SuggestionFailure.UNAVAILABLE)
+        return session.accessToken
     }
 
     private suspend fun accountIsGone(token: String): Boolean = try {
