@@ -253,6 +253,9 @@ CI 기기 테스트는 `.ci/toolchains.json`의 Android 35 google_apis x86_64 �
 화면 계측 테스트는 `"$ANDROID_HOME/emulator/emulator" -avd SmallnextCI`를 띄운 뒤 `make android-device-check`로 실행합니다. CI의 작은 화면에서만 가려지는 버튼·글자를 로컬에서 재현합니다.
 API 37 AVD에서는 지금의 Espresso가 `InputManager.getInstance`를 찾지 못해 Compose 화면 테스트가 모두 실패합니다.
 로컬 기기의 OS·CPU가 다르면 같은 명령으로 수행한 추가 플랫폼 검사로 기록합니다.
+Gradle은 받은 아티팩트의 sha256을 `apps/android/gradle/verification-metadata.xml`과 비교하고, 다르거나 목록에 없으면 빌드를 멈춥니다(#365). PGP 서명은 확인하지 않습니다.
+의존성·플러그인·Gradle 버전을 바꾸면 이 파일도 같이 고칩니다. 에뮬레이터를 띄운 뒤 `make android-verification-update`를 실행하고 `git diff`로 바뀐 항목을 확인합니다. 바꾸려던 의존성 말고 다른 항목의 값이 바뀌었다면 이유를 찾기 전에는 커밋하지 않습니다.
+새 체크섬은 지금 받은 파일을 그대로 믿고 적은 값입니다. 처음 받는 파일이 이미 변조됐다면 막지 못합니다. 그래서 새 버전의 값은 저장소 밖(예: Maven Central의 같은 파일)과 대조할 수 있으면 대조합니다.
 Room 테스트는 별도 테스트 DB 파일을 생성하고 삭제합니다.
 앱의 실제 DB 파일을 삭제하지 않습니다.
 에뮬레이터에서 호스트 API에 접근할 주소는 `http://10.0.2.2:8080/`입니다.

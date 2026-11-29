@@ -39,6 +39,7 @@ Gradle 캐시가 없는 실행(머지 큐의 첫 실행 등)에서 Maven Central
 재시도 횟수와 대기는 `apps/android/gradle.properties`에서 늘렸습니다. 증상과 추적은 #437입니다.
 기기 테스트 job은 빌드 job과 Gradle 캐시 키를 나눕니다. 키를 공유하면 빌드 job이 먼저 저장한 캐시에 기기 테스트용 의존성이 없어서, `connectedDebugAndroidTest`가 매번 Maven에서 의존성을 받아 왔고, `429`가 오면 테스트 시작 전에 실패했습니다.
 `android-checks.yml`을 고치면 기기 테스트 캐시 키가 바뀝니다. 그 변경의 첫 PR·머지 큐·`main` 실행에서는 캐시 없이 돕니다. 실패한 실행은 캐시를 저장하지 않아서 처음 성공할 때까지 캐시 없이 돌고, 성공한 뒤부터 다시 쌓입니다.
+Android 빌드·기기 테스트·CodeQL은 `apps/android/gradle/verification-metadata.xml`의 sha256으로 받은 아티팩트를 확인합니다(#365). 서명은 확인하지 않습니다. 의존성을 갱신하는 PR(Dependabot 포함)은 이 파일을 함께 고쳐야 통과합니다. Dependabot이 이 파일을 갱신하는지는 확인하지 못했으므로, 갱신하지 않는다고 보고 PR 브랜치에서 `make android-verification-update`로 다시 만듭니다(절차는 [개발 환경](DEVELOPMENT.md)). 체크섬 불일치로 실패하면 새 버전이 정상인지(같은 파일의 Maven Central 값과 대조) 확인한 뒤에만 파일을 고칩니다.
 기기 테스트 안에서는 에뮬레이터 부팅과 APK 준비가 끝난 후 테스트를 수행합니다.
 Project checks는 선택한 모든 검사 결과를 확인합니다.
 scope가 성공하고 네 프로젝트의 선택 출력이 모두 `true` 또는 `false`여야 합니다.
