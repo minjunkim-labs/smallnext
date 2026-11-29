@@ -38,6 +38,22 @@ class GradleRetryTests(unittest.TestCase):
         self.assertEqual((result.returncode, calls), (1, 1))
         self.assertNotIn("[gradle-retry]", result.stdout)
 
+    def test_does_not_retry_when_a_test_failure_shares_the_output_with_a_download_phrase(self):
+        output = "Could not GET https://x; There were failing tests"
+        result, calls = self.run_script(2, output, final_status=1)
+        self.assertEqual((result.returncode, calls), (1, 1))
+        self.assertNotIn("[gradle-retry]", result.stdout)
+
+    def test_does_not_retry_compilation_failures_with_a_download_phrase(self):
+        result, calls = self.run_script(2, "Read timed out; e: Unresolved reference", final_status=1)
+        self.assertEqual((result.returncode, calls), (1, 1))
+
+    def test_rejects_a_non_integer_attempt_count(self):
+        for value in ("x", "0", "-1", "1.5", ""):
+            result = subprocess.run(["bash", str(SCRIPT), value, "true"], capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 2, value)
+            self.assertIn("positive integer", result.stderr)
+
     def test_success_runs_once(self):
         result, calls = self.run_script(3, "BUILD SUCCESSFUL", succeed_on=1)
         self.assertEqual((result.returncode, calls), (0, 1))
