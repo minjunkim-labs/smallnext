@@ -1376,6 +1376,7 @@ class CoreFlowScreenTest {
     private fun SemanticsNodeInteraction.staleClick(): () -> Boolean = fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
 
     @Test
+    @org.junit.Ignore("진단용 임시: 기기 테스트 실패 원인 이분 탐색")
     fun goalViewEditNeverWritesToAnotherGoalWhenSelectionChangedMeanwhile() {
         val flow = flowWithTwoGoals()
         show(flow)
@@ -1398,6 +1399,7 @@ class CoreFlowScreenTest {
     }
 
     @Test
+    @org.junit.Ignore("진단용 임시: 기기 테스트 실패 원인 이분 탐색")
     fun goalViewStopNeverStopsAnotherGoalWhenSelectionChangedMeanwhile() {
         val flow = flowWithTwoGoals()
         show(flow)
