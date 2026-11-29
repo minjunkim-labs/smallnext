@@ -745,7 +745,8 @@ public final class ProgressFlow {
                 return try Self.insertRequest(db, goalID: goalID, kind: kind)
             }
             guard let goal = try Row.fetchOne(db, sql: "SELECT * FROM goal WHERE id = ?", arguments: [goalID]) else { throw ProgressFlowError.goalNotFound }
-            let sendable = (try? HTTPActionSuggestionProvider.requestBody(Self.makeRequest(db, goal: goal, kind: kind, supplementalText: confirmed))) != nil
+            let candidate = try Self.makeRequest(db, goal: goal, kind: kind, supplementalText: confirmed)
+            let sendable = (try? HTTPActionSuggestionProvider.requestBody(candidate)) != nil
             if !sendable {
                 // 목표 문구를 늘려 확인값을 더는 보낼 수 없다. 실패 화면에는 확인값을 줄일 곳이 없으므로 재제안 요청을 거두고
                 // 정보 부족 안내로 돌아가 '새 정보 추가'에서 줄이게 한다. 완료 기록과 확인값·초안은 그대로다.

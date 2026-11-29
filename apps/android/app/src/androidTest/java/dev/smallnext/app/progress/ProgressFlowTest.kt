@@ -2566,6 +2566,7 @@ class ProgressFlowTest {
         assertFalse(flow.canRequestWithNewInformation())
         assertFalse(flow.state.value.canRequestWithNewInformation)
         flow.retrySuggestion()
+        flow.awaitSuggestion()
         assertEquals(2, provider.requests.size)
     }
 

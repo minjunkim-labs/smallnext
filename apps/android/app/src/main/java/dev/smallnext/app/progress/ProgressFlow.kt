@@ -645,6 +645,8 @@ class ProgressFlow private constructor(
      * 정보 부족 안내에서는 확인해 저장한 새 정보로 원래 요청 종류를 한 번 이어간다(iOS `retrySuggestion`). 초안은 보내지 않는다.
      * 새 정보가 없거나 공백뿐이거나 되돌렸거나, 안내가 이미 지난 요청의 것이면 아무것도 보내지 않는다.
      * 보낼 전체 내용이 상한을 넘으면 [ProgressFlowException]을 던지고 저장한 내용·초안·안내를 그대로 둔다.
+     * 확인값은 이 재제안과 그 수동 재시도(마지막 요청이 재제안일 때의 실패 화면 재시도)에만 담는다. 그 밖의 요청에는 담지 않는다.
+     * 재시도에서 확인값이 커져 보낼 수 없으면 그 재제안 요청을 거두고 안내로 돌아가 확인값을 줄이게 한다(완료 기록·확인값·초안은 그대로).
      */
     suspend fun retrySuggestion(expectedGoalId: Long? = null, expectedNoticeId: Long? = null) = serially {
         val screen = state.value.screen
