@@ -130,7 +130,8 @@ if (System.getenv("CI") == "true") {
 // "There were failing tests"만으로는 어떤 테스트가 실패했는지 알 수 없고, 리포트 artifact는 로그만 읽는 환경에서 받을 수 없다.
 val deviceTestResults = layout.buildDirectory.dir("outputs/androidTest-results")
 // connectedDebugAndroidTest가 실제로 시작될 때만 표시 파일을 만든다. 보고 task는 이 파일이 있을 때만 결과 폴더를 읽는다.
-// 의존성 다운로드·APK 빌드에서 먼저 실패하면 결과 폴더에 이전 실행의 XML이 남아 있을 수 있어서, 그것을 현재 결과처럼 찍지 않으려는 것이다.
+// connected task가 건너뛰어지거나 최신 상태로 판정돼도 finalizer는 돌 수 있고, 그때 결과 폴더에는 이전 실행의 XML이 남아 있다. 그것을 현재 결과처럼 찍지 않으려는 것이다.
+// (선행 task가 실패하면 finalizer가 아예 돌지 않는다.)
 val deviceTestStarted = layout.buildDirectory.file("outputs/androidTest-results.started")
 val reportDeviceTestFailures = tasks.register("reportDeviceTestFailures") {
     val resultsDir = deviceTestResults
