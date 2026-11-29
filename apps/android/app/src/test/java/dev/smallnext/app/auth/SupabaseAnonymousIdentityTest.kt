@@ -8,6 +8,7 @@ import java.util.Collections
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -239,6 +240,26 @@ class SupabaseAnonymousIdentityTest {
         f.identity.deleteAccount { }
         assertNull(f.store.value)
         assertFalse(f.identity.hasSession())
+    }
+
+    /** 삭제 전에 시작해 락을 기다리던 토큰 요청은 삭제 뒤에 새 익명 계정을 만들지 않는다. 삭제 뒤의 새 요청은 가입한다. */
+    @Test
+    fun tokenRequestQueuedBeforeDeletionNeverSignsUpAfterIt() = runBlocking {
+        val f = fixture()
+        f.store.value = StoreSessionManager.encode(session())
+        val gate = CompletableDeferred<Unit>()
+        val deleting = async { f.identity.deleteAccount { gate.await() } }
+        delay(100)
+        val queued = async { runCatching { f.identity.idToken() } }
+        delay(100)
+        gate.complete(Unit)
+        deleting.await()
+        assertEquals(SuggestionFailure.UNAVAILABLE, (queued.await().exceptionOrNull() as SuggestionException).failure)
+        assertNull(f.store.value)
+        assertFalse(f.transport.paths.contains("/auth/v1/signup"))
+
+        assertEquals("synthetic-access", f.identity.idToken())
+        assertEquals(1, f.transport.paths.count { it == "/auth/v1/signup" })
     }
 
     private suspend fun assertFailure(expected: SuggestionFailure, block: suspend () -> Unit) {

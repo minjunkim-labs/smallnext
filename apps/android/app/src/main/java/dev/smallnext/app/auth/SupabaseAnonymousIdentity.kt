@@ -83,11 +83,24 @@ class SupabaseAnonymousIdentity internal constructor(
     private val serial = Mutex()
     private var pending: Deferred<String>? = null
 
+    /**
+     * 계정을 지울 때마다 올린다. 삭제 전에 만든 토큰 작업은 호출자가 취소돼도 계속 돌고 [serial]을 기다릴 수 있다.
+     * 그 작업이 삭제가 끝난 뒤에 실행되면 빈 저장소에서 새 익명 계정을 만들므로, 시작할 때의 값과 다르면 실행하지 않는다.
+     */
+    @Volatile private var generation = 0
+
     /** 동시 요청은 한 번의 가입·갱신을 함께 기다린다. 기다리던 호출이 취소돼도 다른 대기자의 작업은 계속된다. */
     suspend fun idToken(): String {
         currentCoroutineContext().ensureActive()
         val task = synchronized(lock) {
-            pending ?: scope.async { serial.withLock { obtain() } }.also { task ->
+            val started = generation
+            pending ?: scope.async {
+                serial.withLock {
+                    // 삭제 전에 시작된 작업이 삭제 뒤에 새 계정을 만들지 않는다. 호출한 쪽은 사용 불가로 끝난다.
+                    if (generation != started) throw SuggestionException(SuggestionFailure.UNAVAILABLE)
+                    obtain()
+                }
+            }.also { task ->
                 pending = task
                 task.invokeOnCompletion { synchronized(lock) { if (pending === task) pending = null } }
             }
@@ -145,6 +158,11 @@ class SupabaseAnonymousIdentity internal constructor(
                 }
             } finally {
                 sessions.deleteAllowed = false
+            }
+            // 이 시점 전에 시작한 토큰 작업은 실행하지 않는다. 이후 호출은 새 작업을 만든다.
+            synchronized(lock) {
+                generation++
+                pending = null
             }
         } catch (error: CancellationException) {
             throw error
