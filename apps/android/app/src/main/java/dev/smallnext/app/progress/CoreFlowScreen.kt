@@ -60,6 +60,8 @@ import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -73,6 +75,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -258,6 +261,8 @@ internal fun CoreFlowScreen(
         shownDeferred = state.goal?.deferredActions.orEmpty()
     }
     val focusManager = LocalFocusManager.current
+    // 이 화면의 입력 컴포저블이 자기 입력을 등록하는 곳이다. 입력 상태는 각 컴포저블이 가지고 있어 여기서 읽을 수 없기 때문이다.
+    val screenDrafts = remember { ScreenDrafts() }
     var goalInputProblem by remember { mutableStateOf<String?>(null) }
     /** 입력 자동 저장이다. 명령은 [run]으로 실행한다. */
     val save: (suspend () -> Unit) -> Unit = { command ->
@@ -292,12 +297,15 @@ internal fun CoreFlowScreen(
             }
         }
     }
-    val run: (suspend () -> Unit) -> Unit = { command ->
+    val runCommand: (Drafts?, suspend () -> Unit) -> Unit = { drafts, command ->
         // 입력을 마친 화면을 떠나므로 키보드를 닫는다. 남은 키보드가 고정 버튼과 다음 화면을 가리지 않게 한다.
         focusManager.clearFocus()
         storageFailed = false
-        save(command)
+        save { flow.run(drafts, command) }
     }
+    // iOS `run(saving:)`와 같다. 누른 순간 화면에 남은 입력을 명령 전에 저장하고, 저장하지 못하면 명령을 실행하지 않는다(#447).
+    // 자동 저장이 실패해 저장하지 못한 입력도 목표 이동·완료·답 보내기 앞에서 다시 저장한다. 입력은 [ReportDrafts]로 보고한 것만 읽는다.
+    val run: (suspend () -> Unit) -> Unit = { command -> runCommand(screenDrafts.read(), command) }
     // 카드별로 마지막에 입력한 초안이다. 저장하지 못했으면 완료 전에 다시 저장한다.
     val draftInputs = remember { mutableMapOf<Long, String>() }
     // 입력 초안 자동 저장이다. 키보드를 닫지 않는다. 실패는 첫 번째만 알려 입력마다 같은 안내가 반복되지 않게 한다.
@@ -387,51 +395,53 @@ internal fun CoreFlowScreen(
         ) {
             Header(largeText, state.goal != null, { showingGoals = true }) { showingGoal = true }
             // 상태별 화면을 위쪽에 맞춰 교체한다. 이동 없이 투명도 전환만 쓴다.
-            AnimatedContent(
-                screen,
-                contentAlignment = Alignment.TopStart,
-                transitionSpec = { fadeIn(tween(Motion.NEXT_CARD_MILLIS)) togetherWith fadeOut(tween(Motion.NEXT_CARD_MILLIS)) },
-                label = "screen",
-                contentKey = { it.key },
-            ) { target ->
-                when (target) {
-                    ProgressScreen.GoalInput -> GoalInputContent(state.goalInput, { input -> save { flow.updateGoalInput(input) } }) { input ->
-                        // 누른 순간의 입력을 저장하고 검사하는 일을 한 명령으로 한다. 사이에 다른 입력이 끼어들지 않는다.
-                        run { flow.prepareGoal(input) }
+            CompositionLocalProvider(LocalScreenDrafts provides screenDrafts) {
+                AnimatedContent(
+                    screen,
+                    contentAlignment = Alignment.TopStart,
+                    transitionSpec = { fadeIn(tween(Motion.NEXT_CARD_MILLIS)) togetherWith fadeOut(tween(Motion.NEXT_CARD_MILLIS)) },
+                    label = "screen",
+                    contentKey = { it.key },
+                ) { target ->
+                    when (target) {
+                        ProgressScreen.GoalInput -> GoalInputContent(state.goalInput, { input -> save { flow.updateGoalInput(input) } }) { input ->
+                            // 누른 순간의 입력을 저장하고 검사하는 일을 한 명령으로 한다. 사이에 다른 입력이 끼어들지 않는다.
+                            run { flow.prepareGoal(input) }
+                        }
+                        is ProgressScreen.PreparingGoal -> PreparingGoalContent(target, state.goal, state.suggestionInput, flow, run, save)
+                        is ProgressScreen.AwaitingFirstAction ->
+                            SuggestionStatus(R.string.preparing_first_action, target.problem, flow, run)
+                        is ProgressScreen.CurrentAction -> ActionCardContent(
+                            target.card,
+                            smallerStatus = target.smaller,
+                            commandsInBody = !pinned,
+                            // 사라지는 원본 카드도 투명도 전환 동안 그려지므로 새 작은 행동 카드에만 넘긴다.
+                            splitGhost = splitGhost?.takeIf { it.cardId == target.card.id },
+                            onSplitFinished = { splitGhost = null },
+                            undone = undoneActionId == target.card.id,
+                            suggestionInput = state.suggestionInput,
+                            smaller = smaller,
+                            cancel = cancel,
+                            undo = { undo(target.card.id) },
+                            defer = { defer(target.card.id) },
+                            save = save,
+                            storageFailed = storageFailed,
+                            flow = flow,
+                            run = run,
+                            saveDraft = saveDraft,
+                            onResultFocus = { resultFocused = it },
+                            cardCommands = cardCommands,
+                            draftInputs = draftInputs,
+                        ) { completeCard(target.card.id) }
+                        is ProgressScreen.AwaitingNextAction -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Heading(R.string.next_action_title, MaterialTheme.typography.titleLarge)
+                            SuggestionStatus(R.string.preparing_next_action, target.problem, flow, run)
+                        }
+                        is ProgressScreen.OnHold -> OnHoldContent(target, flow, run, resume)
+                        is ProgressScreen.InsufficientInfo -> InsufficientInfoContent(target, state, flow, run, announce, clearProblem = { goalInputProblem = null }) { showingGoals = true }
+                        is ProgressScreen.ActionQuestion -> ActionQuestionContent(target, state.suggestionInput, flow, run, save) { showingGoals = true }
+                        is ProgressScreen.StoppedGoal -> StoppedGoalContent(target.card)
                     }
-                    is ProgressScreen.PreparingGoal -> PreparingGoalContent(target, state.goal, state.suggestionInput, flow, run, save)
-                    is ProgressScreen.AwaitingFirstAction ->
-                        SuggestionStatus(R.string.preparing_first_action, target.problem, flow, run)
-                    is ProgressScreen.CurrentAction -> ActionCardContent(
-                        target.card,
-                        smallerStatus = target.smaller,
-                        commandsInBody = !pinned,
-                        // 사라지는 원본 카드도 투명도 전환 동안 그려지므로 새 작은 행동 카드에만 넘긴다.
-                        splitGhost = splitGhost?.takeIf { it.cardId == target.card.id },
-                        onSplitFinished = { splitGhost = null },
-                        undone = undoneActionId == target.card.id,
-                        suggestionInput = state.suggestionInput,
-                        smaller = smaller,
-                        cancel = cancel,
-                        undo = { undo(target.card.id) },
-                        defer = { defer(target.card.id) },
-                        save = save,
-                        storageFailed = storageFailed,
-                        flow = flow,
-                        run = run,
-                        saveDraft = saveDraft,
-                        onResultFocus = { resultFocused = it },
-                        cardCommands = cardCommands,
-                        draftInputs = draftInputs,
-                    ) { completeCard(target.card.id) }
-                    is ProgressScreen.AwaitingNextAction -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Heading(R.string.next_action_title, MaterialTheme.typography.titleLarge)
-                        SuggestionStatus(R.string.preparing_next_action, target.problem, flow, run)
-                    }
-                    is ProgressScreen.OnHold -> OnHoldContent(target, flow, run, resume)
-                    is ProgressScreen.InsufficientInfo -> InsufficientInfoContent(target, state, flow, run, announce, clearProblem = { goalInputProblem = null }) { showingGoals = true }
-                    is ProgressScreen.ActionQuestion -> ActionQuestionContent(target, state.suggestionInput, flow, run, save) { showingGoals = true }
-                    is ProgressScreen.StoppedGoal -> StoppedGoalContent(target.card)
                 }
             }
             if (storageFailed && !pinned) StorageFailure()
@@ -461,23 +471,32 @@ internal fun CoreFlowScreen(
             startNew = { goalCommand { flow.startNewGoal(); showingGoals = false } },
             privacyPolicyUrl = privacyPolicyUrl,
             uriHandler = uriHandler,
-            // 철회하면 동의 화면으로 돌아간다. 보이는 카드의 저장하지 못한 입력은 먼저 저장을 시도하지만, 저장하지 못해도 철회를 막지 않는다.
+            // 철회하면 동의 화면으로 돌아간다. 화면에 남은 입력은 먼저 저장을 시도하지만, 저장하지 못해도 철회를 막지 않는다.
             // 동의를 거두는 일이 기기 저장소 오류에 막히면 안 된다(iOS도 조건 없이 철회한다). 동의를 저장하지 못하면 동의를 그대로 두고 저장 실패를 알린다.
             // 철회 중이라는 표시와 실패는 consentModel이 갖는다. 기다리는 동안 화면이 다시 만들어져도 버튼이 다시 눌리지 않고 실패가 사라지지 않는다.
             withdraw = consent?.let { value ->
                 {
-                    run {
+                    val drafts = screenDrafts.read()
+                    // 입력 저장에 실패해도 명령을 실행하도록 입력은 명령 안에서 따로 저장한다.
+                    runCommand(null) {
                         if (consentModel?.beginWithdrawal() != false) {
                             var failed = true
                             try {
                                 cardCommands.withLock {
+                                    try {
+                                        flow.run(drafts) {}
+                                    } catch (error: CancellationException) {
+                                        throw error
+                                    } catch (_: Exception) {
+                                        // 입력을 저장하지 못한 채 철회한다. 입력란은 사라지고 마지막에 저장한 초안이 남는다.
+                                    }
                                     currentCardId?.let { id ->
                                         try {
                                             saveCardInput(id)
                                         } catch (error: CancellationException) {
                                             throw error
                                         } catch (_: Exception) {
-                                            // 입력을 저장하지 못한 채 철회한다. 입력란은 사라지고 마지막에 저장한 초안이 남는다.
+                                            // 위와 같다.
                                         }
                                     }
                                     check(value.withdraw()) { "동의 철회를 저장하지 못했다" }
@@ -787,7 +806,8 @@ private fun InsufficientInfoContent(
             feedbackFocus.requestFocus()
         }
     }
-    val drafts = { Drafts(supplementalText = if (editing) text.text.toString() else null, supplementalGoalId = goalId) }
+    // 편집 중인 보충 입력은 목표를 옮기기 전에도 저장한다.
+    ReportDrafts { it.copy(supplementalText = if (editing) text.text.toString() else null, supplementalGoalId = goalId) }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
             stringResource(R.string.insufficient_info_title),
@@ -827,7 +847,7 @@ private fun InsufficientInfoContent(
             if (state.canRequestWithNewInformation) {
                 CommandButton(R.string.supplemental_request, clickLabel = stringResource(R.string.supplemental_request_hint)) {
                     showFeedback(0, false)
-                    run { flow.run(drafts()) { flow.retrySuggestion(expectedGoalId = goalId, expectedNoticeId = notice.requestId) } }
+                    run { flow.retrySuggestion(expectedGoalId = goalId, expectedNoticeId = notice.requestId) }
                 }
                 Text(stringResource(R.string.supplemental_request_note), style = MaterialTheme.typography.bodyMedium)
             }
@@ -838,7 +858,7 @@ private fun InsufficientInfoContent(
             prominent = false,
             clickLabel = stringResource(if (toAction) R.string.go_back_to_action_hint else R.string.go_back_to_goals_hint),
         ) {
-            if (toAction) run { flow.run(drafts()) { flow.dismissInformationNotice() } } else openGoals()
+            if (toAction) run { flow.dismissInformationNotice() } else openGoals()
         }
     }
 }
@@ -890,12 +910,14 @@ private fun QuestionAnswer(
             AutosaveChanges(input?.text.orEmpty(), { answer.text.toString() }) { text ->
                 input?.let { save { flow.updateSuggestionInput(text, it.requestId) } }
             }
+            // 이동·답 보내기 전에 이 답을 저장하도록 보고한다. 질문의 요청 ID를 함께 보고해 다른 질문의 답으로 저장하지 않는다.
+            if (input != null) ReportDrafts { it.copy(answer = answer.text.toString(), requestId = input.requestId) }
             LabeledField(stringResource(prompt), answer)
             CommandButton(R.string.answer, enabled = answer.text.isNotBlank()) {
                 val text = answer.text.toString()
                 // 누른 순간 보던 질문의 요청 ID를 넘긴다. 그사이 다음 질문이 적용됐으면 이 답은 저장하지 않는다(#424).
                 val requestId = input?.requestId
-                run { flow.run(Drafts(answer = text, requestId = requestId)) { flow.answerQuestion(text, requestId) } }
+                run { flow.answerQuestion(text, requestId) }
             }
         }
     }
@@ -961,6 +983,7 @@ private fun GoalInputContent(saved: GoalInput, save: (GoalInput) -> Unit, prepar
         )
     }
     AutosaveChanges(saved, read, save)
+    ReportDrafts { it.copy(goalInput = read()) }
     // 다시 열었을 때 선택 입력에 내용이 있으면 펼친다. 보내질 내용과 입력 오류가 가려지지 않게 한다.
     var expanded by rememberSaveable {
         mutableStateOf(listOf(saved.deadline, saved.currentState, saved.blocker, saved.materialLinks, saved.materialExcerpt, saved.availableMinutes).any { it.isNotBlank() })
@@ -986,6 +1009,39 @@ private fun GoalInputContent(saved: GoalInput, save: (GoalInput) -> Unit, prepar
             Text(stringResource(R.string.goal_material_notice), style = MaterialTheme.typography.bodySmall)
         }
         CommandButton(R.string.prepare_goal, enabled = statement.text.isNotBlank()) { prepare(read()) }
+    }
+}
+
+/**
+ * 화면에 남은 입력을 명령 앞에서 읽는 곳이다(iOS `run(saving:)`의 `Drafts`). 입력 상태(`TextFieldState`)는 각 입력 컴포저블이 가지고 있어
+ * 상위 화면은 읽을 수 없다. 그래서 입력 컴포저블이 [ReportDrafts]로 자기 입력을 읽는 방법을 등록하고, 명령은 누른 순간 [read]한 값을 저장한다.
+ * 같은 값을 보고하는 컴포저블이 둘이면(화면 전환 중) 나중에 등록한 쪽을 쓴다.
+ */
+internal class ScreenDrafts {
+    private val readers = mutableListOf<(Drafts) -> Drafts>()
+
+    fun add(reader: (Drafts) -> Drafts) {
+        readers.add(reader)
+    }
+
+    fun remove(reader: (Drafts) -> Drafts) {
+        readers.remove(reader)
+    }
+
+    fun read(): Drafts = readers.fold(Drafts()) { drafts, reader -> reader(drafts) }
+}
+
+internal val LocalScreenDrafts = staticCompositionLocalOf { ScreenDrafts() }
+
+/** 이 컴포저블이 화면에 남긴 입력을 [read]로 보고한다. 컴포지션을 떠나면 보고를 거둔다. */
+@Composable
+internal fun ReportDrafts(read: (Drafts) -> Drafts) {
+    val screenDrafts = LocalScreenDrafts.current
+    val latest by rememberUpdatedState(read)
+    DisposableEffect(screenDrafts) {
+        val reader: (Drafts) -> Drafts = { latest(it) }
+        screenDrafts.add(reader)
+        onDispose { screenDrafts.remove(reader) }
     }
 }
 
@@ -1045,15 +1101,17 @@ private fun PreparingGoalContent(
                 key(input?.requestId) {
                     val answer = rememberTextFieldState(input?.text.orEmpty())
                     AutosaveChanges(input?.text.orEmpty(), { answer.text.toString() }) { autosave(it) }
+                    if (input != null) ReportDrafts { it.copy(answer = answer.text.toString(), requestId = input.requestId) }
                     LabeledField(stringResource(R.string.goal_question_answer_label), answer, placeholder = stringResource(R.string.goal_question_prompt))
                     CommandButton(R.string.goal_question_send, enabled = answer.text.isNotBlank()) {
                         val text = answer.text.toString()
-                        run { flow.run(Drafts(answer = text)) { flow.answerGoalQuestion(text) } }
+                        run { flow.answerGoalQuestion(text) }
                     }
                 }
             }
             screen.problem == null && criteria != null -> {
                 var edited by rememberSaveable(input?.requestId) { mutableStateOf(input?.text ?: criteria) }
+                if (input != null) ReportDrafts { it.copy(completionCriteria = edited, requestId = input.requestId) }
                 Text(stringResource(R.string.completion_criteria), style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
                     edited,
@@ -1068,7 +1126,7 @@ private fun PreparingGoalContent(
                 Text(goal?.context?.currentState ?: stringResource(R.string.current_state_missing))
                 Text(stringResource(R.string.goal_review_guide))
                 CommandButton(R.string.confirm_goal, enabled = edited.isNotBlank()) {
-                    run { flow.run(Drafts(completionCriteria = edited)) { flow.confirmGoal(edited) } }
+                    run { flow.confirmGoal(edited) }
                 }
             }
             else -> SuggestionStatus(R.string.preparing_goal, screen.problem, flow, run)

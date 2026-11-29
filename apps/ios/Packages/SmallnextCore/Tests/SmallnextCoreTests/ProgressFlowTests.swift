@@ -2728,6 +2728,127 @@ final class ProgressFlowTests: XCTestCase {
         XCTAssertEqual(resumed.draft, "다시 볼 메모")
     }
 
+    // MARK: - 저장하지 못한 입력은 명령 앞에서 다시 저장한다 (#447)
+
+    /// 입력 초안(목표 입력·질문 답·완료 조건·보충 입력) 저장만 거부한다.
+    private func rejectInputWrites(_ database: AppDatabase) async throws {
+        try await database.writer.write { db in
+            for event in ["INSERT", "UPDATE"] {
+                try db.execute(sql: """
+                    CREATE TRIGGER reject_input_\(event.lowercased()) BEFORE \(event) ON app_metadata
+                    WHEN NEW.key = 'goal_input' OR NEW.key LIKE 'suggestion_input:%' OR NEW.key LIKE 'supplemental_context:%'
+                    BEGIN SELECT RAISE(ABORT, 'test failure'); END
+                    """)
+            }
+        }
+    }
+
+    private func allowInputWrites(_ database: AppDatabase) async throws {
+        try await database.writer.write { db in
+            try db.execute(sql: "DROP TRIGGER reject_input_insert")
+            try db.execute(sql: "DROP TRIGGER reject_input_update")
+        }
+    }
+
+    func testRunDoesNotMoveGoalWhenGoalInputDraftSaveFails() async throws {
+        let flow = try makeFlow(ScriptedProvider([.action(first)]))
+        _ = try await firstCard(flow)
+        let goalID = try XCTUnwrap(flow.goalDetails?.id)
+        try flow.startNewGoal()
+        XCTAssertEqual(flow.screen, .goalInput)
+        var drafts = Drafts()
+        drafts.goalInput.statement = "저장하지 못한 새 목표"
+        let database = try AppDatabase(path: path)
+        try await rejectInputWrites(database)
+        XCTAssertThrowsError(try flow.run(saving: drafts) { try flow.selectGoal(goalID) })
+        XCTAssertEqual(flow.screen, .goalInput)
+        XCTAssertNotEqual(flow.goalInput.statement, "저장하지 못한 새 목표")
+        try await allowInputWrites(database)
+        try flow.run(saving: drafts) { try flow.selectGoal(goalID) }
+        XCTAssertEqual(flow.goalDetails?.id, goalID)
+        try flow.startNewGoal()
+        XCTAssertEqual(flow.goalInput.statement, "저장하지 못한 새 목표")
+    }
+
+    func testRunDoesNotMoveGoalWhenGoalQuestionAnswerSaveFails() async throws {
+        let flow = try makeFlow(ScriptedProvider([.question("어떤 자료인가요?"), .goalSummary("자료를 정리했다")]), preparing: false)
+        try flow.updateGoalInput(GoalInput(statement: "학습 자료 정리"))
+        try flow.prepareGoal()
+        await flow.waitForSuggestion()
+        let goalID = try XCTUnwrap(flow.goalDetails?.id)
+        let before = flow.screen
+        let database = try AppDatabase(path: path)
+        try await rejectInputWrites(database)
+        XCTAssertThrowsError(try flow.run(saving: Drafts(answer: "책상 위 서류")) { try flow.startNewGoal() })
+        XCTAssertEqual(flow.screen, before)
+        XCTAssertNil(flow.suggestionInput?.text)
+        try await allowInputWrites(database)
+        try flow.run(saving: Drafts(answer: "책상 위 서류")) { try flow.startNewGoal() }
+        try flow.selectGoal(goalID)
+        XCTAssertEqual(flow.suggestionInput?.text, "책상 위 서류")
+    }
+
+    func testRunDoesNotMoveGoalWhenCompletionCriteriaSaveFails() async throws {
+        let flow = try makeFlow(ScriptedProvider([.goalSummary("자료를 정리했다")]), preparing: false)
+        try flow.updateGoalInput(GoalInput(statement: "학습 자료 정리"))
+        try flow.prepareGoal()
+        await flow.waitForSuggestion()
+        let goalID = try XCTUnwrap(flow.goalDetails?.id)
+        let before = flow.screen
+        let database = try AppDatabase(path: path)
+        try await rejectInputWrites(database)
+        XCTAssertThrowsError(try flow.run(saving: Drafts(completionCriteria: "고쳐 쓴 기준")) { try flow.startNewGoal() })
+        XCTAssertEqual(flow.screen, before)
+        XCTAssertNil(flow.suggestionInput?.text)
+        try await allowInputWrites(database)
+        try flow.run(saving: Drafts(completionCriteria: "고쳐 쓴 기준")) { try flow.startNewGoal() }
+        try flow.selectGoal(goalID)
+        XCTAssertEqual(flow.suggestionInput?.text, "고쳐 쓴 기준")
+    }
+
+    func testRunDoesNotMoveGoalWhenActionQuestionAnswerSaveFails() async throws {
+        let flow = try await beginActionRequest(.firstAction, provider: ScriptedProvider([.question("기록이 있나요?")]))
+        try await assertQuestionAnswerIsSavedBeforeLeaving(flow)
+    }
+
+    func testRunDoesNotMoveGoalWhenSmallerQuestionAnswerSaveFails() async throws {
+        let flow = try await beginActionRequest(.smaller, provider: ScriptedProvider([.action(first), .question("가장 먼저 막히는 지점은 무엇인가요?")]))
+        try await assertQuestionAnswerIsSavedBeforeLeaving(flow)
+    }
+
+    private func assertQuestionAnswerIsSavedBeforeLeaving(_ flow: ProgressFlow) async throws {
+        let goalID = try XCTUnwrap(flow.goalDetails?.id)
+        XCTAssertNotNil(flow.suggestionInput)
+        let before = flow.screen
+        let database = try AppDatabase(path: path)
+        try await rejectInputWrites(database)
+        XCTAssertThrowsError(try flow.run(saving: Drafts(answer: "자료 위치를 모름")) { try flow.startNewGoal() })
+        XCTAssertEqual(flow.screen, before)
+        XCTAssertNil(flow.suggestionInput?.text)
+        try await allowInputWrites(database)
+        try flow.run(saving: Drafts(answer: "자료 위치를 모름")) { try flow.startNewGoal() }
+        try flow.selectGoal(goalID)
+        XCTAssertEqual(flow.screen, before)
+        XCTAssertEqual(flow.suggestionInput?.text, "자료 위치를 모름")
+    }
+
+    func testRunDoesNotMoveGoalWhenSupplementalDraftSaveFails() async throws {
+        let flow = try makeFlow(ScriptedProvider([.insufficientInfo(try InsufficientInfoFixture.reason())]))
+        try await startGoal(flow, "보충 입력을 쓰던 목표")
+        await flow.waitForSuggestion()
+        let goalID = try XCTUnwrap(flow.goalDetails?.id)
+        let before = flow.screen
+        let database = try AppDatabase(path: path)
+        try await rejectInputWrites(database)
+        XCTAssertThrowsError(try flow.run(saving: Drafts(supplementalText: "저장하지 못한 보충 글")) { try flow.startNewGoal() })
+        XCTAssertEqual(flow.screen, before)
+        XCTAssertNil(flow.supplementalContext?.draftText)
+        try await allowInputWrites(database)
+        try flow.run(saving: Drafts(supplementalText: "저장하지 못한 보충 글")) { try flow.startNewGoal() }
+        try flow.selectGoal(goalID)
+        XCTAssertEqual(flow.supplementalContext?.draftText, "저장하지 못한 보충 글")
+    }
+
     func testStaleActionCannotSaveDraftIntoAnotherCard() async throws {
         let flow = try makeFlow(ScriptedProvider([.action(first), .action(second)]))
         let old = try await firstCard(flow)

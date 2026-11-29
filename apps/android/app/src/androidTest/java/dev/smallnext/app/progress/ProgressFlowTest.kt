@@ -334,6 +334,21 @@ class ProgressFlowTest {
         assertEquals("다시 볼 목표", flow.state.value.goal?.statement)
     }
 
+    // 화면이 보고하지 않은 입력은 저장하지도 지우지도 않는다. 입력란이 아직 없는 전환 중에 누른 명령이 저장한 초안을 빈 값으로 덮지 않는다(#447).
+    @Test
+    fun testRunWithoutReportedInputsKeepsSavedDrafts() = runBlocking {
+        val flow = makeFlow(ScriptedProvider(Question("어떤 자료인가요?"), GoalSummary("자료를 정리했다")), preparing = false)
+        flow.updateGoalInput(GoalInput("학습 자료 정리"))
+        flow.run(Drafts()) {}
+        assertEquals(GoalInput("학습 자료 정리"), flow.state.value.goalInput)
+        flow.prepareGoal()
+        flow.awaitSuggestion()
+        val request = flow.state.value.suggestionInput!!.requestId
+        flow.updateSuggestionInput("작성 중인 답", request)
+        flow.run(Drafts()) {}
+        assertEquals(SuggestionInput(request, "작성 중인 답"), flow.state.value.suggestionInput)
+    }
+
     @Test
     fun testGoalToFirstActionToCompletionToNextActionSurvivesReopen() = runBlocking {
         val provider = ScriptedProvider(Action(first), Action(second), gated = true)

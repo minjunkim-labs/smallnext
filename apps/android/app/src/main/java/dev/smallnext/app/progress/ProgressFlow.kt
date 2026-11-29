@@ -31,12 +31,13 @@ data class GoalInput(
 
 /**
  * 화면에 남은 입력 초안이다. 명령 전에 현재 화면에 해당하는 값만 저장한다(iOS `Drafts`).
+ * 값이 null이면 그 입력은 화면에 없다는 뜻이다. 저장한 초안을 지우지 않고 저장도 하지 않는다.
  * [requestId]를 주면 화면이 본 질문의 요청 ID다. 그사이 질문이 바뀌었으면 [answer]·[completionCriteria]를 저장하지 않는다.
  */
 data class Drafts(
-    val goalInput: GoalInput = GoalInput(),
-    val answer: String = "",
-    val completionCriteria: String = "",
+    val goalInput: GoalInput? = null,
+    val answer: String? = null,
+    val completionCriteria: String? = null,
     val requestId: Long? = null,
     /** 보충 입력을 편집 중이면 그 초안이다. 편집 중이 아니면 null이다. 명령 전에 현재 목표의 초안으로 저장한다. */
     val supplementalText: String? = null,
@@ -216,9 +217,11 @@ class ProgressFlow private constructor(
         state.value.suggestionInput?.takeIf { drafts.requestId == null || drafts.requestId == it.requestId }?.let { input ->
             val criteria = (state.value.screen as? ProgressScreen.PreparingGoal)?.completionCriteria
             val (text, saved) = if (criteria != null) drafts.completionCriteria to (input.text ?: criteria) else drafts.answer to (input.text ?: "")
-            if (text != saved) updateSuggestionInput(text, input.requestId)
+            if (text != null && text != saved) updateSuggestionInput(text, input.requestId)
         }
-        if (state.value.screen == ProgressScreen.GoalInput && drafts.goalInput != state.value.goalInput) updateGoalInput(drafts.goalInput)
+        if (state.value.screen == ProgressScreen.GoalInput) {
+            drafts.goalInput?.takeIf { it != state.value.goalInput }?.let { updateGoalInput(it) }
+        }
     }
 
     /**
