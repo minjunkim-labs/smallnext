@@ -152,9 +152,19 @@ val reportDeviceTestFailures = tasks.register("reportDeviceTestFailures") {
         val failed = cases.filter { it.problem != null }
         println("[device-tests] ${cases.size}개 실행, ${failed.size}개 실패")
         println("[device-tests] 오래 걸린 테스트: " + cases.sortedByDescending { it.seconds }.take(5).joinToString { "${it.name} ${"%.1f".format(it.seconds)}초" })
+        val outputs = resultsDir.get().asFile.walkTopDown().filter { it.isFile && !it.name.startsWith("TEST-") }.toList()
         failed.forEach { case ->
             println("[device-tests] 실패 ${case.name} (${"%.1f".format(case.seconds)}초)")
             case.problem!!.lineSequence().take(15).forEach { println("[device-tests]     $it") }
+            // 실패한 테스트의 logcat이 따로 저장돼 있으면 마지막 40줄을 덧붙인다.
+            val method = case.name.substringAfter('#')
+            outputs.filter { it.name.contains("logcat") && it.name.contains(method) }.forEach { log ->
+                println("[device-tests]   logcat ${log.name}")
+                log.readLines().takeLast(40).forEach { println("[device-tests]     $it") }
+            }
+        }
+        if (failed.isNotEmpty()) {
+            println("[device-tests] 결과 폴더 파일: " + outputs.take(30).joinToString { "${it.name} ${it.length()}B" })
         }
     }
 }
