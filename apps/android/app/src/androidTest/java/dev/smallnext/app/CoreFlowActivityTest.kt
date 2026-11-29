@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -29,7 +31,19 @@ class CoreFlowActivityTest {
     )
 
     // CI 에뮬레이터(320x640dp)는 입력 뒤 소프트 키보드가 남아 본문 버튼을 가린다. 본문 버튼은 화면 안으로 스크롤한 뒤 누른다.
-    private fun waitFor(text: String) = compose.waitUntil(10_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().size == 1 }
+    private fun waitFor(text: String) = try {
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().size == 1 }
+    } catch (error: androidx.compose.ui.test.ComposeTimeoutException) {
+        // TEMPORARY DIAGNOSTIC(#device-tests): 타임아웃 때 화면 의미 트리와 DB 상태를 한 줄로 남긴다. 병합 전에 되돌린다.
+        val tree = runCatching { compose.onRoot(useUnmergedTree = false).printToString(maxDepth = 12) }.getOrElse { "tree failed: ${it.message}" }
+        val db = app.database.openHelper.writableDatabase
+        fun rows(sql: String) = db.query(sql).use { c -> buildList { while (c.moveToNext()) add((0 until c.columnCount).joinToString(",") { c.getString(it).orEmpty() }) } }
+        val state = runCatching {
+            "goals=${rows("SELECT id,status,is_confirmed,revision FROM goal")} actions=${rows("SELECT id,goal_id,task,status FROM action")} " +
+                "requests=${rows("SELECT id,goal_id,kind,status,failure_reason FROM suggestion_request")} meta=${rows("SELECT `key` FROM app_metadata")}"
+        }.getOrElse { "db failed: ${it.message}" }
+        throw IllegalStateException("waitFor($text) timed out. DB: $state TREE: " + tree.replace("\n", " | ").take(4000), error)
+    }
 
     @Test
     fun flagOffKeepsExistingStartScreen() {
