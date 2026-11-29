@@ -54,7 +54,7 @@ class GradleRetryTests(unittest.TestCase):
         self.assertEqual((result.returncode, calls), (1, 1))
 
     def test_does_not_retry_compilation_failures_with_a_download_phrase(self):
-        result, calls = self.run_script(2, "Read timed out; Compilation error", final_status=1)
+        result, calls = self.run_script(2, "Could not GET https://x; Compilation error", final_status=1)
         self.assertEqual((result.returncode, calls), (1, 1))
 
     def test_rejects_a_non_integer_attempt_count(self):
