@@ -7,6 +7,8 @@ import io.github.jan.supabase.auth.MemoryCodeVerifierCache
 import io.github.jan.supabase.auth.SessionManager
 import io.github.jan.supabase.auth.SignOutScope
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.exception.AuthErrorCode
+import io.github.jan.supabase.auth.exception.AuthRestException
 import io.github.jan.supabase.auth.exception.NoSessionFoundException
 import io.github.jan.supabase.auth.user.UserSession
 import io.github.jan.supabase.createSupabaseClient
@@ -14,6 +16,7 @@ import io.github.jan.supabase.logging.LogLevel
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -100,7 +103,7 @@ class SupabaseAnonymousIdentity internal constructor(
         return token
     }
 
-    /** 이 기기의 세션만 지운다. 계정 삭제(#360)가 서버 삭제 뒤에 부른다. */
+    /** 이 기기의 세션만 지운다. */
     suspend fun signOutLocally() = serial.withLock {
         sessions.deleteAllowed = true
         try {
@@ -108,6 +111,67 @@ class SupabaseAnonymousIdentity internal constructor(
         } finally {
             sessions.deleteAllowed = false
         }
+    }
+
+    /** 세션 저장소를 읽지 못하면 세션이 있다고 본다. 삭제 버튼을 숨기지 않기 위해서다. 디스크·Keystore를 읽으므로 메인 스레드에서 부르지 않는다. */
+    fun hasSession(): Boolean = try {
+        store.read() != null
+    } catch (_: Exception) {
+        true
+    }
+
+    /**
+     * 서버의 익명 계정을 지운다(iOS `deleteAccount`). 세션이 없으면 계정을 만들지 않고 끝낸다.
+     * [send]가 서버 삭제(204)를 마친 뒤에만 이 기기의 세션을 지운다. 어떤 실패도 [SuggestionFailure.UNAVAILABLE]이고 세션은 남는다.
+     * 204를 잃고 다시 시도하면 401이다. 그때는 Auth가 `user_not_found`로 확인할 때만 삭제된 것으로 본다.
+     */
+    suspend fun deleteAccount(send: suspend (String) -> Unit) = serial.withLock {
+        try {
+            val token = existingToken() ?: return@withLock
+            try {
+                send(token)
+            } catch (error: SuggestionException) {
+                if (error.failure != SuggestionFailure.REJECTED || !accountIsGone(token)) throw error
+            }
+            // 지운 계정은 로그아웃 요청도 거절한다. 요청이 닿지 못해도 지운 계정의 세션을 남기지 않는다.
+            sessions.deleteAllowed = true
+            try {
+                try {
+                    auth.signOut(SignOutScope.LOCAL)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    auth.clearSession()
+                }
+            } finally {
+                sessions.deleteAllowed = false
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            throw SuggestionException(SuggestionFailure.UNAVAILABLE)
+        }
+    }
+
+    /** 저장한 세션의 access token이다. 세션이 없으면 null이다. 저장소나 SDK가 세션을 읽지 못하면 삭제로 보지 않고 예외를 던진다. */
+    private suspend fun existingToken(): String? {
+        if (store.read() == null) return null
+        if (auth.currentSessionOrNull() == null) auth.loadFromStorage(autoRefresh = false)
+        val current = auth.currentSessionOrNull() ?: throw SuggestionException(SuggestionFailure.UNAVAILABLE)
+        if (current.expiresAt - Clock.System.now() < REFRESH_MARGIN) auth.refreshCurrentSession()
+        if (auth.currentUserOrNull()?.isAnonymous != true) throw SuggestionException(SuggestionFailure.UNAVAILABLE)
+        return auth.currentSessionOrNull()?.accessToken ?: throw SuggestionException(SuggestionFailure.UNAVAILABLE)
+    }
+
+    private suspend fun accountIsGone(token: String): Boolean = try {
+        auth.retrieveUser(token)
+        false
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: AuthRestException) {
+        error.errorCode == AuthErrorCode.UserNotFound
+    } catch (_: Exception) {
+        false
     }
 
     private suspend fun obtain(): String {

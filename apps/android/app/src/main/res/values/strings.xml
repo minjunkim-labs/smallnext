@@ -110,14 +110,18 @@
     <string name="ai_consent_agree">동의하고 계속</string>
     <string name="ai_consent_agree_hint">목표와 자료를 Anthropic으로 보내는 데 동의합니다.</string>
     <string name="ai_consent_withdraw">AI 전송 동의 철회</string>
-    <!-- 계정 삭제(#360)가 들어오면 iOS처럼 동의 화면에서 익명 계정도 지울 수 있다고 안내한다. -->
-    <string name="ai_consent_withdraw_hint">이후 목표와 자료를 AI로 보내지 않습니다. 동의 화면에서 기기의 기록을 삭제할 수 있습니다.</string>
+    <string name="ai_consent_withdraw_hint">이후 목표와 자료를 AI로 보내지 않습니다. 동의 화면에서 기록과 익명 계정을 삭제할 수 있습니다.</string>
     <string name="delete_device_data">이 기기의 목표와 기록 삭제</string>
     <string name="delete_device_data_title">이 기기의 목표와 기록을 삭제할까요?</string>
     <string name="delete_device_data_message">모든 목표의 행동·결과·입력·완료 기록과 작성 중인 목표를 지워요. 삭제 후에는 복구할 수 없어요.</string>
     <string name="deleting">삭제하는 중</string>
     <string name="device_data_deleted">이 기기의 목표와 기록을 삭제했어요.</string>
     <string name="deletion_failed">삭제하지 못했어요. 다시 시도해 주세요.</string>
+    <string name="delete_account_data">목표·기록과 익명 계정 삭제</string>
+    <string name="delete_account_data_title">목표·기록과 익명 계정을 삭제할까요?</string>
+    <string name="delete_account_data_message">모든 목표의 행동·결과·입력·완료 기록과 작성 중인 목표를 지우고, 서버의 익명 계정과 AI 사용 횟수도 지워요. 삭제 후에는 복구할 수 없어요.</string>
+    <string name="account_deleted">목표·기록과 익명 계정을 삭제했어요.</string>
+    <string name="account_deletion_failed">이 기기의 목표와 기록은 삭제했지만 서버의 익명 계정은 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.</string>
     <string name="goal_stopped_notice">진행 상태와 입력·기록을 보관했어요.</string>
     <string name="last_action">마지막 행동</string>
     <string name="input_draft">입력 초안</string>
