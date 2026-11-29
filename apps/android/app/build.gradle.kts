@@ -132,35 +132,46 @@ val deviceTestResults = layout.buildDirectory.dir("outputs/androidTest-results")
 val reportDeviceTestFailures = tasks.register("reportDeviceTestFailures") {
     val resultsDir = deviceTestResults
     doLast {
+        // 보고용 task라서 파싱·읽기 오류가 나도 원래 테스트 실패를 가리지 않는다. 오류는 한 줄로 남기고 넘어간다.
         val files = resultsDir.get().asFile.walkTopDown().filter { it.isFile && it.name.startsWith("TEST-") && it.extension == "xml" }.toList()
         if (files.isEmpty()) {
             println("[device-tests] 결과 XML이 없다. 테스트가 시작되기 전에 실패했다.")
             return@doLast
         }
-        class Case(val name: String, val seconds: Double, val problem: String?)
+        class Case(val name: String, val classname: String, val method: String, val seconds: Double, val skipped: Boolean, val problem: String?)
         val cases = files.flatMap { file ->
-            val document = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
-            val nodes = document.getElementsByTagName("testcase")
-            (0 until nodes.length).map { index ->
-                val node = nodes.item(index) as org.w3c.dom.Element
-                val problem = listOf("failure", "error").firstNotNullOfOrNull { tag ->
-                    node.getElementsByTagName(tag).takeIf { it.length > 0 }?.item(0)?.textContent
+            runCatching {
+                val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+                factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+                val nodes = factory.newDocumentBuilder().parse(file).getElementsByTagName("testcase")
+                (0 until nodes.length).map { index ->
+                    val node = nodes.item(index) as org.w3c.dom.Element
+                    val problem = listOf("failure", "error").firstNotNullOfOrNull { tag ->
+                        node.getElementsByTagName(tag).takeIf { it.length > 0 }?.item(0)?.textContent
+                    }
+                    val classname = node.getAttribute("classname")
+                    val method = node.getAttribute("name")
+                    Case("$classname#$method", classname, method, node.getAttribute("time").toDoubleOrNull() ?: 0.0, node.getElementsByTagName("skipped").length > 0, problem)
                 }
-                Case("${node.getAttribute("classname")}#${node.getAttribute("name")}", node.getAttribute("time").toDoubleOrNull() ?: 0.0, problem)
+            }.getOrElse {
+                println("[device-tests] ${file.name} 파싱 실패: ${it.message}")
+                emptyList()
             }
         }
-        val failed = cases.filter { it.problem != null }
-        println("[device-tests] ${cases.size}개 실행, ${failed.size}개 실패")
-        println("[device-tests] 오래 걸린 테스트: " + cases.sortedByDescending { it.seconds }.take(5).joinToString { "${it.name} ${"%.1f".format(it.seconds)}초" })
+        val executed = cases.filter { !it.skipped }
+        val failed = executed.filter { it.problem != null }
+        println("[device-tests] ${executed.size}개 실행, ${failed.size}개 실패, ${cases.size - executed.size}개 건너뜀")
+        println("[device-tests] 오래 걸린 테스트: " + executed.sortedByDescending { it.seconds }.take(5).joinToString { "${it.name} ${"%.1f".format(it.seconds)}초" })
         val outputs = resultsDir.get().asFile.walkTopDown().filter { it.isFile && !it.name.startsWith("TEST-") }.toList()
         failed.forEach { case ->
             println("[device-tests] 실패 ${case.name} (${"%.1f".format(case.seconds)}초)")
             case.problem!!.lineSequence().take(15).forEach { println("[device-tests]     $it") }
-            // 실패한 테스트의 logcat이 따로 저장돼 있으면 마지막 40줄을 덧붙인다.
-            val method = case.name.substringAfter('#')
-            outputs.filter { it.name.contains("logcat") && it.name.contains(method) }.forEach { log ->
+            // 실패한 테스트의 logcat이 따로 저장돼 있으면 마지막 40줄을 덧붙인다. 파일 이름은 클래스·메서드를 함께 맞춘다.
+            outputs.filter { it.name.contains("logcat") && it.name.contains(case.classname) && it.name.contains(case.method) }.forEach { log ->
                 println("[device-tests]   logcat ${log.name}")
-                log.readLines().takeLast(40).forEach { println("[device-tests]     $it") }
+                runCatching { log.readLines().takeLast(40) }
+                    .onSuccess { lines -> lines.forEach { println("[device-tests]     $it") } }
+                    .onFailure { println("[device-tests]     logcat 읽기 실패: ${it.message}") }
             }
         }
         if (failed.isNotEmpty()) {
