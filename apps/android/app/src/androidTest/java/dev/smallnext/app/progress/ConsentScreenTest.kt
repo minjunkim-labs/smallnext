@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -493,7 +494,8 @@ class ConsentScreenTest {
     fun withoutASessionTheDeviceVariantNeverTouchesTheAccount() {
         val account = FakeAccount(present = false)
         show(flowWithGoal(), account = account)
-        waitForText(deleteButton)
+        // 세션을 확인하는 동안에는 버튼을 누를 수 없다.
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(deleteButton) and isEnabled()).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText(accountButton).assertDoesNotExist()
         click(deleteButton)
         waitForText(dialogTitle)

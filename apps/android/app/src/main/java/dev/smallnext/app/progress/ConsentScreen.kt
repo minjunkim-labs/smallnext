@@ -81,7 +81,7 @@ internal fun AIConsentContent(
     var confirming by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     // 세션 저장소(디스크·Keystore)는 메인 스레드 밖에서 읽는다. 읽는 동안(null)에는 삭제 버튼을 누를 수 없다. 기록만 지우고 계정을 남기지 않게 한다.
-    val sessionPresent by produceState<Boolean?>(null, account) { value = account != null && withContext(Dispatchers.IO) { account.exists() } }
+    val sessionPresent by produceState<Boolean?>(if (account == null) false else null, account) { value = account != null && withContext(Dispatchers.IO) { account.exists() } }
     var accountDeleted by rememberSaveable { mutableStateOf(false) }
     val hasAccount = account != null && sessionPresent == true && !accountDeleted
     // 결과 문구의 문자열 리소스다. 같은 문구가 이어져도 초점을 다시 옮기도록 번호를 함께 올린다.
