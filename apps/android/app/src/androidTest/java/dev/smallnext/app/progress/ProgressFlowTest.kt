@@ -2543,7 +2543,10 @@ class ProgressFlowTest {
             val stale = beginActionRequest(kind, provider)
             val originalId = stale.goalId()
             stale.confirmSupplementalContext("목표 A 확인값", originalId)
-            val selected = beginActionRequest(SuggestionKind.FIRST_ACTION, provider)
+            // 다른 흐름이 새 목표를 만들어 선택한다. Android에는 iOS와 달리 열 때 새 목표 입력으로 가는 경로가 없어 선택을 먼저 푼다.
+            val selected = newGoalFlow(provider)
+            startGoal(selected, "과거 경력 사실 정리")
+            selected.awaitSuggestion()
             val selectedId = selected.goalId()
             assertNotEquals("$kind", originalId, selectedId)
             selected.confirmSupplementalContext("목표 B 확인값", selectedId)
