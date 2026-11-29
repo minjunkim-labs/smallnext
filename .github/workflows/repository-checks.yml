@@ -1,10 +1,9 @@
 name: Repository checks
 
+# pull_request and merge_group are not triggers here: Project checks already calls this workflow in the same
+# run for both, so a separate run only repeated about two minutes of the same checks. The push run on main
+# stays because the draft release reads it as CI evidence (scripts/draft_release.py).
 on:
-  pull_request:
-    branches: [main]
-  # The merge queue tests the queued result here; without it a queued PR never merges.
-  merge_group:
   push:
     branches: [main]
   workflow_dispatch:
