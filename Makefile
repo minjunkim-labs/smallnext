@@ -52,7 +52,8 @@ android-check:
 
 android-device-check:
 	python3 scripts/environment.py android
-	cd apps/android && ./gradlew --no-daemon --parallel --build-cache connectedDebugAndroidTest
+	# TEMP-DIAGNOSTIC: 간헐 실패를 잡으려고 같은 에뮬레이터에서 4번 돌린다. 병합 전에 되돌린다.
+	cd apps/android && failed=0; for pass in 1 2 3 4; do echo "== device test pass $$pass =="; ./gradlew --no-daemon --parallel --build-cache connectedDebugAndroidTest || failed=1; done; exit $$failed
 
 api-image-build:
 	docker buildx build --load --progress plain --file services/api/Dockerfile --tag smallnext-api:ci $(IMAGE_BUILD_ARGS) .
