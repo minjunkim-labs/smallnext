@@ -51,7 +51,11 @@ jobs:
           echo "7df45a6cc87d4da11cc03a539a7470c15b1041ab2b396af088fe9990f7c79d50  $RUNNER_TEMP/age.tar.gz" | sha256sum --check -
           mkdir "$RUNNER_TEMP/age-bin"
           tar --extract --gzip --file "$RUNNER_TEMP/age.tar.gz" --directory "$RUNNER_TEMP/age-bin" --strip-components=1 age/age age/age-keygen
-          PATH="$RUNNER_TEMP/age-bin:$PATH" python3 -m unittest discover -s scripts -p 'test_backup_ai_budget.py'
+          export PATH="$RUNNER_TEMP/age-bin:$PATH"
+          # age가 PATH에 없으면 테스트가 건너뛰어진 채 통과하므로, 먼저 실행 가능한지 확인한다.
+          age --version
+          age-keygen --version
+          python3 -m unittest discover -s scripts -p 'test_backup_ai_budget.py'
       - name: Validate workflows and shell scripts
         run: |
           curl --fail --silent --show-error --location \
