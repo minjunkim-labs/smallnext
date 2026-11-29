@@ -24,6 +24,9 @@ import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -241,6 +244,179 @@ class ServerSuggestionFlowTest {
             assertEquals(if (kind == SuggestionKind.NEXT_ACTION) 1 else 0, input["completed_ids"].asJsonArray.size())
             val remaining = listOf("과거 경력 사실 정리") + if (kind == SuggestionKind.NEXT_ACTION || kind == SuggestionKind.FIRST_ACTION) emptyList() else listOf(first.task)
             assertEquals("$kind", remaining, input["remaining_work"].asJsonArray.map { it.asString })
+        }
+    }
+
+    // 보충 입력과 새 정보로 한 번 재요청(#357)의 서버 경로. 값은 공유 계약 `supplemental_first_action`과 같다(`InsufficientInfoFixtureDriftTest`가 대조한다).
+
+    private val fact = InsufficientInfoFixture.SUPPLEMENTAL_FACT
+
+    private fun availableOf(input: JsonObject) = input["available"].asJsonArray.map { it.asString }
+
+    private fun supplementalAction(input: JsonObject) =
+        proposal(input, "action", InsufficientInfoFixture.SUPPLEMENTAL_ACTION, InsufficientInfoFixture.SUPPLEMENTAL_COMPLETION, 3.0, "사용자가 제공한 구체적인 진술을 정리한다")
+
+    @Test
+    fun testHTTPFirstReproposalSendsOnlyConfirmedSelectedGoalInformation() = runBlocking {
+        val requests = CopyOnWriteArrayList<Pair<String, JsonObject>>()
+        val transport = recording(requests) { input -> if (fact in availableOf(input)) supplementalAction(input) else insufficient(input) }
+        val flow = makeFlow(transport)
+        startGoal(flow, "다른 목표")
+        flow.awaitSuggestion()
+        assertTrue("${flow.state.value.screen}", flow.state.value.screen is ProgressScreen.InsufficientInfo)
+        flow.confirmSupplementalContext("다른 목표의 보내면 안 되는 내용", flow.state.value.goal!!.id)
+        flow.startNewGoal()
+        flow.updateGoalInput(
+            GoalInput(statement = InsufficientInfoFixture.INPUT_GOAL, currentState = InsufficientInfoFixture.INPUT_STATE, blocker = InsufficientInfoFixture.INPUT_BLOCKER),
+        )
+        flow.prepareGoal()
+        flow.awaitSuggestion()
+        flow.confirmGoal(InsufficientInfoFixture.INPUT_GOAL)
+        flow.awaitSuggestion()
+        val goalId = flow.state.value.goal!!.id
+        flow.confirmSupplementalContext(InsufficientInfoFixture.SUPPLEMENTAL_CONFIRMED, goalId)
+        flow.updateSupplementalDraft(InsufficientInfoFixture.SUPPLEMENTAL_DRAFT, goalId)
+        val reopened = makeFlow(transport)
+        // 저장·복원은 보내지 않는다.
+        assertEquals(2, requests.size)
+        reopened.retrySuggestion()
+        reopened.retrySuggestion()
+        reopened.awaitSuggestion()
+        assertEquals(3, requests.size)
+        val (path, input) = requests.last()
+        val (_, previous) = requests[1]
+        assertEquals("/v1/suggestions", path)
+        assertEquals("first_action", input["request_kind"].asString)
+        assertEquals(availableOf(previous) + fact, availableOf(input))
+        // 공유 fixture `input`에 `available_fact` 하나를 더한 값과 같다.
+        assertEquals(InsufficientInfoFixture.INPUT_GOAL, input["goal"].asString)
+        assertEquals(InsufficientInfoFixture.INPUT_BLOCKER, input["current_blocker"].asString)
+        assertEquals(
+            listOf("확정 완료 조건: ${InsufficientInfoFixture.INPUT_GOAL}", "현재 상태: ${InsufficientInfoFixture.INPUT_STATE}", fact),
+            availableOf(input),
+        )
+        assertEquals(listOf(InsufficientInfoFixture.INPUT_GOAL), input["remaining_work"].asJsonArray.map { it.asString })
+        assertEquals(previous["remaining_work"], input["remaining_work"])
+        assertEquals(previous["completed_ids"], input["completed_ids"])
+        // 확인하지 않은 초안과 다른 목표의 확인값은 본문 어디에도 없다.
+        assertFalse(input.toString().contains(InsufficientInfoFixture.SUPPLEMENTAL_DRAFT))
+        assertFalse(input.toString().contains("다른 목표의 보내면 안 되는 내용"))
+        val screen = reopened.state.value.screen as? ProgressScreen.CurrentAction ?: throw AssertionError("${reopened.state.value.screen}")
+        assertEquals(InsufficientInfoFixture.SUPPLEMENTAL_ACTION, screen.card.task)
+        assertEquals(InsufficientInfoFixture.SUPPLEMENTAL_CONFIRMED, reopened.state.value.supplemental?.confirmedText)
+        assertEquals(InsufficientInfoFixture.SUPPLEMENTAL_DRAFT, reopened.state.value.supplemental?.draftText)
+    }
+
+    @Test
+    fun testHTTPNewInformationPreservesOriginalQuestionsBlockerAndProgressOnBothAdapters() = runBlocking {
+        val question = InsufficientInfoFixture.QUESTION
+        val answer = InsufficientInfoFixture.ANSWER
+        for (kind in actionKinds) {
+            for (mode in listOf("action", "insufficient_info", "need_info", "connection", "rejected")) {
+                databases.forEach { it.close() }
+                databases.clear()
+                context.deleteDatabase(name)
+                val requests = CopyOnWriteArrayList<Pair<String, JsonObject>>()
+                val transport = Interceptor { chain ->
+                    val body = Buffer().also { chain.request().body?.writeTo(it) }.readUtf8()
+                    val input = JsonParser.parseString(body).asJsonObject["input"].asJsonObject
+                    requests.add(chain.request().url.encodedPath to input)
+                    val available = availableOf(input)
+                    val target = input["request_kind"].asString == kind.raw
+                    val answered = "행동 요청에서 이미 답한 질문: $question / 답: $answer" in available
+                    val supplemented = fact in available
+                    if (supplemented && target && mode == "connection") throw SocketException("Connection reset")
+                    val data = JsonObject().apply {
+                        if (supplemented && target && mode == "rejected") {
+                            addProperty("disposition", "rejected")
+                        } else {
+                            addProperty("disposition", "accepted")
+                            add(
+                                "proposal",
+                                when {
+                                    !target -> proposal(input, "action", first.task, first.doneWhen, 3.0, "바로 시작할 수 있다")
+                                    !answered -> proposal(input, "need_info", question, "알고 있는 답을 전한다", 0.0, "질문이 필요해요")
+                                    !supplemented -> insufficient(input)
+                                    mode == "action" -> supplementalAction(input)
+                                    mode == "need_info" ->
+                                        proposal(input, "need_info", InsufficientInfoFixture.SUPPLEMENTAL_QUESTION, "알고 있는 답을 전한다", 0.0, "질문이 필요해요")
+                                    else -> insufficient(input)
+                                },
+                            )
+                        }
+                    }.toString()
+                    Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK").body(data.toResponseBody()).build()
+                }
+                val label = "$kind/$mode"
+                val flow = makeFlow(transport)
+                startGoal(flow, "과거 경력 사실 정리")
+                if (kind != SuggestionKind.FIRST_ACTION) {
+                    flow.awaitSuggestion()
+                    val card = (flow.state.value.screen as ProgressScreen.CurrentAction).card
+                    when (kind) {
+                        SuggestionKind.SMALLER -> flow.makeSmaller()
+                        SuggestionKind.NEXT_ACTION -> flow.complete(card.id)
+                        else -> flow.deferAction()
+                    }
+                }
+                flow.awaitSuggestion()
+                flow.answerQuestion(answer)
+                flow.awaitSuggestion()
+                val goalId = flow.state.value.goal!!.id
+                val notice = flow.state.value.supplemental?.lastNotice ?: throw AssertionError("$label: ${flow.state.value.screen}")
+                val before = requests.size
+                flow.confirmSupplementalContext(InsufficientInfoFixture.SUPPLEMENTAL_CONFIRMED, goalId)
+                flow.updateSupplementalDraft("전송하지 않는 초안", goalId)
+                val reopened = makeFlow(transport)
+                assertEquals(label, before, requests.size)
+                reopened.retrySuggestion()
+                reopened.retrySuggestion()
+                reopened.awaitSuggestion()
+                assertEquals(label, before + 1, requests.size)
+                val input = requests.last().second
+                val old = requests[before - 1].second
+                assertEquals(label, kind.raw, input["request_kind"].asString)
+                assertEquals(label, if (kind == SuggestionKind.SMALLER) answer else "", input["current_blocker"].asString)
+                assertTrue(label, fact in availableOf(input))
+                assertEquals(label, availableOf(old), availableOf(input).filter { it != fact })
+                assertEquals(label, old["remaining_work"], input["remaining_work"])
+                assertEquals(label, old["completed_ids"], input["completed_ids"])
+                assertEquals(label, old["previous_proposals"], input["previous_proposals"])
+                assertFalse(label, input.toString().contains("전송하지 않는 초안"))
+                assertEquals(label, InsufficientInfoFixture.SUPPLEMENTAL_CONFIRMED, reopened.state.value.supplemental?.confirmedText)
+                assertEquals(label, "전송하지 않는 초안", reopened.state.value.supplemental?.draftText)
+                val screen = reopened.state.value.screen
+                when (mode) {
+                    "action" -> {
+                        val current = screen as? ProgressScreen.CurrentAction ?: throw AssertionError("$label: $screen")
+                        assertNull(label, current.smaller)
+                        assertEquals(label, InsufficientInfoFixture.SUPPLEMENTAL_ACTION, current.card.task)
+                    }
+                    "insufficient_info" -> {
+                        val latest = screen as? ProgressScreen.InsufficientInfo ?: throw AssertionError("$label: $screen")
+                        assertFalse(label, latest.isPrevious)
+                        assertNotEquals(label, notice.requestId, latest.notice.requestId)
+                        assertFalse(label, reopened.state.value.canRequestWithNewInformation)
+                    }
+                    "need_info" -> {
+                        assertNotNull(label, reopened.state.value.suggestionInput)
+                        val shown = if (kind == SuggestionKind.SMALLER) (screen as ProgressScreen.CurrentAction).smaller else screen
+                        assertEquals(
+                            label,
+                            if (kind == SuggestionKind.SMALLER) SmallerStatus.Question(InsufficientInfoFixture.SUPPLEMENTAL_QUESTION)
+                            else ProgressScreen.ActionQuestion(InsufficientInfoFixture.SUPPLEMENTAL_QUESTION),
+                            shown,
+                        )
+                    }
+                    else -> {
+                        val problem = ((screen as? ProgressScreen.CurrentAction)?.smaller as? SmallerStatus.Problem)?.problem ?: screen.problem
+                        assertEquals(label, SuggestionProblem.Failure(if (mode == "connection") SuggestionFailure.CONNECTION_LOST else SuggestionFailure.REJECTED), problem)
+                        assertEquals(label, notice, reopened.state.value.supplemental?.lastNotice)
+                    }
+                }
+                assertEquals(label, screen, makeFlow(transport).state.value.screen)
+                assertEquals(label, if (kind == SuggestionKind.NEXT_ACTION) 1 else 0, reopened.state.value.goals.last().completedActionCount)
+            }
         }
     }
 }

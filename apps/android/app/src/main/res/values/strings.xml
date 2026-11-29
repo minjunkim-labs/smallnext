@@ -135,6 +135,21 @@
     <string name="go_back_to_goals_hint">목표 목록으로 돌아갑니다. 저장한 목표와 안내를 유지합니다.</string>
     <string name="go_back_to_goals_answer_hint">목표 목록으로 돌아갑니다. 작성 중인 답은 보존합니다.</string>
 
+    <!-- 보충 입력과 새 정보로 다시 제안(#357). iOS CoreFlowView와 같은 문구다. -->
+    <string name="supplemental_changed_since_notice">이 안내 이후 새 정보를 저장했어요. 아직 다시 제안받지 않았어요.</string>
+    <string name="supplemental_add">새 정보 추가</string>
+    <string name="supplemental_add_hint">이 목표에 추가할 내용을 작성합니다. 저장만으로 AI에 보내지 않습니다.</string>
+    <string name="supplemental_input_label">추가로 알려줄 내용</string>
+    <string name="supplemental_draft_note">작성 중인 초안과 확인해 저장한 내용은 구분해 보관해요. 저장만으로 AI에 보내지 않아요.</string>
+    <string name="supplemental_confirm">확인하고 저장</string>
+    <string name="supplemental_saved">보충 내용을 저장했어요.</string>
+    <string name="supplemental_request">새 정보로 다시 제안</string>
+    <string name="supplemental_request_hint">확인해 저장한 추가 내용으로 원래 요청을 한 번 이어갑니다. 작성 중인 초안은 보내지 않습니다.</string>
+    <string name="supplemental_request_note">확인해 저장한 내용만 보내요. 편집 중인 초안은 보내지 않아요.</string>
+    <string name="supplemental_too_long">추가 내용은 UTF-8 32KiB까지 저장할 수 있어요. 작성한 내용을 줄여 주세요. 현재 편집 내용은 화면에 남아 있어요.</string>
+    <string name="supplemental_storage_failed">저장하지 못했어요. 현재 편집 내용을 유지했어요. 다시 시도해 주세요.</string>
+    <string name="supplemental_request_too_long">보낼 전체 내용이 너무 길어요. 새 정보 추가에서 내용을 줄여 주세요. 저장한 내용과 작성 중인 초안은 유지했어요.</string>
+
     <!-- 제안 문제 이유 7+3 -->
     <string name="problem_unsuitable">알맞은 행동을 찾지 못했어요.</string>
     <string name="problem_interrupted">행동 제안이 중단됐어요.</string>

@@ -37,6 +37,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -276,6 +277,11 @@ internal fun CoreFlowScreen(
                     // 답 초안은 명령 전에 저장했다. 답 저장만 되돌렸다.
                     ProgressFlowException.Reason.ANSWER_EXCEEDS_REQUEST_LIMIT ->
                         goalInputProblem = resources.getString(R.string.answer_too_long).also(announce)
+                    // 보충 입력은 명령 전에 저장했다. 저장한 내용·초안·안내는 그대로이고 새 정보로 다시 제안만 하지 않았다.
+                    ProgressFlowException.Reason.SUPPLEMENTAL_REQUEST_TOO_LARGE ->
+                        goalInputProblem = resources.getString(R.string.supplemental_request_too_long).also(announce)
+                    ProgressFlowException.Reason.SUPPLEMENTAL_CONTEXT_TOO_LARGE ->
+                        goalInputProblem = resources.getString(R.string.supplemental_too_long).also(announce)
                     else -> Unit
                 }
                 // 그 밖에는 이미 바뀐 화면에 대한 늦은 입력이다(연타, 전환 중 사라지는 버튼). 저장은 앞 명령이 마쳤다.
@@ -423,7 +429,7 @@ internal fun CoreFlowScreen(
                         SuggestionStatus(R.string.preparing_next_action, target.problem, flow, run)
                     }
                     is ProgressScreen.OnHold -> OnHoldContent(target, flow, run, resume)
-                    is ProgressScreen.InsufficientInfo -> InsufficientInfoContent(target, flow, run) { showingGoals = true }
+                    is ProgressScreen.InsufficientInfo -> InsufficientInfoContent(target, state, flow, run, announce, clearProblem = { goalInputProblem = null }) { showingGoals = true }
                     is ProgressScreen.ActionQuestion -> ActionQuestionContent(target, state.suggestionInput, flow, run, save) { showingGoals = true }
                     is ProgressScreen.StoppedGoal -> StoppedGoalContent(target.card)
                 }
@@ -737,17 +743,51 @@ private fun BoxScope.SplitGhostView(ghost: SplitGhost, onFinish: () -> Unit) {
 /**
  * 정보 부족 안내다. 실패나 목표 중단이 아니라 정상으로 끝난 요청의 결과다. 나타나면 초점이 제목으로 옮겨져 제목·이유·'돌아가기'가 차례로 읽힌다.
  * '돌아가기'는 더 작게 요청이면 현재 행동으로, 그 밖에는 목표 목록으로 간다. 안내는 보존한다.
+ *
+ * 사용자는 '새 정보 추가'로 이 목표에 보탤 내용을 쓰고 '확인하고 저장'으로 확인한다(#357). 저장만으로는 AI에 보내지 않는다.
+ * '새 정보로 다시 제안'은 확인해 저장한 내용만 보내 원래 요청 종류를 한 번 이어간다. 편집 중인 초안은 보내지 않는다.
+ * 편집 중인지와 결과 문구는 회전해도 남는다. 저장한 초안이 있으면 다시 열어도 편집 중이다.
  */
 @Composable
 private fun InsufficientInfoContent(
     screen: ProgressScreen.InsufficientInfo,
+    state: ProgressState,
     flow: ProgressFlow,
     run: (suspend () -> Unit) -> Unit,
+    announce: (String) -> Unit,
+    clearProblem: () -> Unit,
     openGoals: () -> Unit,
 ) {
     val notice = screen.notice
     val toAction = notice.requestKind == SuggestionKind.SMALLER
+    val goalId = state.goal?.id
+    val supplemental = state.supplemental
+    val resources = LocalResources.current
     val focus = remember { FocusRequester() }
+    var editing by rememberSaveable(goalId) { mutableStateOf(supplemental?.draftText != null) }
+    // 목표가 바뀌면 입력 상태도 새로 만든다. 전환 중 사라지는 화면이 다른 목표의 글자를 이 목표의 초안으로 저장하지 않게 한다.
+    val text = key(goalId) { rememberTextFieldState(supplemental?.draftText ?: supplemental?.confirmedText.orEmpty()) }
+    // 0은 결과 문구가 없다는 뜻이다. 같은 문구가 이어져도 초점을 다시 옮기도록 번호를 함께 올린다.
+    var feedback by rememberSaveable(goalId) { mutableStateOf(0) }
+    var feedbackSerial by rememberSaveable(goalId) { mutableStateOf(0) }
+    val feedbackFocus = remember { FocusRequester() }
+    val showFeedback: (Int, Boolean) -> Unit = { message, focused ->
+        val changed = feedback != message
+        feedback = message
+        // 입력 중의 알림은 초점을 옮기지 않고 안내만 한다. 같은 문구는 다시 안내하지 않는다.
+        if (focused) {
+            feedbackSerial += 1
+        } else if (message != 0 && changed) {
+            announce(resources.getString(message))
+        }
+    }
+    LaunchedEffect(feedbackSerial) {
+        if (feedbackSerial > 0 && feedback != 0) {
+            withFrameNanos {}
+            feedbackFocus.requestFocus()
+        }
+    }
+    val drafts = { Drafts(supplementalText = if (editing) text.text.toString() else null, supplementalGoalId = goalId) }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
             stringResource(R.string.insufficient_info_title),
@@ -755,15 +795,50 @@ private fun InsufficientInfoContent(
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
         )
-        LaunchedEffect(notice.requestId) { focus.requestFocus() }
+        // 보충 입력을 편집 중이면 초점은 입력란에 있다. 제목으로 빼앗지 않는다.
+        LaunchedEffect(notice.requestId) { if (!editing) focus.requestFocus() }
         Text(notice.reason, style = MaterialTheme.typography.bodyLarge)
-        if (screen.isPrevious) Text(stringResource(R.string.insufficient_info_previous), style = MaterialTheme.typography.bodyLarge)
+        if (supplemental?.hasChangesSinceNotice == true) {
+            Text(stringResource(R.string.supplemental_changed_since_notice), style = MaterialTheme.typography.bodyLarge)
+        } else if (screen.isPrevious) {
+            Text(stringResource(R.string.insufficient_info_previous), style = MaterialTheme.typography.bodyLarge)
+        }
+        if (goalId != null) {
+            if (editing) {
+                SupplementalEditor(
+                    goalId,
+                    text,
+                    saved = supplemental?.draftText ?: supplemental?.confirmedText.orEmpty(),
+                    flow = flow,
+                    onFeedback = showFeedback,
+                    onConfirm = clearProblem,
+                    onSaved = {
+                        editing = false
+                        showFeedback(R.string.supplemental_saved, true)
+                    },
+                )
+            } else {
+                CommandButton(R.string.supplemental_add, prominent = false, clickLabel = stringResource(R.string.supplemental_add_hint)) {
+                    text.setTextAndPlaceCursorAtEnd(supplemental?.draftText ?: supplemental?.confirmedText.orEmpty())
+                    showFeedback(0, false)
+                    editing = true
+                }
+            }
+            if (state.canRequestWithNewInformation) {
+                CommandButton(R.string.supplemental_request, clickLabel = stringResource(R.string.supplemental_request_hint)) {
+                    showFeedback(0, false)
+                    run { flow.run(drafts()) { flow.retrySuggestion(expectedGoalId = goalId, expectedNoticeId = notice.requestId) } }
+                }
+                Text(stringResource(R.string.supplemental_request_note), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (feedback != 0) Text(stringResource(feedback), Modifier.focusRequester(feedbackFocus).focusable(), style = MaterialTheme.typography.bodyLarge)
         CommandButton(
             R.string.go_back,
             prominent = false,
             clickLabel = stringResource(if (toAction) R.string.go_back_to_action_hint else R.string.go_back_to_goals_hint),
         ) {
-            if (toAction) run(flow::dismissInformationNotice) else openGoals()
+            if (toAction) run { flow.run(drafts()) { flow.dismissInformationNotice() } } else openGoals()
         }
     }
 }
@@ -919,7 +994,7 @@ private fun GoalInputContent(saved: GoalInput, save: (GoalInput) -> Unit, prepar
  * 그래서 다시 만든 화면의 입력이 저장한 초안보다 새로우면 바로 저장하고, 보이는 글자를 예전 값으로 덮지 않는다.
  */
 @Composable
-private fun <T> AutosaveChanges(stored: T, read: () -> T, save: (T) -> Unit) {
+internal fun <T> AutosaveChanges(stored: T, read: () -> T, save: (T) -> Unit) {
     val latest by rememberUpdatedState(save)
     LaunchedEffect(Unit) {
         var reported = stored
@@ -935,10 +1010,10 @@ private fun GoalField(@StringRes label: Int, state: TextFieldState) = LabeledFie
  * 레이블 위치는 `TextFieldState` 입력란만 정할 수 있다. 레이블은 입력란의 이름으로 읽히고 입력한 글자는 그대로 읽힌다.
  */
 @Composable
-private fun LabeledField(label: String, state: TextFieldState, placeholder: String? = null) {
+internal fun LabeledField(label: String, state: TextFieldState, modifier: Modifier = Modifier, placeholder: String? = null) {
     OutlinedTextField(
         state,
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().then(modifier),
         labelPosition = TextFieldLabelPosition.Above(),
         label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } },
@@ -970,7 +1045,7 @@ private fun PreparingGoalContent(
                 key(input?.requestId) {
                     val answer = rememberTextFieldState(input?.text.orEmpty())
                     AutosaveChanges(input?.text.orEmpty(), { answer.text.toString() }) { autosave(it) }
-                    LabeledField(stringResource(R.string.goal_question_answer_label), answer, stringResource(R.string.goal_question_prompt))
+                    LabeledField(stringResource(R.string.goal_question_answer_label), answer, placeholder = stringResource(R.string.goal_question_prompt))
                     CommandButton(R.string.goal_question_send, enabled = answer.text.isNotBlank()) {
                         val text = answer.text.toString()
                         run { flow.run(Drafts(answer = text)) { flow.answerGoalQuestion(text) } }
