@@ -129,9 +129,19 @@ if (System.getenv("CI") == "true") {
 // 기기 테스트가 실패하면 실패한 테스트 이름·시간·스택을 job 로그에 남긴다.
 // "There were failing tests"만으로는 어떤 테스트가 실패했는지 알 수 없고, 리포트 artifact는 로그만 읽는 환경에서 받을 수 없다.
 val deviceTestResults = layout.buildDirectory.dir("outputs/androidTest-results")
+// connectedDebugAndroidTest가 실제로 시작될 때만 표시 파일을 만든다. 보고 task는 이 파일이 있을 때만 결과 폴더를 읽는다.
+// 의존성 다운로드·APK 빌드에서 먼저 실패하면 결과 폴더에 이전 실행의 XML이 남아 있을 수 있어서, 그것을 현재 결과처럼 찍지 않으려는 것이다.
+val deviceTestStarted = layout.buildDirectory.file("outputs/androidTest-results.started")
 val reportDeviceTestFailures = tasks.register("reportDeviceTestFailures") {
     val resultsDir = deviceTestResults
+    val startedMarker = deviceTestStarted
     doLast {
+        val marker = startedMarker.get().asFile
+        if (!marker.exists()) {
+            println("[device-tests] 기기 테스트가 시작되지 않았다. 이전 실행의 결과는 보지 않는다.")
+            return@doLast
+        }
+        marker.delete()
         // 보고용 task라서 파싱·읽기 오류가 나도 원래 테스트 실패를 가리지 않는다. 오류는 한 줄로 남기고 넘어간다.
         val files = resultsDir.get().asFile.walkTopDown().filter { it.isFile && it.name.startsWith("TEST-") && it.extension == "xml" }.toList()
         if (files.isEmpty()) {
@@ -179,4 +189,8 @@ val reportDeviceTestFailures = tasks.register("reportDeviceTestFailures") {
         }
     }
 }
-tasks.matching { it.name == "connectedDebugAndroidTest" }.configureEach { finalizedBy(reportDeviceTestFailures) }
+tasks.matching { it.name == "connectedDebugAndroidTest" }.configureEach {
+    val startedMarker = deviceTestStarted
+    doFirst { startedMarker.get().asFile.apply { parentFile.mkdirs(); writeText("") } }
+    finalizedBy(reportDeviceTestFailures)
+}
