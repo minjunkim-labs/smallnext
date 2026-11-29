@@ -40,10 +40,20 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      # apt가 멈추면 job 전체 제한(5분)까지 기다리다 머지 큐에서 빠진다. 고정한 age 릴리스를 받아 쓰고, 이 단계에도 제한을 둔다.
       - name: Check authenticated backup encryption
+        timeout-minutes: 3
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install --yes age
+          curl --fail --silent --show-error --location --retry 3 --max-time 60 \
+            --output "$RUNNER_TEMP/age.tar.gz" \
+            https://github.com/FiloSottile/age/releases/download/v1.2.1/age-v1.2.1-linux-amd64.tar.gz
+          echo "7df45a6cc87d4da11cc03a539a7470c15b1041ab2b396af088fe9990f7c79d50  $RUNNER_TEMP/age.tar.gz" | sha256sum --check -
+          mkdir "$RUNNER_TEMP/age-bin"
+          tar --extract --gzip --file "$RUNNER_TEMP/age.tar.gz" --directory "$RUNNER_TEMP/age-bin" --strip-components=1 age/age age/age-keygen
+          export PATH="$RUNNER_TEMP/age-bin:$PATH"
+          # age가 PATH에 없으면 테스트가 건너뛰어진 채 통과하므로, 먼저 실행 가능한지 확인한다.
+          age --version
+          age-keygen --version
           python3 -m unittest discover -s scripts -p 'test_backup_ai_budget.py'
       - name: Validate workflows and shell scripts
         run: |
