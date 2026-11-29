@@ -2506,6 +2506,103 @@ class ProgressFlowTest {
         }
     }
 
+    // #452: 확인값은 명시적인 재제안과 그 수동 재시도에만 담는다. 그 밖의 요청에는 호출 의도가 없으므로 담지 않는다.
+    @Test
+    fun testOnlyExplicitReproposalAndItsManualRetryCarryConfirmedSupplemental() = runBlocking {
+        val provider = ScriptedProvider(
+            listOf<Result<SuggestionCandidate>>(Result.success(InsufficientInfo("이전 안내"))) +
+                failures(SuggestionFailure.CONNECTION_LOST) +
+                listOf<Result<SuggestionCandidate>>(Result.success(Action(first)), Result.success(Action(second))),
+        )
+        val flow = makeFlow(provider)
+        startGoal(flow, "과거 경력 사실 정리")
+        flow.awaitSuggestion()
+        flow.confirmSupplementalContext(confirmedText, flow.goalId())
+        flow.retrySuggestion()
+        flow.awaitSuggestion()
+        assertEquals(confirmedText, provider.requests[1].supplementalText)
+        flow.retrySuggestion()
+        flow.awaitSuggestion()
+        assertEquals(confirmedText, provider.requests[2].supplementalText)
+        flow.complete(flow.card().id)
+        flow.awaitSuggestion()
+        assertEquals(SuggestionKind.NEXT_ACTION, provider.requests[3].kind)
+        assertEquals("", provider.requests[3].supplementalText)
+    }
+
+    // #452: 확인값을 바꿨다가 안내를 받은 요청에 담은 값으로 되돌리면 '새 정보를 저장했어요'가 남지 않는다.
+    @Test
+    fun testChangeNoticeDisappearsWhenConfirmedTextReturnsToTheValueTheNoticeWasMadeFrom() = runBlocking {
+        val provider = ScriptedProvider(InsufficientInfo("이전 안내"), InsufficientInfo("새 정보를 확인한 안내"))
+        val flow = makeFlow(provider)
+        startGoal(flow, "과거 경력 사실 정리")
+        flow.awaitSuggestion()
+        val goalId = flow.goalId()
+        flow.confirmSupplementalContext(confirmedText, goalId)
+        flow.retrySuggestion()
+        flow.awaitSuggestion()
+        assertEquals(confirmedText, flow.supplemental!!.lastNotice!!.supplementalText)
+        assertFalse(flow.supplemental!!.hasChangesSinceNotice)
+        flow.confirmSupplementalContext("중간에 다른 내용", goalId)
+        assertTrue(flow.supplemental!!.hasChangesSinceNotice)
+        flow.confirmSupplementalContext("  제가 첫 문단을 썼어요.\r\n", goalId)
+        assertFalse(flow.supplemental!!.hasChangesSinceNotice)
+        assertFalse(makeFlow(provider).supplemental!!.hasChangesSinceNotice)
+    }
+
+    // #452: 목표 문구만 바꿔도 이미 보낸 확인값을 다시 보내지 않는다.
+    @Test
+    fun testEditingOnlyTheGoalStatementDoesNotOfferTheSameConfirmedTextAgain() = runBlocking {
+        val provider = ScriptedProvider(InsufficientInfo("이전 안내"), InsufficientInfo("새 정보를 확인한 안내"))
+        val flow = makeFlow(provider)
+        startGoal(flow, "과거 경력 사실 정리")
+        flow.awaitSuggestion()
+        val goalId = flow.goalId()
+        flow.confirmSupplementalContext(confirmedText, goalId)
+        flow.retrySuggestion()
+        flow.awaitSuggestion()
+        assertEquals(2, provider.requests.size)
+        flow.editGoalStatement("과거 경력 사실을 더 자세히 정리", goalId)
+        assertFalse(flow.canRequestWithNewInformation())
+        assertFalse(flow.state.value.canRequestWithNewInformation)
+        flow.retrySuggestion()
+        assertEquals(2, provider.requests.size)
+    }
+
+    // #452: 재제안이 실패한 뒤 확인값이 커져 보낼 수 없게 되면 정보 부족 안내로 돌아가 확인값을 줄일 수 있다. 완료 기록은 그대로다.
+    @Test
+    fun testOversizedManualRetryReturnsToTheNoticeWhereTheConfirmedTextCanBeReduced() = runBlocking {
+        val provider = ScriptedProvider(
+            listOf<Result<SuggestionCandidate>>(Result.success(InsufficientInfo("이전 안내"))) +
+                failures(SuggestionFailure.CONNECTION_LOST) +
+                listOf<Result<SuggestionCandidate>>(Result.success(Action(first))),
+        )
+        val flow = makeFlow(provider)
+        startGoal(flow, "과거 경력 사실 정리")
+        flow.awaitSuggestion()
+        val goalId = flow.goalId()
+        val notice = flow.supplemental!!.lastNotice!!
+        flow.confirmSupplementalContext("가".repeat(10_000), goalId)
+        flow.retrySuggestion()
+        flow.awaitSuggestion()
+        assertEquals(SuggestionProblem.Failure(SuggestionFailure.CONNECTION_LOST), flow.state.value.screen.problem)
+        val oversized = "가".repeat(10_922)
+        flow.confirmSupplementalContext(oversized, goalId)
+        val error = failure { flow.retrySuggestion() }
+        assertEquals(ProgressFlowException.Reason.SUPPLEMENTAL_REQUEST_TOO_LARGE, (error as ProgressFlowException).reason)
+        val screen = flow.state.value.screen as? ProgressScreen.InsufficientInfo ?: throw AssertionError("${flow.state.value.screen}")
+        assertEquals(notice.requestId, screen.notice.requestId)
+        assertEquals(oversized, flow.supplemental?.confirmedText)
+        assertEquals(2, provider.requests.size)
+        assertEquals(screen, makeFlow(provider).state.value.screen)
+        flow.confirmSupplementalContext(confirmedText, goalId)
+        assertTrue(flow.canRequestWithNewInformation())
+        flow.retrySuggestion()
+        flow.awaitSuggestion()
+        assertEquals(first.task, flow.card().task)
+        assertEquals(confirmedText, provider.requests.last().supplementalText)
+    }
+
     @Test
     fun testSupplementalReproposalCannotStartForStoppedGoal() = runBlocking {
         val provider = ScriptedProvider(InsufficientInfo("이전 안내"))

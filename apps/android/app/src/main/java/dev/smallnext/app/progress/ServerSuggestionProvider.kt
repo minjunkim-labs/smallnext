@@ -192,9 +192,11 @@ class ServerSuggestionProvider private constructor(
             return bytes
         }
 
+        /** 줄바꿈을 `\n`으로 맞추고 바깥 공백을 지운다. 지문과 보충 입력의 같음 비교가 같은 규칙을 쓴다. */
+        internal fun normalizedText(text: String) = text.replace("\r\n", "\n").replace("\r", "\n").trim()
+
         /** 송신할 실제 입력만 정규화한다. 원문·배열 순서는 보존하고 요청 키는 제외한다. iOS `inputFingerprint`와 같은 규칙이다. */
         internal fun inputFingerprint(request: SuggestionRequest): String {
-            fun normalizedText(text: String) = text.replace("\r\n", "\n").replace("\r", "\n").trim()
             fun normalized(value: JsonElement): JsonElement = when {
                 value is JsonPrimitive && value.isString -> JsonPrimitive(normalizedText(value.asString))
                 value is JsonArray -> JsonArray().apply { value.forEach { add(normalized(it)) } }

@@ -1001,6 +1001,103 @@ final class ProgressFlowTests: XCTestCase {
         }
     }
 
+    // #452: 확인값은 명시적인 재제안과 그 수동 재시도에만 담는다. 그 밖의 요청에는 호출 의도가 없으므로 담지 않는다.
+    func testOnlyExplicitReproposalAndItsManualRetryCarryConfirmedSupplemental() async throws {
+        let provider = ScriptedProvider([.success(.insufficientInfo("이전 안내")), .failure(.connectionLost), .success(.action(first)), .success(.action(second))])
+        let flow = try makeFlow(provider)
+        try await startGoal(flow, "과거 경력 사실 정리")
+        await flow.waitForSuggestion()
+        let confirmed = "제가 첫 문단을 썼어요."
+        try flow.confirmSupplementalContext(confirmed, for: XCTUnwrap(flow.goalDetails?.id))
+        try flow.retrySuggestion()
+        await flow.waitForSuggestion()
+        XCTAssertEqual(flow.screen.suggestionProblem, .failure(.connectionLost))
+        try flow.retrySuggestion()
+        await flow.waitForSuggestion()
+        try flow.complete()
+        await flow.waitForSuggestion()
+        let requests = await provider.requests
+        XCTAssertEqual(requests.count, 4)
+        XCTAssertEqual(requests[1].supplementalText, confirmed)
+        XCTAssertEqual(requests[2].supplementalText, confirmed)
+        XCTAssertEqual(requests[3].kind, .nextAction)
+        XCTAssertEqual(requests[3].supplementalText, "")
+    }
+
+    // #452: 확인값을 바꿨다가 안내를 받은 요청에 담은 값으로 되돌리면 '새 정보를 저장했어요'가 남지 않는다.
+    func testChangeNoticeDisappearsWhenConfirmedTextReturnsToTheValueTheNoticeWasMadeFrom() async throws {
+        let provider = ScriptedProvider([.insufficientInfo("이전 안내"), .insufficientInfo("새 정보를 확인한 안내")])
+        let flow = try makeFlow(provider)
+        try await startGoal(flow, "과거 경력 사실 정리")
+        await flow.waitForSuggestion()
+        let goalID = try XCTUnwrap(flow.goalDetails?.id)
+        let confirmed = "제가 첫 문단을 썼어요."
+        try flow.confirmSupplementalContext(confirmed, for: goalID)
+        try flow.retrySuggestion()
+        await flow.waitForSuggestion()
+        XCTAssertEqual(flow.supplementalContext?.lastNotice?.supplementalText, confirmed)
+        XCTAssertEqual(flow.supplementalContext?.hasChangesSinceNotice, false)
+        try flow.confirmSupplementalContext("중간에 다른 내용", for: goalID)
+        XCTAssertEqual(flow.supplementalContext?.hasChangesSinceNotice, true)
+        try flow.confirmSupplementalContext("  제가 첫 문단을 썼어요.\r\n", for: goalID)
+        XCTAssertEqual(flow.supplementalContext?.hasChangesSinceNotice, false)
+        XCTAssertEqual(try makeFlow(provider).supplementalContext?.hasChangesSinceNotice, false)
+    }
+
+    // #452: 목표 문구만 바꿔도 이미 보낸 확인값을 다시 보내지 않는다.
+    func testEditingOnlyTheGoalStatementDoesNotOfferTheSameConfirmedTextAgain() async throws {
+        let provider = ScriptedProvider([.insufficientInfo("이전 안내"), .insufficientInfo("새 정보를 확인한 안내")])
+        let flow = try makeFlow(provider)
+        try await startGoal(flow, "과거 경력 사실 정리")
+        await flow.waitForSuggestion()
+        try flow.confirmSupplementalContext("제가 첫 문단을 썼어요.", for: XCTUnwrap(flow.goalDetails?.id))
+        try flow.retrySuggestion()
+        await flow.waitForSuggestion()
+        let sent = await provider.requests
+        XCTAssertEqual(sent.count, 2)
+        try flow.editGoalStatement("과거 경력 사실을 더 자세히 정리")
+        XCTAssertFalse(flow.canRequestWithNewInformation)
+        try flow.retrySuggestion()
+        await flow.waitForSuggestion()
+        let after = await provider.requests
+        XCTAssertEqual(after.count, 2)
+    }
+
+    // #452: 재제안이 실패한 뒤 확인값이 커져 보낼 수 없게 되면 정보 부족 안내로 돌아가 확인값을 줄일 수 있다. 완료 기록은 그대로다.
+    func testOversizedManualRetryReturnsToTheNoticeWhereTheConfirmedTextCanBeReduced() async throws {
+        let provider = ScriptedProvider([.success(.insufficientInfo("이전 안내")), .failure(.connectionLost), .success(.action(first))])
+        let flow = try makeFlow(provider)
+        try await startGoal(flow, "과거 경력 사실 정리")
+        await flow.waitForSuggestion()
+        let goalID = try XCTUnwrap(flow.goalDetails?.id)
+        let notice = try XCTUnwrap(flow.supplementalContext?.lastNotice)
+        try flow.confirmSupplementalContext(String(repeating: "가", count: 10_000), for: goalID)
+        try flow.retrySuggestion()
+        await flow.waitForSuggestion()
+        XCTAssertEqual(flow.screen.suggestionProblem, .failure(.connectionLost))
+        let oversized = String(repeating: "가", count: 10_922)
+        try flow.confirmSupplementalContext(oversized, for: goalID)
+        XCTAssertThrowsError(try flow.retrySuggestion()) { error in
+            guard case ProgressFlowError.supplementalRequestTooLarge = error else { return XCTFail("\(error)") }
+        }
+        guard case .insufficientInfo(let latest, _) = flow.screen else { return XCTFail("\(flow.screen)") }
+        XCTAssertEqual(latest.requestID, notice.requestID)
+        XCTAssertEqual(flow.supplementalContext?.confirmedText, oversized)
+        let failed = await provider.requests
+        XCTAssertEqual(failed.count, 2)
+        XCTAssertEqual(try makeFlow(provider).screen, flow.screen)
+        let reduced = "제가 첫 문단을 썼어요."
+        try flow.confirmSupplementalContext(reduced, for: goalID)
+        XCTAssertTrue(flow.canRequestWithNewInformation)
+        try flow.retrySuggestion()
+        await flow.waitForSuggestion()
+        guard case .currentAction(let card, nil) = flow.screen else { return XCTFail("\(flow.screen)") }
+        XCTAssertEqual(card.task, first.task)
+        let requests = await provider.requests
+        XCTAssertEqual(requests.last?.supplementalText, reduced)
+        XCTAssertEqual(flow.goals.last?.completedActionCount, 0)
+    }
+
     func testSupplementalReproposalCannotStartForStoppedGoal() async throws {
         let provider = ScriptedProvider([.insufficientInfo("이전 안내")])
         let flow = try makeFlow(provider)
