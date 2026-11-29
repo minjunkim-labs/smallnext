@@ -58,7 +58,10 @@ class EnvironmentTests(unittest.TestCase):
     def test_repository_declarations_match_the_pins(self):
         pins = environment.config()
         app = (ROOT / "apps/android/app/build.gradle.kts").read_text()
-        self.assertIn(f'compileSdk = {pins["android_compile_sdk"]}', app)
+        major, minor = pins["android_platform"].split(".")
+        self.assertEqual(major, pins["android_compile_sdk"])
+        self.assertIn(f'version = release({major}) {{', app)
+        self.assertIn(f'minorApiLevel = {minor}', app)
         self.assertIn(f'buildToolsVersion = "{pins["android_build_tools"]}"', app)
         dockerfile = (ROOT / "services/api/Dockerfile").read_text()
         self.assertIn(f'FROM rust:{environment.rust_version()}-bookworm@sha256:', dockerfile)
