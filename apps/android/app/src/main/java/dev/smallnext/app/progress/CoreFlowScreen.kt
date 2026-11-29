@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -86,6 +85,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
@@ -107,6 +107,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -393,7 +394,7 @@ internal fun CoreFlowScreen(
                 .verticalScroll(scroll).padding(24.dp),
             Arrangement.spacedBy(24.dp),
         ) {
-            Header(largeText, state.goal != null, { showingGoals = true }) { showingGoal = true }
+            Header(state.goal != null, { showingGoals = true }) { showingGoal = true }
             // 상태별 화면을 위쪽에 맞춰 교체한다. 이동 없이 투명도 전환만 쓴다.
             CompositionLocalProvider(LocalScreenDrafts provides screenDrafts) {
                 AnimatedContent(
@@ -661,6 +662,8 @@ private fun GoalViewSheet(
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) { Text(stringResource(R.string.delete_goal)) }
             if (storageFailed) StorageFailure()
+            // iOS 시트의 '닫기'와 같다. 뒤로 가기·바깥 탭과 달리 화면에 보여 눈에 띈다.
+            CommandButton(R.string.close, prominent = false, onClick = onClose)
         }
         if (confirmingDeletion) {
             AlertDialog(
@@ -936,26 +939,44 @@ private val ProgressScreen.key: String
         is ProgressScreen.StoppedGoal -> "stoppedGoal"
     }
 
-/** 큰 글꼴에서는 머리 영역을 세로로 쌓는다. */
+/**
+ * 머리 영역이다. 제목과 두 버튼이 한 줄에 들어가면 한 줄로 두고, 모자라면 세로로 쌓는다.
+ * 글꼴 배율만으로 정하지 않고 글자의 실제 너비를 잰다. 320dp 폭에서는 1.3배에서 이미 한 줄이 모자라고, 넓은 화면에서는 큰 글꼴도 한 줄에 들어간다.
+ * 어느 쪽이든 버튼 글자가 줄바꿈되거나 잘리지 않는다.
+ */
 @Composable
-private fun Header(largeText: Boolean, hasGoal: Boolean, onShowGoals: () -> Unit, onShowGoal: () -> Unit) {
-    val title = @Composable { Heading(R.string.app_name, MaterialTheme.typography.titleMedium) }
-    val goalsButton = @Composable { TextButton(onShowGoals, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.goal_list)) } }
-    val goalButton = @Composable {
-        if (hasGoal) TextButton(onShowGoal, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.goal_view)) }
-    }
-    if (largeText) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            title()
-            goalsButton()
-            goalButton()
-        }
-    } else {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            title()
-            Spacer(Modifier.weight(1f))
-            goalsButton()
-            goalButton()
+private fun Header(hasGoal: Boolean, onShowGoals: () -> Unit, onShowGoal: () -> Unit) {
+    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    Layout(
+        content = {
+            Heading(R.string.app_name, MaterialTheme.typography.titleMedium)
+            TextButton(onShowGoals, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.goal_list)) }
+            if (hasGoal) TextButton(onShowGoal, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.goal_view)) }
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val inRow = measurables.sumOf { it.maxIntrinsicWidth(Constraints.Infinity) } <= width
+        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        if (inRow) {
+            // 제목은 앞에, 버튼은 끝에 붙인다.
+            val height = placeables.maxOf { it.height }
+            layout(width, height) {
+                placeables.first().placeRelative(0, (height - placeables.first().height) / 2)
+                var end = width
+                for (button in placeables.drop(1).asReversed()) {
+                    end -= button.width
+                    button.placeRelative(end, (height - button.height) / 2)
+                }
+            }
+        } else {
+            val height = placeables.sumOf { it.height } + gap * (placeables.size - 1)
+            layout(width, height) {
+                var top = 0
+                for (placeable in placeables) {
+                    placeable.placeRelative(0, top)
+                    top += placeable.height + gap
+                }
+            }
         }
     }
 }

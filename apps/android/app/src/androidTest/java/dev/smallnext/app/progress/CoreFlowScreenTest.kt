@@ -1,6 +1,10 @@
 package dev.smallnext.app.progress
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
@@ -38,6 +42,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import android.view.KeyEvent
 import android.view.View
@@ -140,16 +145,24 @@ class CoreFlowScreenTest {
 
     private fun bounds(text: String) = compose.onNodeWithText(text).getUnclippedBoundsInRoot()
 
+    /** 두 상자가 겹치지 않는다. 맞닿는 것은 겹침이 아니고, 픽셀을 dp로 바꾸는 부동소수 오차는 허용한다. */
+    private fun apart(a: DpRect, b: DpRect): Boolean {
+        val slack = 0.01f
+        return a.right.value <= b.left.value + slack || b.right.value <= a.left.value + slack ||
+            a.bottom.value <= b.top.value + slack || b.bottom.value <= a.top.value + slack
+    }
+
     /**
      * 모든 글자가 줄 수 제한·말줄임 없이 제약 안에 배치됐는지 확인한다.
      * `hasVisualOverflow`는 문단 폭(실수)과 크기(정수)의 반올림 차이만으로도 참이 돼 쓰지 않는다.
      */
-    private fun assertFullyLaidOut(text: String, unmerged: Boolean = false) {
+    private fun assertFullyLaidOut(text: String, unmerged: Boolean = false, singleLine: Boolean = false) {
         val results = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(text, useUnmergedTree = unmerged).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
         val layout = results.single()
         val last = layout.lineCount - 1
         assertFalse(text, layout.didOverflowHeight || layout.isLineEllipsized(last))
+        if (singleLine) assertEquals(text, 1, layout.lineCount)
         assertEquals(text, text.length, layout.getLineEnd(last))
         assertTrue(text, layout.size.width <= layout.layoutInput.constraints.maxWidth)
     }
@@ -329,9 +342,9 @@ class CoreFlowScreenTest {
         assertEquals(listOf(GoalAnswer(question, "책상 위 서류")), provider.requests[1].context.answers)
     }
 
-    // 큰 글꼴: 머리 영역을 세로로 쌓고 하단 고정 버튼을 본문으로 옮긴다. 최대 배율에서 카드 글자가 잘리지 않는다.
+    // 큰 글꼴: 머리 버튼이 제목과 겹치지 않고 하단 고정 버튼을 본문으로 옮긴다. 최대 배율에서 카드 글자가 잘리지 않는다.
     @Test
-    fun largestFontStacksHeaderAndMovesCompleteIntoBody() {
+    fun largestFontKeepsHeaderApartAndMovesCompleteIntoBody() {
         val provider = ScriptedProvider(Action(first))
         val flow = flow(goalPreparing(provider))
         runBlocking {
@@ -343,12 +356,77 @@ class CoreFlowScreenTest {
         show(flow, fontScale = 2f)
         waitForText(first.task)
         compose.onNodeWithTag(PINNED_COMMANDS).assertDoesNotExist()
-        assertTrue(bounds("목표 보기").top >= bounds("Smallnext").bottom)
+        // 이 화면 폭에서 한 줄이든 쌓든 서로 겹치지 않는지를 본다. 배치 선택은 위의 폭 테스트가 본다.
+        for (label in listOf("목표 목록", "목표 보기")) {
+            val title = bounds("Smallnext")
+            val button = bounds(label)
+            assertTrue(label, apart(title, button))
+        }
         for (text in listOf(first.task, first.doneWhen, "약 3분 · 예상")) {
             assertFullyLaidOut(text)
         }
         compose.onNodeWithText("완료").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         waitForText("다음 행동 대기")
+    }
+
+    // 머리는 한 줄에 들어가면 한 줄로 두고, 모자라면 위에서 아래로 쌓는다(제목, '목표 목록', '목표 보기' 순서).
+    // 폭만 바꿔 두 배치를 모두 본다. 항상 쌓거나 항상 한 줄이 되는 회귀를 잡는다.
+    @Test
+    fun headerStaysInOneRowWhenItFitsAndStacksInOrderWhenItDoesNot() {
+        val flow = flowWithCard(first)
+        val width = mutableStateOf(600.dp)
+        compose.setContent { SmallnextTheme { Box(Modifier.width(width.value)) { CoreFlowScreen(flow, false) } } }
+        waitForText(first.task)
+        val labels = listOf("Smallnext", "목표 목록", "목표 보기")
+        val title = bounds("Smallnext")
+        for (label in labels.drop(1)) {
+            val button = bounds(label)
+            assertTrue("넓으면 한 줄: $label", button.top < title.bottom && title.top < button.bottom)
+        }
+
+        compose.runOnIdle { width.value = 200.dp }
+        compose.waitForIdle()
+        var previous = bounds(labels.first())
+        for (label in labels.drop(1)) {
+            val box = bounds(label)
+            assertTrue("좁으면 쌓는다: $label 위쪽 ${box.top} 앞 항목 아래쪽 ${previous.bottom}", box.top.value >= previous.bottom.value - 0.01f)
+            previous = box
+        }
+    }
+
+    // 머리의 제목·'목표 목록'·'목표 보기'는 320dp 폭에서 글꼴 배율 1.0, 1.15, 1.3, 1.4, 1.49 각각에서 한 줄 글자가 잘리거나 줄바꿈되지 않고 서로 겹치지 않는다.
+    // 한 줄에 모자라면 세로로 쌓는다. 1.5 이상은 위 테스트가 본다.
+    @Test
+    fun headerKeepsTitleAndBothButtonsWholeAt320dpUpToTheLargeFontThreshold() {
+        val flow = flowWithCard(first)
+        val scale = mutableStateOf(1f)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, scale.value)) {
+                SmallnextTheme { Box(Modifier.width(320.dp)) { CoreFlowScreen(flow, false) } }
+            }
+        }
+        waitForText(first.task)
+        val labels = listOf("Smallnext", "목표 목록", "목표 보기")
+        for (value in listOf(1f, 1.15f, 1.3f, 1.4f, 1.49f)) {
+            compose.runOnIdle { scale.value = value }
+            compose.waitForIdle()
+            val name = "글꼴 배율 $value"
+            for (label in labels) {
+                assertFullyLaidOut(label, unmerged = true, singleLine = true)
+                val box = bounds(label)
+                assertTrue("$name: $label 왼쪽 ${box.left}", box.left >= 0.dp)
+                assertTrue("$name: $label 오른쪽 ${box.right}", box.right <= 321.dp)
+            }
+            for (label in labels.drop(1)) compose.onNodeWithText(label).assertHeightIsAtLeast(48.dp)
+            for ((index, a) in labels.withIndex()) {
+                for (b in labels.drop(index + 1)) {
+                    val x = bounds(a)
+                    val y = bounds(b)
+                    assertTrue("$name: $a 와 $b 가 겹친다", apart(x, y))
+                }
+            }
+        }
     }
 
     // 구성 변경(회전 등)으로 화면을 다시 만들어도 대기 요청은 앱 수명의 진행 흐름에서 이어진다.
@@ -1194,12 +1272,194 @@ class CoreFlowScreenTest {
 
         openGoalView()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 삭제")).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("닫기").performScrollTo().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithText("목표 삭제").performScrollTo().assertHeightIsAtLeast(48.dp).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표를 삭제할까요?")).fetchSemanticsNodes().size == 1 }
         val message = "‘$secondGoal’의 행동·결과·입력·완료 기록을 지워요. 삭제 후에는 복구할 수 없어요."
         compose.onNodeWithText(message).assertExists()
         assertFullyLaidOut(message, unmerged = true)
         compose.onNodeWithText("삭제").assertHeightIsAtLeast(48.dp)
+    }
+
+    // '목표 보기'의 '닫기'는 iOS 시트와 같다. 48dp 이상이고 누르면 시트만 닫으며 진행 상태를 바꾸지 않는다.
+    @Test
+    fun goalViewHasACloseButtonThatLeavesProgressUnchanged() {
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        val before = flow.state.value
+        openGoalView()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 보기") and isHeading).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("닫기").performScrollTo().assertHeightIsAtLeast(48.dp).performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 보기")
+        assertEquals(before.screen, flow.state.value.screen)
+        assertEquals(before.goal?.id, flow.state.value.goal?.id)
+        assertEquals(2L, count("SELECT COUNT(*) FROM goal"))
+        assertEquals(0L, count("SELECT COUNT(*) FROM goal WHERE status = 'stopped'"))
+    }
+
+    /** 목표를 옮기거나 중단하는 명령(goalCommand)은 보이는 카드의 저장하지 못한 입력을 먼저 저장한다. 둘째 목표의 현재 행동에서 초안 '가'가 저장된 뒤 고친 '가나'가 저장되지 않은 상태로 만든다. [rejecting]이면 저장을 계속 막는다. */
+    private fun leaveUnsavedDraft(rejecting: Boolean) {
+        resultField.performScrollTo().performTextInput("가")
+        compose.waitUntil(5_000) { count("SELECT COUNT(*) FROM action_note WHERE is_draft AND body = '가'") == 1L }
+        sql("CREATE TRIGGER reject_draft_update BEFORE UPDATE ON action_note BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+        resultField.performTextReplacement("가나")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("입력 다시 저장")).fetchSemanticsNodes().isNotEmpty() }
+        if (!rejecting) sql("DROP TRIGGER reject_draft_update")
+    }
+
+    private fun awaitGoalListSheet() =
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록") and isHeading).fetchSemanticsNodes().size == 1 }
+
+    private fun awaitGoalViewSheet() =
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 보기") and isHeading).fetchSemanticsNodes().size == 1 }
+
+    private val savedDraftCount get() = count("SELECT COUNT(*) FROM action_note WHERE is_draft AND body = '가나'")
+
+    @Test
+    fun selectingGoalSavesTheUnsavedDraftFirst() {
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        leaveUnsavedDraft(rejecting = false)
+        assertEquals(0L, savedDraftCount)
+        openGoalList()
+        awaitGoalListSheet()
+        goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+        waitForText(second.task)
+        assertEquals(1L, savedDraftCount)
+    }
+
+    @Test
+    fun startingNewGoalSavesTheUnsavedDraftFirst() {
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        leaveUnsavedDraft(rejecting = false)
+        openGoalList()
+        awaitGoalListSheet()
+        compose.onNodeWithText("새 목표").performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+        waitForText("목표를 한 문장으로 적어 주세요.")
+        assertEquals(1L, savedDraftCount)
+    }
+
+    @Test
+    fun stoppingGoalSavesTheUnsavedDraftFirstAndArchivesIt() {
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        leaveUnsavedDraft(rejecting = false)
+        openGoalView()
+        awaitGoalViewSheet()
+        compose.onNode(hasText("목표 중단") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("진행 상태와 입력·기록을 보관했어요.")
+        waitForSheetTitleGone("목표 보기")
+        assertEquals(1L, savedDraftCount)
+        compose.onNodeWithText("가나").assertExists()
+    }
+
+    /**
+     * 저장 실패로 막힌 명령을 누르고, 그 실패 처리가 끝날 때까지 기다린다. 화면의 명령 잠금과 입출력 코루틴은 흐름의 순서 장벽
+     * (retrySuggestion)이 기다려 주지 않으므로, 명령은 실패 표시를 지우고 시작해 실패하면 안내를 다시 보낸다는 점을 신호로 쓴다.
+     * 같은 문장이 이어지면 보이지 않는 문자가 붙어 값이 바뀐다. 누르기 전 값에서 바뀔 때까지 기다린 뒤 장벽을 지난다.
+     */
+    private fun clickBlockedCommand(flow: ProgressFlow, click: () -> Unit) {
+        val before = announcedText()
+        click()
+        compose.waitUntil(5_000) { announcedText() != before }
+        compose.waitForIdle()
+        runBlocking { flow.retrySuggestion() }
+        compose.waitForIdle()
+    }
+
+    // 저장하지 못하면 명령을 실행하지 않는다. 목표를 옮기지도 중단하지도 않고 마지막에 저장한 초안이 남는다.
+    @Test
+    fun goalCommandsDoNotRunWhenTheUnsavedDraftCannotBeSaved() {
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        val goalId = flow.state.value.goal?.id
+        leaveUnsavedDraft(rejecting = true)
+
+        openGoalList()
+        awaitGoalListSheet()
+        clickBlockedCommand(flow) { goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick) }
+        assertEquals(goalId, flow.state.value.goal?.id)
+        compose.onAllNodes(hasText("목표 목록") and isHeading).assertCountEquals(1)
+        compose.onNodeWithText("닫기").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+
+        openGoalView()
+        awaitGoalViewSheet()
+        clickBlockedCommand(flow) { compose.onNode(hasText("목표 중단") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick) }
+        assertEquals(0L, count("SELECT COUNT(*) FROM goal WHERE status = 'stopped'"))
+        assertEquals(third.task, flow.currentCard().task)
+        assertEquals(0L, savedDraftCount)
+        assertEquals(1L, count("SELECT COUNT(*) FROM action_note WHERE is_draft AND body = '가'"))
+    }
+
+    // '목표 보기'가 보여 준 goal.id를 넘기는 약속(눌리기 전에 선택이 바뀌면 다른 목표를 고치거나 중단하지 않는다)은
+    // ProgressFlowTest의 expectedGoalId 검사가 본다. 화면 쪽 눌림은 의미 동작으로 흉내 낼 수 없다:
+    // clickable 노드는 다시 그릴 때 onClick을 제자리에서 바꿔서, 받아 둔 동작도 최신 목표의 동작을 실행하고 떨어진 노드의 동작은 던진다.
+
+    // 다른 목표의 현재 행동에서 보류·다음 행동 대기 화면으로 옮겨도 '행동을 완료했어요.'를 읽지 않는다. 새 화면만 알린다.
+
+    private fun announcedText() =
+        compose.onNodeWithTag(ANNOUNCEMENT).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("").orEmpty()
+
+    /** 첫째 목표는 [firstGoalOutcomes]로 만든 화면에 있고 둘째 목표는 현재 행동 [third]이다. */
+    private fun flowWithFirstGoalElsewhere(firstGoalOutcomes: List<Result<SuggestionCandidate>>, leave: suspend (ProgressFlow) -> Unit): ProgressFlow {
+        val flow = flow(goalPreparing(ScriptedProvider(firstGoalOutcomes + Result.success(Action(third)))))
+        runBlocking {
+            flow.prepareGoal(GoalInput(firstGoal))
+            flow.awaitSuggestion()
+            flow.confirmGoal(firstGoal)
+            flow.awaitSuggestion()
+            leave(flow)
+            flow.startNewGoal()
+            flow.prepareGoal(GoalInput(secondGoal))
+            flow.awaitSuggestion()
+            flow.confirmGoal(secondGoal)
+            flow.awaitSuggestion()
+        }
+        return flow
+    }
+
+    private fun selectFirstGoalFromList() {
+        openGoalList()
+        awaitGoalListSheet()
+        goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+    }
+
+    @Test
+    fun switchingToAnotherGoalsOnHoldScreenDoesNotAnnounceCompletion() {
+        val flow = flowWithFirstGoalElsewhere(listOf(Result.success(Action(first)), Result.success(NoAction))) {
+            it.deferAction()
+            it.awaitSuggestion()
+        }
+        show(flow)
+        waitForText(third.task)
+        selectFirstGoalFromList()
+        waitForText("보류 중")
+        assertAnnounced("보류 중. 지금 할 수 있는 다른 행동이 없어요.")
+        assertFalse(announcedText(), announcedText().contains("행동을 완료했어요."))
+    }
+
+    @Test
+    fun switchingToAnotherGoalsAwaitingNextActionScreenDoesNotAnnounceCompletion() {
+        val flow = flowWithFirstGoalElsewhere(listOf(Result.success(Action(first)), Result.failure(SuggestionException(SuggestionFailure.FAILED)))) {
+            it.complete(it.currentCard().id)
+            it.awaitSuggestion()
+        }
+        show(flow)
+        waitForText(third.task)
+        selectFirstGoalFromList()
+        waitForText("다음 행동 대기")
+        assertAnnounced("행동을 준비하지 못했어요.")
+        assertFalse(announcedText(), announcedText().contains("행동을 완료했어요."))
     }
 
     // 정보 부족 안내와 행동 확인 질문(#356)
