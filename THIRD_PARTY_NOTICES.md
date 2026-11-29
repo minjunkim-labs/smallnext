@@ -51,7 +51,7 @@ Cargo.lock과 `cargo metadata --locked`의 패키지 메타데이터를 확인�
 
 | 구성 요소 | 버전 | 조건과 출처 |
 | --- | --- | --- |
-| AndroidX Activity / Compose / Room / Test | Activity 1.12.4, Compose BOM 2026.09.00, Room 2.8.5, Test JUnit 1.3.0 / Runner 1.7.0 | Apache-2.0. [AndroidX 고지](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/LICENSE.txt) |
+| AndroidX Activity / Lifecycle / Compose / Room / Test | Activity 1.12.4, Lifecycle 2.10.0, Compose BOM 2026.09.00, Room 2.8.5, Test JUnit 1.3.0 / Runner 1.7.0 | Apache-2.0. [AndroidX 고지](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/LICENSE.txt) |
 | Retrofit / Gson converter | 3.0.0 | Apache-2.0. [Retrofit LICENSE](https://github.com/square/retrofit/blob/trunk/LICENSE.txt) |
 | Firebase Crashlytics (BoM) / Crashlytics Gradle 플러그인 | BoM 35.1.0(Crashlytics 21.0.1) / 3.0.8 | Apache-2.0(두 Maven POM 기준). [firebase-android-sdk LICENSE](https://github.com/firebase/firebase-android-sdk/blob/main/LICENSE). 앱은 Crashlytics와 그 전이 의존성만 연결합니다. Analytics는 연결하지 않습니다. |
 | OkHttp | 5.5.1 | Apache-2.0. [OkHttp LICENSE](https://github.com/square/okhttp/blob/parent-5.5.1/LICENSE.txt) |

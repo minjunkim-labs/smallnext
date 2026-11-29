@@ -105,6 +105,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.smallnext.app.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -184,7 +185,15 @@ private fun ConsentGate(flow: ProgressFlow, consent: AIConsent?, privacyPolicyUr
         return
     }
     val granted by consent.state.collectAsState()
-    if (granted) CoreFlowScreen(flow, privacyPolicyUrl = privacyPolicyUrl, consent = consent) else AIConsentScreen(flow, consent, privacyPolicyUrl, account)
+    // 삭제·철회의 진행 상태는 화면이 아니라 Activity의 ViewModel이 갖는다. 화면을 다시 만들어도 남는다.
+    val model = viewModel<ConsentViewModel>().model
+    if (granted) {
+        // 동의 화면을 떠나면 그 화면의 결과 문구를 지운다. 철회로 돌아오면 이전 결과 없이 처음 화면이 나온다.
+        LaunchedEffect(Unit) { model.clearResult() }
+        CoreFlowScreen(flow, privacyPolicyUrl = privacyPolicyUrl, consent = consent, consentModel = model)
+    } else {
+        AIConsentScreen(flow, consent, privacyPolicyUrl, model, account)
+    }
 }
 
 @Composable
@@ -206,6 +215,7 @@ internal fun CoreFlowScreen(
     reduceMotion: Boolean = remember { animationsRemoved() },
     privacyPolicyUrl: String? = null,
     consent: AIConsent? = null,
+    consentModel: ConsentModel? = null,
 ) {
     val state by flow.state.collectAsState()
     val resources = LocalResources.current
@@ -422,6 +432,15 @@ internal fun CoreFlowScreen(
             goalInputProblem?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
         }
     }
+    val consentState = consentModel?.state?.collectAsState()?.value ?: ConsentState()
+    val withdrawing = consentState.withdrawing
+    val withdrawalFailed = consentState.withdrawalFailed
+    // 목록을 닫으면 철회 실패 표시도 지운다.
+    LaunchedEffect(showingGoals) { if (!showingGoals) consentModel?.clearWithdrawalFailure() }
+    // 철회하는 동안 화면이 다시 만들어져 실패가 새 화면에서 드러났다면 여기서 알린다. 같은 화면에서 실패했다면 저장 실패를 이미 알렸다.
+    LaunchedEffect(withdrawalFailed) {
+        if (withdrawalFailed && !storageFailed) announce(resources.getString(R.string.storage_failed))
+    }
     val goal = state.goal
     // 선택한 목표를 지우면 '목표 보기'를 닫는다. 닫지 않으면 다른 목표를 고를 때 시트가 다시 열린다.
     LaunchedEffect(goal == null) { if (goal == null) showingGoal = false }
@@ -430,7 +449,7 @@ internal fun CoreFlowScreen(
     if (showingGoals) {
         GoalListSheet(
             state,
-            storageFailed,
+            storageFailed || withdrawalFailed,
             onDismiss = { showingGoals = false },
             select = { id -> goalCommand { flow.selectGoal(id); showingGoals = false } },
             startNew = { goalCommand { flow.startNewGoal(); showingGoals = false } },
@@ -438,25 +457,35 @@ internal fun CoreFlowScreen(
             uriHandler = uriHandler,
             // 철회하면 동의 화면으로 돌아간다. 보이는 카드의 저장하지 못한 입력은 먼저 저장을 시도하지만, 저장하지 못해도 철회를 막지 않는다.
             // 동의를 거두는 일이 기기 저장소 오류에 막히면 안 된다(iOS도 조건 없이 철회한다). 동의를 저장하지 못하면 동의를 그대로 두고 저장 실패를 알린다.
+            // 철회 중이라는 표시와 실패는 consentModel이 갖는다. 기다리는 동안 화면이 다시 만들어져도 버튼이 다시 눌리지 않고 실패가 사라지지 않는다.
             withdraw = consent?.let { value ->
                 {
                     run {
-                        cardCommands.withLock {
-                            currentCardId?.let { id ->
-                                try {
-                                    saveCardInput(id)
-                                } catch (error: CancellationException) {
-                                    throw error
-                                } catch (_: Exception) {
-                                    // 입력을 저장하지 못한 채 철회한다. 입력란은 사라지고 마지막에 저장한 초안이 남는다.
+                        if (consentModel?.beginWithdrawal() != false) {
+                            var failed = true
+                            try {
+                                cardCommands.withLock {
+                                    currentCardId?.let { id ->
+                                        try {
+                                            saveCardInput(id)
+                                        } catch (error: CancellationException) {
+                                            throw error
+                                        } catch (_: Exception) {
+                                            // 입력을 저장하지 못한 채 철회한다. 입력란은 사라지고 마지막에 저장한 초안이 남는다.
+                                        }
+                                    }
+                                    check(value.withdraw()) { "동의 철회를 저장하지 못했다" }
+                                    failed = false
+                                    showingGoals = false
                                 }
+                            } finally {
+                                consentModel?.endWithdrawal(failed)
                             }
-                            check(value.withdraw()) { "동의 철회를 저장하지 못했다" }
-                            showingGoals = false
                         }
                     }
                 }
             },
+            withdrawing = withdrawing,
         )
     }
     if (showingGoal && goal != null) {
@@ -486,6 +515,7 @@ private fun GoalListSheet(
     privacyPolicyUrl: String?,
     uriHandler: UriHandler,
     withdraw: (() -> Unit)?,
+    withdrawing: Boolean,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -498,7 +528,12 @@ private fun GoalListSheet(
             for (goal in state.goals) GoalRow(goal, selected = goal.id == state.goal?.id) { select(goal.id) }
             if (privacyPolicyUrl != null) PrivacyPolicyLink(privacyPolicyUrl, uriHandler)
             if (withdraw != null) {
-                DestructiveButton(R.string.ai_consent_withdraw, clickLabel = stringResource(R.string.ai_consent_withdraw_hint), onClick = withdraw)
+                DestructiveButton(
+                    R.string.ai_consent_withdraw,
+                    enabled = !withdrawing,
+                    clickLabel = stringResource(R.string.ai_consent_withdraw_hint),
+                    onClick = withdraw,
+                )
             }
             if (storageFailed) StorageFailure()
             CommandButton(R.string.close, prominent = false, onClick = onDismiss)
