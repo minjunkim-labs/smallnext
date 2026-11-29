@@ -435,8 +435,8 @@ internal fun CoreFlowScreen(
     val consentState = consentModel?.state?.collectAsState()?.value ?: ConsentState()
     val withdrawing = consentState.withdrawing
     val withdrawalFailed = consentState.withdrawalFailed
-    // 목록을 닫으면 철회 실패 표시도 지운다.
-    LaunchedEffect(showingGoals) { if (!showingGoals) consentModel?.clearWithdrawalFailure() }
+    // 목록을 닫으면 철회 실패 표시도 지운다. 철회가 끝나기 전에 목록을 닫아 실패가 닫힌 뒤에 기록돼도 지운다.
+    LaunchedEffect(showingGoals, withdrawalFailed) { if (!showingGoals) consentModel?.clearWithdrawalFailure() }
     // 철회하는 동안 화면이 다시 만들어져 실패가 새 화면에서 드러났다면 여기서 알린다. 같은 화면에서 실패했다면 저장 실패를 이미 알렸다.
     LaunchedEffect(withdrawalFailed) {
         if (withdrawalFailed && !storageFailed) announce(resources.getString(R.string.storage_failed))
