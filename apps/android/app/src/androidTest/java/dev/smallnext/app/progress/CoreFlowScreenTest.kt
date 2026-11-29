@@ -373,7 +373,6 @@ class CoreFlowScreenTest {
     // 머리의 제목·'목표 목록'·'목표 보기'는 320dp 폭에서 글꼴 배율 1.0~1.49 어디서나 한 줄 글자가 잘리거나 줄바꿈되지 않고 서로 겹치지 않는다.
     // 한 줄에 모자라면 세로로 쌓는다. 1.5 이상은 위 테스트가 본다.
     @Test
-    @org.junit.Ignore("진단용 임시: 기기 테스트 실패 원인 이분 탐색")
     fun headerKeepsTitleAndBothButtonsWholeAt320dpUpToTheLargeFontThreshold() {
         val flow = flowWithCard(first)
         val scale = mutableStateOf(1f)
