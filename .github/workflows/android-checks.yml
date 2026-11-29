@@ -106,11 +106,6 @@ jobs:
             --package "$SYSTEM_IMAGE" \
             --path "$ANDROID_AVD_HOME/SmallnextCI.avd"
           test -f "$ANDROID_AVD_HOME/SmallnextCI.ini"
-          # 기본 AVD는 CPU 2개·RAM 2GB라서 Google 키보드·Play 서비스가 도는 동안 입력이 수십 초 멈춰 시간 초과가 난다. 러너(4 vCPU·16GB)에 맞게 늘린다.
-          {
-            echo "hw.cpu.ncore=3"
-            echo "hw.ramSize=4096"
-          } >> "$ANDROID_AVD_HOME/SmallnextCI.avd/config.ini"
           "$ANDROID_HOME/platform-tools/adb" start-server
           "$ANDROID_HOME/emulator/emulator" -avd SmallnextCI -no-window \
             -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -no-metrics \
@@ -122,10 +117,6 @@ jobs:
               exit 1
             fi
             if [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
-              # 시스템 애니메이션을 끈다. 소프트웨어 렌더링 에뮬레이터에서 창 전환·키보드 애니메이션이 뒤로 가기와 입력을 늦춘다.
-              for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
-                "$ANDROID_HOME/platform-tools/adb" shell settings put global "$scale" 0
-              done
               exit 0
             fi
             sleep 2
