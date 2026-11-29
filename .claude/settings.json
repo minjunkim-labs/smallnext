@@ -8,7 +8,7 @@
               "-I",
               "${CLAUDE_PROJECT_DIR}/.claude/hooks/allow_enqueue.py",
               "--sha256",
-              "c32eaf11bb4412af31cf45d1ab41c9fbfe130c1f94c96e956cfba5f30714ea03"
+              "2d139d409fd5b65b5f47926be21f6fe0d7a7a35d88498c3f39bc244e73a14748"
             ],
             "command": "python3",
             "timeout": 15,

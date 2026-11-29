@@ -1099,7 +1099,7 @@ def cmd_budget(args):
 def gh_api(path, raw=False):
     """GitHub REST through `gh api`. Never GraphQL: the cloud sessions' proxy blocks it.
     raw returns file bytes, or None when the file is not there."""
-    # raw+json makes gh reformat the body: it rewrote "^E" in a pstack test file, so the blob SHA no longer matched.
+    # raw+json makes gh reformat the body: it rewrote "\u0085" in a pstack test file, so the blob SHA no longer matched.
     accept = "application/vnd.github.raw" if raw else "application/vnd.github+json"
     result = subprocess.run(["gh", "api", "-H", f"Accept: {accept}", path], capture_output=True)
     code, stdout, stderr = result.returncode, result.stdout, result.stderr
