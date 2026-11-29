@@ -827,7 +827,7 @@ private fun InsufficientInfoContent(
             if (state.canRequestWithNewInformation) {
                 CommandButton(R.string.supplemental_request, clickLabel = stringResource(R.string.supplemental_request_hint)) {
                     showFeedback(0, false)
-                    run { flow.run(drafts()) { flow.retrySuggestion() } }
+                    run { flow.run(drafts()) { flow.retrySuggestion(expectedGoalId = goalId, expectedNoticeId = notice.requestId) } }
                 }
                 Text(stringResource(R.string.supplemental_request_note), style = MaterialTheme.typography.bodyMedium)
             }

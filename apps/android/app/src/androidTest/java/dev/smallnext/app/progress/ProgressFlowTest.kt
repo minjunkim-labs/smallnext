@@ -2565,6 +2565,30 @@ class ProgressFlowTest {
         }
     }
 
+    // 화면에서 누른 목표·안내와 실행 시점의 것이 다르면 다른 목표의 확인값을 보내지 않는다. 목표 전환이 끼어든 경우를 흉내 낸다.
+    @Test
+    fun testReproposalBoundToClickedGoalAndNoticeIgnoresLaterSelectedGoal() = runBlocking {
+        val provider = ScriptedProvider(InsufficientInfo("목표 A 안내"), InsufficientInfo("목표 B 안내"), Action(first))
+        val flow = makeFlow(provider)
+        startGoal(flow, "과거 경력 사실 정리")
+        flow.awaitSuggestion()
+        val clickedGoal = flow.goalId()
+        val clickedNotice = (flow.state.value.screen as ProgressScreen.InsufficientInfo).notice.requestId
+        flow.confirmSupplementalContext("목표 A 확인값", clickedGoal)
+        startAnotherGoal(flow, "화분 옮기기")
+        flow.awaitSuggestion()
+        flow.confirmSupplementalContext("목표 B 확인값", flow.goalId())
+        assertTrue(flow.state.value.canRequestWithNewInformation)
+        assertEquals(2, provider.requests.size)
+        flow.retrySuggestion(expectedGoalId = clickedGoal, expectedNoticeId = clickedNotice)
+        flow.awaitSuggestion()
+        assertEquals(2, provider.requests.size)
+        flow.retrySuggestion(expectedGoalId = flow.goalId(), expectedNoticeId = (flow.state.value.screen as ProgressScreen.InsufficientInfo).notice.requestId)
+        flow.awaitSuggestion()
+        assertEquals(3, provider.requests.size)
+        assertEquals("목표 B 확인값", provider.requests.last().supplementalText)
+    }
+
     @Test
     fun testSmallerNoticeCannotRetryAfterUndoChangesItsCurrentAction() = runBlocking {
         val provider = ScriptedProvider(Action(first), Action(second), InsufficientInfo("이전 안내"))

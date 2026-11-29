@@ -1406,12 +1406,16 @@ class CoreFlowScreenTest {
         restoration.setContent { SmallnextTheme { CoreFlowScreen(flow) } }
         waitForText(noticeTitle)
         openSupplementalEditor()
+        // 첫 자동 저장을 거절해, 입력란에만 있고 저장되지 않은 초안이 회전 뒤에도 남아 다시 저장되는지 확인한다.
+        sql("CREATE TRIGGER reject_draft BEFORE INSERT ON app_metadata WHEN NEW.key LIKE 'supplemental_context:%' BEGIN SELECT RAISE(ABORT, 'test failure'); END")
         supplementalField.performTextInput("회전 전 초안")
-        compose.waitUntil(5_000) { flow.state.value.supplemental?.draftText == "회전 전 초안" }
+        compose.waitForIdle()
+        assertEquals(null, flow.state.value.supplemental?.draftText)
+        sql("DROP TRIGGER reject_draft")
         restoration.emulateSavedInstanceStateRestore()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("추가로 알려줄 내용") and hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         supplementalField.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("회전 전 초안")))
-        assertEquals("회전 전 초안", flow.state.value.supplemental?.draftText)
+        compose.waitUntil(5_000) { flow.state.value.supplemental?.draftText == "회전 전 초안" }
     }
 
     // 최대 글꼴: 입력 안내·버튼이 잘리지 않고 버튼은 48dp 이상이다.

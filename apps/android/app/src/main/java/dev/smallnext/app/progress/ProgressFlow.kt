@@ -640,10 +640,13 @@ class ProgressFlow private constructor(
      * 새 정보가 없거나 공백뿐이거나 되돌렸거나, 안내가 이미 지난 요청의 것이면 아무것도 보내지 않는다.
      * 보낼 전체 내용이 상한을 넘으면 [ProgressFlowException]을 던지고 저장한 내용·초안·안내를 그대로 둔다.
      */
-    suspend fun retrySuggestion() = serially {
+    suspend fun retrySuggestion(expectedGoalId: Long? = null, expectedNoticeId: Long? = null) = serially {
         val screen = state.value.screen
         if (screen is ProgressScreen.InsufficientInfo) {
             val goalId = state.value.goal?.id ?: return@serially
+            // 누른 뒤 목표나 안내가 바뀌었으면 다른 목표의 새 정보를 보내지 않는다.
+            if (expectedGoalId != null && expectedGoalId != goalId) return@serially
+            if (expectedNoticeId != null && expectedNoticeId != screen.notice.requestId) return@serially
             perform { db ->
                 if (!canRepropose(db, goalId, screen.notice.requestId)) return@perform null
                 insertRequest(db, goalId, screen.notice.requestKind).also { requireSendable(it) }
