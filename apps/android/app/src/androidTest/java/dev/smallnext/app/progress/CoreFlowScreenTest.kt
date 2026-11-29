@@ -61,7 +61,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -1362,14 +1361,15 @@ class CoreFlowScreenTest {
     }
 
     /**
-     * 막힌 명령이 실행되지 않았음을 확인하기 전에 기다린다. 화면의 명령 잠금과 입출력 코루틴은 흐름의 순서 장벽(retrySuggestion)이
-     * 기다려 주지 않아서, 명령이 늦게 실행돼도 단언이 먼저 끝나 통과하지 않도록 실제 시간으로 잠시 더 둔다.
-     * 이미 저장 실패 상태이면 화면이 같은 안내를 다시 알리지 않아(`!storageFailed`) 기다릴 신호가 없다. 이 대기는 막는 코드가 사라진
-     * 회귀를 잡는 용도이고, 명령이 1초보다 늦게 실행되는 경우까지는 잡지 못한다.
+     * 저장 실패로 막힌 명령을 누르고, 그 실패 처리가 끝날 때까지 기다린다. 화면의 명령 잠금과 입출력 코루틴은 흐름의 순서 장벽
+     * (retrySuggestion)이 기다려 주지 않으므로, 명령은 실패 표시를 지우고 시작해 실패하면 안내를 다시 보낸다는 점을 신호로 쓴다.
+     * 같은 문장이 이어지면 보이지 않는 문자가 붙어 값이 바뀐다. 누르기 전 값에서 바뀔 때까지 기다린 뒤 장벽을 지난다.
      */
-    private fun settleAfterBlockedCommand(flow: ProgressFlow) {
+    private fun clickBlockedCommand(flow: ProgressFlow, click: () -> Unit) {
+        val before = announcedText()
+        click()
+        compose.waitUntil(5_000) { announcedText() != before }
         compose.waitForIdle()
-        runBlocking { delay(1_000) }
         runBlocking { flow.retrySuggestion() }
         compose.waitForIdle()
     }
@@ -1385,8 +1385,7 @@ class CoreFlowScreenTest {
 
         openGoalList()
         awaitGoalListSheet()
-        goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
-        settleAfterBlockedCommand(flow)
+        clickBlockedCommand(flow) { goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick) }
         assertEquals(goalId, flow.state.value.goal?.id)
         compose.onAllNodes(hasText("목표 목록") and isHeading).assertCountEquals(1)
         compose.onNodeWithText("닫기").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
@@ -1394,8 +1393,7 @@ class CoreFlowScreenTest {
 
         openGoalView()
         awaitGoalViewSheet()
-        compose.onNode(hasText("목표 중단") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
-        settleAfterBlockedCommand(flow)
+        clickBlockedCommand(flow) { compose.onNode(hasText("목표 중단") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick) }
         assertEquals(0L, count("SELECT COUNT(*) FROM goal WHERE status = 'stopped'"))
         assertEquals(third.task, flow.currentCard().task)
         assertEquals(0L, savedDraftCount)
