@@ -5,9 +5,11 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
@@ -46,7 +48,8 @@ class AnonymousAccount(
 
     override suspend fun delete() {
         val target = url ?: throw SuggestionException(SuggestionFailure.UNAVAILABLE)
-        identity.deleteAccount { token -> send(target, token) }
+        // 세션 저장소(디스크·Keystore)를 읽고 지우므로 메인 스레드 밖에서 실행한다.
+        withContext(Dispatchers.IO) { identity.deleteAccount { token -> send(target, token) } }
     }
 
     private suspend fun send(target: HttpUrl, token: String) {
