@@ -364,7 +364,6 @@ class CoreFlowScreenTest {
     // 머리의 제목·'목표 목록'·'목표 보기'는 320dp 폭에서 글꼴 배율 1.0~1.49 어디서나 한 줄 글자가 잘리거나 줄바꿈되지 않고 서로 겹치지 않는다.
     // 한 줄에 모자라면 세로로 쌓는다. 1.5 이상은 위 테스트가 본다.
     @Test
-    @org.junit.Ignore("진단용 임시: 기기 테스트 실패 원인 이분 탐색")
     fun headerKeepsTitleAndBothButtonsWholeAt320dpUpToTheLargeFontThreshold() {
         val flow = flowWithCard(first)
         val scale = mutableStateOf(1f)
@@ -1363,11 +1362,12 @@ class CoreFlowScreenTest {
         assertEquals(1L, count("SELECT COUNT(*) FROM action_note WHERE is_draft AND body = '가'"))
     }
 
-    // '목표 보기'가 보여 준 goal.id를 넘긴다. 눌리기 전에 선택이 바뀌어 화면이 아직 이전 목표를 그리고 있어도 다른 목표를 고치지 않는다.
-    // 프레임을 멈춰 선택이 바뀐 뒤에도 이전 목표의 시트가 그대로 눌리게 한다.
+    // '목표 보기'가 보여 준 goal.id를 넘긴다. 눌리기 전에 선택이 바뀌어 화면이 아직 이전 목표를 그린 순간의 눌림을 흉내 낸다:
+    // 이전 목표를 보여 주는 동안의 버튼 동작을 먼저 받아 두고, 선택을 바꾼 뒤에 그 동작을 실행한다. 다른 목표에는 쓰지 않는다.
+
+    private fun SemanticsNodeInteraction.staleClick(): () -> Boolean = fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
 
     @Test
-    @org.junit.Ignore("진단용 임시: 기기 테스트 실패 원인 이분 탐색")
     fun goalViewEditNeverWritesToAnotherGoalWhenSelectionChangedMeanwhile() {
         val flow = flowWithTwoGoals()
         show(flow)
@@ -1377,14 +1377,10 @@ class CoreFlowScreenTest {
         awaitGoalViewSheet()
         compose.onNodeWithText("문구 수정").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNode(hasSetTextAction() and hasText("목표 문구")).performTextReplacement("다른 목표에 새면 안 되는 문구")
-        val save = compose.onNodeWithText("문구 저장").assertIsEnabled()
-        compose.mainClock.autoAdvance = false
-        try {
-            runBlocking { flow.selectGoal(firstId) }
-            save.performSemanticsAction(SemanticsActions.OnClick)
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
+        val save = compose.onNodeWithText("문구 저장").assertIsEnabled().staleClick()
+        runBlocking { flow.selectGoal(firstId) }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("문구 저장")).fetchSemanticsNodes().isEmpty() }
+        compose.runOnUiThread { save() }
         compose.waitForIdle()
         runBlocking { flow.retrySuggestion() }
         compose.waitForIdle()
@@ -1394,7 +1390,6 @@ class CoreFlowScreenTest {
     }
 
     @Test
-    @org.junit.Ignore("진단용 임시: 기기 테스트 실패 원인 이분 탐색")
     fun goalViewStopNeverStopsAnotherGoalWhenSelectionChangedMeanwhile() {
         val flow = flowWithTwoGoals()
         show(flow)
@@ -1402,14 +1397,10 @@ class CoreFlowScreenTest {
         val firstId = goalIds(flow).first()
         openGoalView()
         awaitGoalViewSheet()
-        val stop = compose.onNode(hasText("목표 중단") and hasClickAction())
-        compose.mainClock.autoAdvance = false
-        try {
-            runBlocking { flow.selectGoal(firstId) }
-            stop.performSemanticsAction(SemanticsActions.OnClick)
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
+        val stop = compose.onNode(hasText("목표 중단") and hasClickAction()).staleClick()
+        runBlocking { flow.selectGoal(firstId) }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(firstGoal)).fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnUiThread { stop() }
         compose.waitForIdle()
         runBlocking { flow.retrySuggestion() }
         compose.waitForIdle()
