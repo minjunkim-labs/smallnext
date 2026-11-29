@@ -44,6 +44,15 @@ class GradleRetryTests(unittest.TestCase):
         self.assertEqual((result.returncode, calls), (1, 1))
         self.assertNotIn("[gradle-retry]", result.stdout)
 
+    def test_does_not_retry_on_a_bare_timeout_without_a_download_phrase(self):
+        output = "java.net.SocketTimeoutException: Read timed out; There were failing tests"
+        result, calls = self.run_script(2, output, final_status=1)
+        self.assertEqual((result.returncode, calls), (1, 1))
+
+    def test_does_not_retry_a_timeout_in_a_non_gradle_failure(self):
+        result, calls = self.run_script(2, "java.net.SocketTimeoutException: Read timed out", final_status=1)
+        self.assertEqual((result.returncode, calls), (1, 1))
+
     def test_does_not_retry_compilation_failures_with_a_download_phrase(self):
         result, calls = self.run_script(2, "Read timed out; Compilation error", final_status=1)
         self.assertEqual((result.returncode, calls), (1, 1))

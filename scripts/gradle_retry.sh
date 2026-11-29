@@ -17,7 +17,7 @@ if ! [[ $attempts =~ ^[1-9][0-9]*$ ]]; then
   exit 2
 fi
 delay=${GRADLE_RETRY_DELAY:-30}
-pattern='status code 429|Could not (GET|HEAD|resolve)|was not found in any of the following sources|Read timed out|Connection reset|Connect timed out'
+pattern='status code 429|Could not (GET|HEAD|resolve)|was not found in any of the following sources'
 # 테스트나 컴파일이 실제로 실행되어 실패했다는 표시.
 executed_failure='There were failing tests|Tests on .* failed|Compilation error|^e: '
 log=$(mktemp)
