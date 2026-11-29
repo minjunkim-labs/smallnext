@@ -222,6 +222,15 @@ val reportDeviceTestFailures = tasks.register("reportDeviceTestFailures") {
 }
 tasks.matching { it.name == "connectedDebugAndroidTest" }.configureEach {
     val startedMarker = deviceTestStarted
-    doFirst { startedMarker.get().asFile.apply { parentFile.mkdirs(); writeText("") } }
+    doFirst {
+        startedMarker.get().asFile.apply { parentFile.mkdirs(); writeText("") }
+        // TEMPORARY EXPERIMENT: 러너 CPU를 일부러 점유해 느린 에뮬레이터에서 같은 실패가 재현되는지 본다. 원인 확인 뒤 되돌린다.
+        repeat(2) {
+            runCatching {
+                ProcessBuilder("python3", "-c", "import time\nend = time.time() + 420\nwhile time.time() < end:\n    pass").inheritIO().start()
+            }.onFailure { println("[device-tests] 부하 프로세스 시작 실패: ${it.message}") }
+        }
+        println("[device-tests] 실험: CPU 부하 프로세스 2개를 420초 동안 돌린다.")
+    }
     finalizedBy(reportDeviceTestFailures)
 }
