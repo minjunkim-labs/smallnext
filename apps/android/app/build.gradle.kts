@@ -1,3 +1,5 @@
+import java.util.concurrent.TimeUnit
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -195,7 +197,7 @@ val reportDeviceTestFailures = tasks.register("reportDeviceTestFailures") {
             fun adbLines(vararg args: String): List<String> = runCatching {
                 val process = ProcessBuilder(listOf(adb!!) + args).redirectErrorStream(true).start()
                 val lines = process.inputStream.bufferedReader().readLines()
-                process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)
+                process.waitFor(20, TimeUnit.SECONDS)
                 lines
             }.getOrElse { listOf("adb 실패: ${it.message}") }
             val interesting = Regex("am_anr|am_crash|am_kill|am_proc_died|am_low_memory|lowmemory|lmkd|ANR in|has died|Input dispatching|keyboard|inputmethod|InputMethod|not responding|FATAL|GC_|Slow|dropped|Davey")
