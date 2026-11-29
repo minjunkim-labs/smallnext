@@ -40,6 +40,8 @@ data class Drafts(
     val requestId: Long? = null,
     /** 보충 입력을 편집 중이면 그 초안이다. 편집 중이 아니면 null이다. 명령 전에 현재 목표의 초안으로 저장한다. */
     val supplementalText: String? = null,
+    /** [supplementalText]를 편집하던 목표다. 저장하는 순간 선택한 목표가 다르면 다른 목표의 초안을 덮어쓰지 않으려고 저장하지 않는다. null이면 확인하지 않는다. */
+    val supplementalGoalId: Long? = null,
 )
 
 /** 확인 질문의 답이나 수정 중인 완료 조건의 초안이다. [text]가 null이면 아직 저장한 초안이 없다. */
@@ -208,6 +210,7 @@ class ProgressFlow private constructor(
     private suspend fun save(drafts: Drafts) {
         drafts.supplementalText?.let { text ->
             val goalId = state.value.goal?.id
+            if (drafts.supplementalGoalId != null && drafts.supplementalGoalId != goalId) return@let
             if (goalId != null && state.value.supplemental?.draftText != text) updateSupplementalDraft(text, goalId)
         }
         state.value.suggestionInput?.takeIf { drafts.requestId == null || drafts.requestId == it.requestId }?.let { input ->

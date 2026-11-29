@@ -2589,6 +2589,26 @@ class ProgressFlowTest {
         assertEquals("목표 B 확인값", provider.requests.last().supplementalText)
     }
 
+    // 편집하던 목표와 저장 시점에 선택한 목표가 다르면 보충 초안을 저장하지 않는다. 목표 전환이 끼어든 경우를 흉내 낸다.
+    @Test
+    fun testSupplementalDraftIsNotSavedToAnotherSelectedGoal() = runBlocking {
+        val provider = ScriptedProvider(InsufficientInfo("목표 A 안내"), InsufficientInfo("목표 B 안내"))
+        val flow = makeFlow(provider)
+        startGoal(flow, "과거 경력 사실 정리")
+        flow.awaitSuggestion()
+        val editedGoal = flow.goalId()
+        startAnotherGoal(flow, "화분 옮기기")
+        flow.awaitSuggestion()
+        val selectedGoal = flow.goalId()
+        flow.updateSupplementalDraft("목표 B 초안", selectedGoal)
+        var ran = false
+        flow.run(Drafts(supplementalText = "목표 A에서 쓰던 글", supplementalGoalId = editedGoal)) { ran = true }
+        assertTrue(ran)
+        assertEquals("목표 B 초안", flow.supplemental?.draftText)
+        flow.run(Drafts(supplementalText = "목표 B 새 글", supplementalGoalId = selectedGoal)) { }
+        assertEquals("목표 B 새 글", flow.supplemental?.draftText)
+    }
+
     @Test
     fun testSmallerNoticeCannotRetryAfterUndoChangesItsCurrentAction() = runBlocking {
         val provider = ScriptedProvider(Action(first), Action(second), InsufficientInfo("이전 안내"))

@@ -787,7 +787,7 @@ private fun InsufficientInfoContent(
             feedbackFocus.requestFocus()
         }
     }
-    val drafts = { Drafts(supplementalText = if (editing) text.text.toString() else null) }
+    val drafts = { Drafts(supplementalText = if (editing) text.text.toString() else null, supplementalGoalId = goalId) }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
             stringResource(R.string.insufficient_info_title),
