@@ -42,6 +42,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import android.view.KeyEvent
 import android.view.View
@@ -143,6 +144,14 @@ class CoreFlowScreenTest {
     private fun SemanticsNodeInteraction.clickAfterTyping() = performSemanticsAction(SemanticsActions.OnClick)
 
     private fun bounds(text: String) = compose.onNodeWithText(text).getUnclippedBoundsInRoot()
+
+    /** 두 상자가 겹치지 않는다. 맞닿는 것은 겹침이 아니고, 픽셀을 dp로 바꾸는 부동소수 오차는 허용한다. */
+    private fun apart(a: DpRect, b: DpRect): Boolean {
+        val slack = 0.01f
+        return a.right.value <= b.left.value + slack || b.right.value <= a.left.value + slack ||
+            a.bottom.value <= b.top.value + slack || b.bottom.value <= a.top.value + slack
+    }
+
 
     /**
      * 모든 글자가 줄 수 제한·말줄임 없이 제약 안에 배치됐는지 확인한다.
@@ -352,7 +361,7 @@ class CoreFlowScreenTest {
         for (label in listOf("목표 목록", "목표 보기")) {
             val title = bounds("Smallnext")
             val button = bounds(label)
-            assertTrue(label, button.right <= title.left || title.right <= button.left || button.top >= title.bottom || title.top >= button.bottom)
+            assertTrue(label, apart(title, button))
         }
         for (text in listOf(first.task, first.doneWhen, "약 3분 · 예상")) {
             assertFullyLaidOut(text)
@@ -390,8 +399,7 @@ class CoreFlowScreenTest {
                 for (b in labels.drop(index + 1)) {
                     val x = bounds(a)
                     val y = bounds(b)
-                    val apart = x.right <= y.left || y.right <= x.left || x.bottom <= y.top || y.bottom <= x.top
-                    assertTrue("$name: $a 와 $b 가 겹친다", apart)
+                    assertTrue("$name: $a 와 $b 가 겹친다", apart(x, y))
                 }
             }
         }
