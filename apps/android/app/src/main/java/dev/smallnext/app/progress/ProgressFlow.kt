@@ -38,6 +38,8 @@ data class Drafts(
     val answer: String = "",
     val completionCriteria: String = "",
     val requestId: Long? = null,
+    /** 보충 입력을 편집 중이면 그 초안이다. 편집 중이 아니면 null이다. 명령 전에 현재 목표의 초안으로 저장한다. */
+    val supplementalText: String? = null,
 )
 
 /** 확인 질문의 답이나 수정 중인 완료 조건의 초안이다. [text]가 null이면 아직 저장한 초안이 없다. */
@@ -153,11 +155,22 @@ data class ProgressState(
     val suggestionInput: SuggestionInput? = null,
     /** 저장한 모든 목표다. 생성 순서다. */
     val goals: List<GoalSummary> = emptyList(),
+    /** 선택한 목표의 보충 입력이다. null은 이 목표에 저장 레코드가 없다는 뜻이다. 빈 초안과 구분한다. */
+    val supplemental: SupplementalContext? = null,
+    /**
+     * 정보 부족 안내에서 '새 정보로 다시 제안'을 할 수 있는지다. 마지막으로 읽은 상태 기준이다.
+     * 다른 흐름이 진행 상태를 바꿨을 수 있으면 [ProgressFlow.canRequestWithNewInformation]이 DB를 다시 읽는다.
+     */
+    val canRequestWithNewInformation: Boolean = false,
 )
 
 class ProgressFlowException(val reason: Reason) : RuntimeException(reason.name) {
     enum class Reason { EMPTY_GOAL, EMPTY_ANSWER, GOAL_INPUT_NOT_ACTIVE, INVALID_GOAL_CONTEXT, GOAL_NOT_READY, GOAL_NOT_FOUND, EMPTY_RESULT, ACTION_NOT_CURRENT,
         SPLIT_SOURCE_NOT_FOUND, ANSWER_EXCEEDS_REQUEST_LIMIT, DEFERRED_ACTION_NOT_FOUND, DELETION_NOT_CONFIRMED,
+        /** 보충 입력이 UTF-8 32 KiB를 넘는다. 저장하지 않는다. */
+        SUPPLEMENTAL_CONTEXT_TOO_LARGE,
+        /** 확인해 저장한 보충 내용을 더하면 보낼 전체 본문이 상한을 넘는다. 저장한 내용·초안·안내는 그대로다. */
+        SUPPLEMENTAL_REQUEST_TOO_LARGE,
     }
 }
 
@@ -193,6 +206,10 @@ class ProgressFlow private constructor(
     }
 
     private suspend fun save(drafts: Drafts) {
+        drafts.supplementalText?.let { text ->
+            val goalId = state.value.goal?.id
+            if (goalId != null && state.value.supplemental?.draftText != text) updateSupplementalDraft(text, goalId)
+        }
         state.value.suggestionInput?.takeIf { drafts.requestId == null || drafts.requestId == it.requestId }?.let { input ->
             val criteria = (state.value.screen as? ProgressScreen.PreparingGoal)?.completionCriteria
             val (text, saved) = if (criteria != null) drafts.completionCriteria to (input.text ?: criteria) else drafts.answer to (input.text ?: "")
@@ -326,6 +343,52 @@ class ProgressFlow private constructor(
             db.setMetadata("$SUGGESTION_INPUT:$goalId", text)
             null
         }
+    }
+
+    /**
+     * 보충 입력의 초안을 그대로 저장한다. 확인한 값은 바꾸지 않고 AI에 보내지 않는다. 선택한 목표가 [goalId]일 때만 저장한다.
+     * UTF-8 32 KiB를 넘으면 [ProgressFlowException]을 던지고 저장하지 않는다.
+     */
+    suspend fun updateSupplementalDraft(text: String, goalId: Long) = serially {
+        requireSupplementalSize(text)
+        perform { db ->
+            if (selectedGoalId(db) != goalId) fail(ProgressFlowException.Reason.GOAL_NOT_FOUND)
+            saveSupplementalContext(db, goalId, (loadSupplementalContext(db, goalId) ?: StoredSupplementalContext()).copy(draftText = text))
+            null
+        }
+    }
+
+    /**
+     * 보충 입력을 확인해 저장한다. 초안은 비우고, 확인값이 바뀐 때만 목표 리비전을 올린다. 같은 값을 다시 확인해도 리비전은 그대로다.
+     * 리비전이 오르면 대기 요청과 답하지 않은 질문은 이전 입력에 대한 것이라 중단하고 늦은 응답은 적용하지 않는다.
+     * 저장만으로는 AI에 보내지 않는다. UTF-8 32 KiB를 넘으면 [ProgressFlowException]을 던지고 저장한 값과 초안을 그대로 둔다.
+     */
+    suspend fun confirmSupplementalContext(text: String, goalId: Long) = serially {
+        requireSupplementalSize(text)
+        var changed = false
+        perform { db ->
+            if (selectedGoalId(db) != goalId) fail(ProgressFlowException.Reason.GOAL_NOT_FOUND)
+            var context = loadSupplementalContext(db, goalId) ?: StoredSupplementalContext()
+            if (context.confirmedText != text) {
+                bumpRevision(db, goalId)
+                endPendingRequests(db, goalId, "interrupted")
+                context = context.copy(confirmedText = text, confirmedRevision = db.long("SELECT revision FROM goal WHERE id = ?", goalId)?.toInt())
+                changed = true
+            }
+            saveSupplementalContext(db, goalId, context.copy(draftText = null))
+            null
+        }
+        if (changed) suggestionJob?.cancel()
+    }
+
+    /**
+     * 지금 DB 기준으로 '새 정보로 다시 제안'을 할 수 있는지다. 화면의 안내가 아직 마지막 요청의 안내이고, 확인해 저장한 내용이 있고,
+     * 안내를 받은 입력과 지금 보낼 입력이 다를 때만 true다. 다른 흐름이 진행 상태를 바꿨으면 [state]보다 정확하다.
+     */
+    suspend fun canRequestWithNewInformation(): Boolean = serially {
+        val notice = (state.value.screen as? ProgressScreen.InsufficientInfo)?.notice ?: return@serially false
+        val goalId = state.value.goal?.id ?: return@serially false
+        database.write { db -> canRepropose(db, goalId, notice.requestId) }
     }
 
     /**
@@ -571,9 +634,22 @@ class ProgressFlow private constructor(
         if ((state.value.screen as? ProgressScreen.CurrentAction)?.card?.id == actionId) suggestionJob?.cancel()
     }
 
-    /** 실패·중단·취소한 제안과 대체 후보가 없는 보류 중 화면만 다시 요청한다. 기다리는 중이면 무시한다. */
+    /**
+     * 실패·중단·취소한 제안과 대체 후보가 없는 보류 중 화면만 다시 요청한다. 기다리는 중이면 무시한다.
+     * 정보 부족 안내에서는 확인해 저장한 새 정보로 원래 요청 종류를 한 번 이어간다(iOS `retrySuggestion`). 초안은 보내지 않는다.
+     * 새 정보가 없거나 공백뿐이거나 되돌렸거나, 안내가 이미 지난 요청의 것이면 아무것도 보내지 않는다.
+     * 보낼 전체 내용이 상한을 넘으면 [ProgressFlowException]을 던지고 저장한 내용·초안·안내를 그대로 둔다.
+     */
     suspend fun retrySuggestion() = serially {
         val screen = state.value.screen
+        if (screen is ProgressScreen.InsufficientInfo) {
+            val goalId = state.value.goal?.id ?: return@serially
+            perform { db ->
+                if (!canRepropose(db, goalId, screen.notice.requestId)) return@perform null
+                insertRequest(db, goalId, screen.notice.requestKind).also { requireSendable(it) }
+            }
+            return@serially
+        }
         if (screen.problem == null && (screen as? ProgressScreen.OnHold)?.status != HoldStatus.NoAction) return@serially
         perform { db ->
             val goalId = selectedGoalId(db) ?: return@perform null
@@ -588,7 +664,8 @@ class ProgressFlow private constructor(
                     if (hasCompletion(db, goalId)) SuggestionKind.NEXT_ACTION else SuggestionKind.FIRST_ACTION
                 SuggestionKind.SMALLER, SuggestionKind.REPLACEMENT -> SuggestionKind.REPLACEMENT
             }
-            insertRequest(db, goalId, kind)
+            // 저장한 보충 내용을 담은 요청이 상한을 넘으면 요청을 만들지 않는다. 예외로 트랜잭션을 되돌린다.
+            insertRequest(db, goalId, kind).also { if (it.request.supplementalText.isNotEmpty()) requireSendable(it) }
         }
     }
 
@@ -723,6 +800,56 @@ class ProgressFlow private constructor(
 
         private fun fail(reason: ProgressFlowException.Reason): Nothing = throw ProgressFlowException(reason)
 
+        private const val SUPPLEMENTAL_LIMIT = 32 * 1024
+
+        private fun requireSupplementalSize(text: String) {
+            if (text.toByteArray().size > SUPPLEMENTAL_LIMIT) fail(ProgressFlowException.Reason.SUPPLEMENTAL_CONTEXT_TOO_LARGE)
+        }
+
+        /** 보충 내용을 더한 요청이 실제 송신 본문의 상한을 넘으면 던진다. 공급자를 부르기 전에 막는다. */
+        private fun requireSendable(pending: PendingSuggestion) {
+            try {
+                ServerSuggestionProvider.requestBody(pending.request)
+            } catch (_: SuggestionException) {
+                fail(ProgressFlowException.Reason.SUPPLEMENTAL_REQUEST_TOO_LARGE)
+            }
+        }
+
+        /**
+         * 정보 부족 안내([noticeId])에서 새 정보로 원래 요청을 다시 보낼 수 있는지다(iOS `canRepropose`).
+         * 선택한 활성 목표의 마지막 요청이 그 안내이고 정상으로 끝났으며, 행동 맥락이 안내를 받은 때와 같은 종류이고,
+         * 확인해 저장한 내용이 비어 있지 않고, 지금 보낼 입력의 지문이 안내를 받은 입력의 지문과 다를 때만 true다.
+         */
+        private fun canRepropose(db: SupportSQLiteDatabase, goalId: Long, noticeId: Long): Boolean {
+            if (selectedGoalId(db) != goalId) return false
+            val revision = db.long("SELECT revision FROM goal WHERE id = ? AND is_confirmed = 1 AND status = 'active'", goalId)?.toInt() ?: return false
+            val context = loadSupplementalContext(db, goalId) ?: return false
+            if (context.confirmedText.isBlank()) return false
+            val notice = context.lastNotice?.takeIf { it.requestId == noticeId }?.toNotice() ?: return false
+            val latest = db.query(
+                "SELECT id, kind, status FROM suggestion_request WHERE goal_id = ? ORDER BY id DESC LIMIT 1", goalId,
+            ) { Triple(it.getLong(0), it.getString(1), it.getString(2)) }.firstOrNull() ?: return false
+            if (latest.first != notice.requestId || latest.second != notice.requestKind.raw || latest.third != "applied") return false
+            if (!validActionContext(db, goalId, notice.requestKind)) return false
+            if (notice.requestKind == SuggestionKind.SMALLER) {
+                val originalId = notice.currentActionId ?: return false
+                if (db.long("SELECT id FROM action WHERE goal_id = ? AND status = 'current'", goalId) != originalId) return false
+            }
+            return ServerSuggestionProvider.inputFingerprint(makeRequest(db, goalId, revision, notice.requestKind)) != notice.inputFingerprint
+        }
+
+        /** 안내를 받은 요청 종류가 지금 진행 상태에서도 그대로 이어갈 수 있는 요청인지다. */
+        private fun validActionContext(db: SupportSQLiteDatabase, goalId: Long, kind: SuggestionKind): Boolean {
+            val hasCurrent = db.long("SELECT EXISTS (SELECT 1 FROM action WHERE goal_id = ? AND status = 'current')", goalId) == 1L
+            return when (kind) {
+                SuggestionKind.GOAL_PREPARATION -> false
+                SuggestionKind.FIRST_ACTION -> db.long("SELECT COUNT(*) FROM action WHERE goal_id = ?", goalId) == 0L
+                SuggestionKind.SMALLER -> hasCurrent
+                SuggestionKind.NEXT_ACTION -> !hasCurrent && hasCompletion(db, goalId)
+                SuggestionKind.REPLACEMENT -> !hasCurrent && deferredCards(db, goalId).isNotEmpty()
+            }
+        }
+
         private fun nonempty(text: String) = text.trim().ifEmpty { null }
 
         /**
@@ -853,6 +980,8 @@ class ProgressFlow private constructor(
                 ),
                 completedActionIds = db.strings("SELECT a.id $completed", goalId),
                 actionAnswers = answers(db, goalId, goalPreparation = false),
+                // 확인해 저장한 보충 내용만 담는다. 초안은 보내지 않는다. 목표 준비 요청에는 담지 않는다.
+                supplementalText = if (kind == SuggestionKind.GOAL_PREPARATION) "" else loadSupplementalContext(db, goalId)?.confirmedText.orEmpty(),
             )
         }
 
@@ -902,6 +1031,8 @@ class ProgressFlow private constructor(
             return ProgressState(
                 screen, loadGoalInput(db, goalId), goalId?.let { loadGoalDetails(db, it) }, goalId?.let { loadSuggestionInput(db, it, screen) },
                 loadGoals(db),
+                supplemental = goalId?.let { loadSupplementalContext(db, it) }?.toPublic(),
+                canRequestWithNewInformation = screen is ProgressScreen.InsufficientInfo && goalId != null && canRepropose(db, goalId, screen.notice.requestId),
             )
         }
 

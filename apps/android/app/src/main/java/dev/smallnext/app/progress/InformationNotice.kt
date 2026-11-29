@@ -19,12 +19,34 @@ data class InformationNotice(
 )
 
 /**
+ * 목표별 보충 입력이다. iOS `SupplementalContext`와 같다. 확인해 저장한 값과 아직 확인하지 않은 초안은 따로 보관한다.
+ * 저장만으로는 AI에 보내지 않는다. 전송은 '새 정보로 다시 제안'에서만 확인값을 보낸다.
+ * 저장 레코드가 없는 목표는 이 값 자체가 null이다. 빈 초안(`draftText == ""`)과 구분한다.
+ */
+data class SupplementalContext(
+    val confirmedText: String = "",
+    val draftText: String? = null,
+    val lastNotice: InformationNotice? = null,
+    /** 확인값을 마지막으로 바꾼 때의 목표 리비전이다. 확인한 적이 없으면 null이다. */
+    val confirmedRevision: Int? = null,
+) {
+    /** 마지막 안내를 받은 뒤 새 정보를 확인해 저장했는지다. 안내가 가리키는 입력이 바뀌었다는 뜻이다. */
+    val hasChangesSinceNotice: Boolean
+        get() = lastNotice != null && confirmedRevision != null && confirmedRevision > lastNotice.goalRevision
+}
+
+/**
  * 목표별 보충 맥락 메타데이터(`supplemental_context:<목표 ID>`)의 저장 형태다. 키 이름은 iOS `SupplementalContext`와 같다.
- * 이 단계는 마지막 안내만 담는다. 보충 입력의 확인값·초안(#357)은 같은 레코드에 더한다.
+ * [confirmedText]·[draftText]는 보충 입력이고 [lastNotice]는 공급자가 근거 부족을 알린 마지막 안내다.
  */
 internal data class StoredSupplementalContext(
+    @SerializedName("confirmed_text") val confirmedText: String = "",
+    @SerializedName("draft_text") val draftText: String? = null,
     @SerializedName("last_notice") val lastNotice: StoredNotice? = null,
-)
+    @SerializedName("confirmed_revision") val confirmedRevision: Int? = null,
+) {
+    fun toPublic() = SupplementalContext(confirmedText, draftText, lastNotice?.toNotice(), confirmedRevision)
+}
 
 internal data class StoredNotice(
     @SerializedName("request_id") val requestId: Long,

@@ -29,10 +29,25 @@ class InsufficientInfoFixtureDriftTest {
     fun testAndroidTestFixtureConstantsMatchTheSharedContract() {
         val shared = shared()
         val constants = constants()
-        assertEquals(setOf("REASON", "QUESTION", "ANSWER"), constants.keys)
+        assertEquals(
+            setOf(
+                "REASON", "QUESTION", "ANSWER", "SUPPLEMENTAL_LINE_1", "SUPPLEMENTAL_LINE_2", "SUPPLEMENTAL_DRAFT",
+                "SUPPLEMENTAL_FACT_PREFIX", "SUPPLEMENTAL_ACTION", "SUPPLEMENTAL_QUESTION", "SUPPLEMENTAL_COMPLETION",
+            ),
+            constants.keys,
+        )
         assertEquals(shared["response"].asJsonObject["proposal"].asJsonObject["reason"].asString, constants["REASON"])
         assertEquals(shared["question"].asString, constants["QUESTION"])
         assertEquals(shared["answer"].asString, constants["ANSWER"])
+        val scenario = shared["supplemental_first_action"].asJsonObject
+        val confirmed = scenario["confirmed_text"].asString
+        assertEquals(confirmed, constants["SUPPLEMENTAL_LINE_1"] + "\r\n" + constants["SUPPLEMENTAL_LINE_2"])
+        assertEquals(scenario["draft_text"].asString, constants["SUPPLEMENTAL_DRAFT"])
+        assertEquals(scenario["available_fact"].asString, constants["SUPPLEMENTAL_FACT_PREFIX"] + confirmed)
+        val proposal = scenario["response"].asJsonObject["proposal"].asJsonObject
+        assertEquals(shared["supplemental_question"].asString, constants["SUPPLEMENTAL_QUESTION"])
+        assertEquals(proposal["action"].asString, constants["SUPPLEMENTAL_ACTION"])
+        assertEquals(proposal["completion_condition"].asString, constants["SUPPLEMENTAL_COMPLETION"])
         assertTrue(constants.values.all { it.isNotBlank() })
     }
 }

@@ -1321,4 +1321,109 @@ class CoreFlowScreenTest {
         compose.onNodeWithText("답하기").performScrollTo().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithText(goBack).performScrollTo().assertHeightIsAtLeast(48.dp)
     }
+
+    // 보충 입력과 새 정보로 한 번 재요청(#357)
+
+    private val supplementalAdd = "새 정보 추가"
+    private val supplementalConfirm = "확인하고 저장"
+    private val supplementalRequest = "새 정보로 다시 제안"
+    private val supplementalSaved = "보충 내용을 저장했어요."
+    private val supplementalTooLong = "추가 내용은 UTF-8 32KiB까지 저장할 수 있어요. 작성한 내용을 줄여 주세요. 현재 편집 내용은 화면에 남아 있어요."
+    private val supplementalField get() = compose.onNode(hasText("추가로 알려줄 내용") and hasSetTextAction())
+
+    private fun openSupplementalEditor() {
+        compose.onNodeWithText(supplementalAdd).performScrollTo().assertHeightIsAtLeast(48.dp)
+            .assertClickLabel("이 목표에 추가할 내용을 작성합니다. 저장만으로 AI에 보내지 않습니다.").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("추가로 알려줄 내용") and hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    // '새 정보 추가'를 누르면 초점이 입력란으로 옮겨지고, 입력은 초안으로만 자동 저장된다. 확인 전에는 다시 제안 버튼도 요청도 없다.
+    @Test
+    fun supplementalAddFocusesInputAndAutosavesDraftWithoutSending() {
+        val (flow, provider) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON), Action(second))
+        show(flow)
+        waitForText(noticeTitle)
+        compose.onAllNodes(hasText(supplementalRequest)).assertCountEquals(0)
+        openSupplementalEditor()
+        supplementalField.assertIsFocused()
+        supplementalField.performTextInput("직접 고른 자료가 있어요.")
+        compose.waitUntil(5_000) { flow.state.value.supplemental?.draftText == "직접 고른 자료가 있어요." }
+        assertEquals("", flow.state.value.supplemental?.confirmedText)
+        compose.onAllNodes(hasText(supplementalRequest)).assertCountEquals(0)
+        assertEquals(1, provider.requests.size)
+        compose.onNodeWithText("작성 중인 초안과 확인해 저장한 내용은 구분해 보관해요. 저장만으로 AI에 보내지 않아요.").assertExists()
+    }
+
+    // 확인해 저장하면 초점이 결과 문구로 옮겨지고, 그때서야 '새 정보로 다시 제안'이 나타난다. 누르면 확인한 내용만 담아 한 번 보낸다.
+    @Test
+    fun confirmingSavesMovesFocusToTheResultAndRequestsOnlyConfirmedInformation() {
+        val (flow, provider) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON), Action(second))
+        show(flow)
+        waitForText(noticeTitle)
+        openSupplementalEditor()
+        supplementalField.performTextInput("제가 첫 문단을 썼어요.")
+        compose.onNodeWithText(supplementalConfirm).assertHeightIsAtLeast(48.dp).performScrollTo().clickAfterTyping()
+        waitForText(supplementalSaved)
+        compose.onNodeWithText(supplementalSaved).assertIsFocused()
+        assertEquals("제가 첫 문단을 썼어요.", flow.state.value.supplemental?.confirmedText)
+        assertEquals(null, flow.state.value.supplemental?.draftText)
+        compose.onNodeWithText("이 안내 이후 새 정보를 저장했어요. 아직 다시 제안받지 않았어요.").assertExists()
+        compose.onNodeWithText("확인해 저장한 내용만 보내요. 편집 중인 초안은 보내지 않아요.").assertExists()
+        assertEquals(1, provider.requests.size)
+        compose.onNodeWithText(supplementalRequest).assertHeightIsAtLeast(48.dp)
+            .assertClickLabel("확인해 저장한 추가 내용으로 원래 요청을 한 번 이어갑니다. 작성 중인 초안은 보내지 않습니다.")
+            .performScrollTo().performClick()
+        waitForText(second.task)
+        assertEquals(listOf(SuggestionKind.FIRST_ACTION, SuggestionKind.FIRST_ACTION), provider.requests.map { it.kind })
+        assertEquals("제가 첫 문단을 썼어요.", provider.requests.last().supplementalText)
+    }
+
+    // 32 KiB를 넘으면 입력은 그대로 두고 iOS와 같은 문구를 알린다. 확인해도 저장하지 않고 결과 문구로 초점이 옮겨진다.
+    @Test
+    fun oversizedSupplementalInputKeepsTextAnnouncesAndFocusesTheMessage() {
+        val (flow, provider) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        show(flow)
+        waitForText(noticeTitle)
+        openSupplementalEditor()
+        val oversized = "가".repeat(11_000)
+        supplementalField.performTextInput(oversized)
+        assertAnnounced(supplementalTooLong)
+        compose.onNodeWithText(supplementalTooLong).assertExists()
+        supplementalField.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(oversized)))
+        compose.onNodeWithText(supplementalConfirm).performScrollTo().clickAfterTyping()
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText(supplementalTooLong).assertIsFocused() }.isSuccess }
+        assertEquals(null, flow.state.value.supplemental?.draftText)
+        assertEquals("", flow.state.value.supplemental?.confirmedText)
+        assertEquals(1, provider.requests.size)
+        compose.onAllNodes(hasText(supplementalRequest)).assertCountEquals(0)
+    }
+
+    // 화면을 다시 만들어도 저장하지 못한 입력을 잃지 않는다. 다시 만든 화면이 저장한 초안과 다르면 다시 저장한다.
+    @Test
+    fun recreatingTheScreenKeepsTheSupplementalDraft() {
+        val (flow, _) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { SmallnextTheme { CoreFlowScreen(flow) } }
+        waitForText(noticeTitle)
+        openSupplementalEditor()
+        supplementalField.performTextInput("회전 전 초안")
+        compose.waitUntil(5_000) { flow.state.value.supplemental?.draftText == "회전 전 초안" }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("추가로 알려줄 내용") and hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        supplementalField.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("회전 전 초안")))
+        assertEquals("회전 전 초안", flow.state.value.supplemental?.draftText)
+    }
+
+    // 최대 글꼴: 입력 안내·버튼이 잘리지 않고 버튼은 48dp 이상이다.
+    @Test
+    fun largestFontKeepsSupplementalEditorInBody() {
+        val (flow, _) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        show(flow, fontScale = 2f)
+        waitForText(noticeTitle)
+        openSupplementalEditor()
+        val note = "작성 중인 초안과 확인해 저장한 내용은 구분해 보관해요. 저장만으로 AI에 보내지 않아요."
+        compose.onNodeWithText(note).performScrollTo()
+        assertFullyLaidOut(note)
+        compose.onNodeWithText(supplementalConfirm).performScrollTo().assertHeightIsAtLeast(48.dp)
+    }
 }

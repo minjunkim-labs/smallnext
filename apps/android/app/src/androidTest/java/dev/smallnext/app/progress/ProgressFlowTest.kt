@@ -2212,6 +2212,480 @@ class ProgressFlowTest {
         assertEquals(2, provider.requests.size)
     }
 
+    // 보충 입력과 새 정보로 한 번 재요청(#357). 아래 테스트 이름은 iOS `ProgressFlowTests`와 같다. iOS와 달라지는 확인은 각 주석에 적는다.
+    // Android는 요청을 다른 스레드에서 보내므로, iOS가 "아직 공급자를 부르지 않았다"를 단언하던 곳은 HeldProvider로 요청 시점을 고정하거나
+    // 순서에 의존하지 않는 단언(최종 화면·저장값·요청 수 상한)으로 바꿨다.
+
+    private val confirmedText = "제가 첫 문단을 썼어요."
+
+    private fun revision(goalId: Long) = count("SELECT revision FROM goal WHERE id = $goalId")
+
+    private val ProgressFlow.supplemental get() = state.value.supplemental
+
+    @Test
+    fun testSupplementalDraftAndConfirmationRestoreSeparatelyWithoutCallingProvider() = runBlocking {
+        val provider = ScriptedProvider(InsufficientInfo(InsufficientInfoFixture.REASON))
+        val flow = makeFlow(provider)
+        flow.prepareGoal(GoalInput("과거 경력 사실 정리"))
+        flow.awaitSuggestion()
+        val goalId = flow.goalId()
+        assertNull(flow.supplemental)
+        flow.confirmGoal("경력 사실을 정리했다")
+        flow.awaitSuggestion()
+        val notice = flow.supplemental!!.lastNotice!!
+        assertNull(flow.supplemental?.draftText)
+        flow.updateSupplementalDraft("", goalId)
+        assertEquals("", flow.supplemental?.draftText)
+        val text = "당시 제가 작성한 것은 첫 문단이에요.\n자료는 직접 골랐어요."
+        flow.updateSupplementalDraft(text, goalId)
+        val reopened = makeFlow(provider)
+        assertEquals(text, reopened.supplemental?.draftText)
+        assertEquals("", reopened.supplemental?.confirmedText)
+        assertFalse(reopened.supplemental!!.hasChangesSinceNotice)
+        assertEquals(notice.goalRevision.toLong(), revision(goalId))
+        reopened.confirmSupplementalContext(text, goalId)
+        assertEquals(text, reopened.supplemental?.confirmedText)
+        assertNull(reopened.supplemental?.draftText)
+        assertEquals(notice, reopened.supplemental?.lastNotice)
+        assertTrue(reopened.supplemental!!.hasChangesSinceNotice)
+        assertEquals(notice.goalRevision + 1L, revision(goalId))
+        // 같은 값을 다시 확인해도 리비전은 그대로다.
+        reopened.confirmSupplementalContext(text, goalId)
+        assertEquals(notice.goalRevision + 1L, revision(goalId))
+        reopened.updateSupplementalDraft("편집 중", goalId)
+        reopened.startNewGoal()
+        assertNull(reopened.supplemental)
+        reopened.selectGoal(goalId)
+        val restored = makeFlow(provider)
+        assertEquals(text, restored.supplemental?.confirmedText)
+        assertEquals("편집 중", restored.supplemental?.draftText)
+        assertEquals(notice, restored.supplemental?.lastNotice)
+        assertEquals("과거 경력 사실 정리", restored.state.value.goal?.statement)
+        // 저장·복원은 AI를 부르지 않는다.
+        assertEquals(listOf(SuggestionKind.FIRST_ACTION), provider.requests.map { it.kind })
+    }
+
+    @Test
+    fun testConfirmedNewInformationExplicitlyRequestsFirstActionOnlyOnce() = runBlocking {
+        val provider = ScriptedProvider(InsufficientInfo(InsufficientInfoFixture.REASON), Action(first))
+        val flow = makeFlow(provider)
+        startGoal(flow, "과거 경력 사실 정리")
+        flow.awaitSuggestion()
+        val goalId = flow.goalId()
+        val notice = flow.supplemental!!.lastNotice
+        flow.updateSupplementalDraft(confirmedText, goalId)
+        flow.confirmSupplementalContext(confirmedText, goalId)
+        // 저장만으로는 보내지 않는다.
+        assertEquals(1, provider.requests.size)
+        flow.updateSupplementalDraft("아직 확인하지 않은 편집 중 내용", goalId)
+        flow.retrySuggestion()
+        flow.retrySuggestion()
+        flow.awaitSuggestion()
+        assertEquals(listOf(SuggestionKind.FIRST_ACTION, SuggestionKind.FIRST_ACTION), provider.requests.map { it.kind })
+        assertNotEquals(provider.requests.first().stateKey, provider.requests.last().stateKey)
+        assertEquals(confirmedText, provider.requests.last().supplementalText)
+        val screen = flow.state.value.screen as? ProgressScreen.CurrentAction ?: throw AssertionError("${flow.state.value.screen}")
+        assertNull(screen.smaller)
+        assertEquals(first.task, screen.card.task)
+        assertEquals(notice, flow.supplemental?.lastNotice)
+        val reopened = makeFlow(provider)
+        assertEquals(flow.state.value.screen, reopened.state.value.screen)
+        assertEquals(confirmedText, reopened.supplemental?.confirmedText)
+        assertEquals("아직 확인하지 않은 편집 중 내용", reopened.supplemental?.draftText)
+        assertEquals(0, reopened.state.value.goals.last().completedActionCount)
+    }
+
+    @Test
+    fun testAllReproposalsIgnoresWhitespaceDraftsAndRevertedInformation() = runBlocking {
+        for (kind in actionKinds) {
+            resetDatabase()
+            val provider = scripted(kind, InsufficientInfo("이전 안내"), InsufficientInfo("새 정보를 확인한 안내"))
+            val flow = beginActionRequest(kind, provider)
+            val goalId = flow.goalId()
+            for (blank in listOf("", " \r\n\t")) {
+                flow.confirmSupplementalContext(blank, goalId)
+                assertFalse("$kind", flow.canRequestWithNewInformation())
+                flow.retrySuggestion()
+            }
+            val text = "제가 첫 문단을 썼어요.\r\n資料を選びました。"
+            flow.confirmSupplementalContext(text, goalId)
+            assertTrue("$kind", flow.canRequestWithNewInformation())
+            assertTrue("$kind", flow.state.value.canRequestWithNewInformation)
+            flow.retrySuggestion()
+            flow.awaitSuggestion()
+            val notice = flow.supplemental!!.lastNotice!!
+            assertEquals("새 정보를 확인한 안내", notice.reason)
+            assertFalse("$kind", flow.canRequestWithNewInformation())
+            val padded = "  제가 첫 문단을 썼어요.\n資料を選びました。  "
+            for (unchanged in listOf(text, padded, "중간에 다른 내용", text)) flow.confirmSupplementalContext(unchanged, goalId)
+            flow.updateSupplementalDraft("보내면 안 되는 새 초안", goalId)
+            assertFalse("$kind", flow.canRequestWithNewInformation())
+            flow.confirmSupplementalContext(padded, goalId)
+            assertFalse("$kind", flow.canRequestWithNewInformation())
+            flow.retrySuggestion()
+            flow.awaitSuggestion()
+            assertEquals("$kind", if (kind == SuggestionKind.FIRST_ACTION) 2 else 3, provider.requests.size)
+            assertEquals("$kind", notice, flow.supplemental?.lastNotice)
+            assertEquals("$kind", padded, flow.supplemental?.confirmedText)
+            assertFalse("$kind", makeFlow(provider).state.value.canRequestWithNewInformation)
+        }
+    }
+
+    // iOS `testAllReproposalsRechecksPendingBeforeCallingProvider`는 요청을 시작하기 전에 상태가 바뀌는 순서를 단언한다.
+    // Android는 retry가 요청을 바로 보내므로 같은 순서를 만들 수 없다. 요청 중에 바뀌는 경우는 아래 `testAllReproposalsLateResults...`가 확인한다.
+
+    @Test
+    fun testAllReproposalsLateResultsNeverOverrideChangedOrInterruptedProgress() = runBlocking {
+        for (kind in actionKinds) {
+            for (change in listOf("cancel", "switch", "edit", "confirm", "reopen", "stop", "draft")) {
+                resetDatabase()
+                val initial = beginActionRequest(kind, scripted(kind, InsufficientInfo("이전 안내")))
+                val goalId = initial.goalId()
+                initial.confirmSupplementalContext(confirmedText, goalId)
+                val held = HeldProvider(Action(second))
+                val flow = makeFlow(held)
+                flow.updateSupplementalDraft("남겨둘 초안", goalId)
+                flow.retrySuggestion()
+                awaitRequest(held.requests)
+                // 요청 중 다시 눌러도 두 번째 요청은 없다.
+                flow.retrySuggestion()
+                when (change) {
+                    "cancel" -> flow.cancelSuggestion()
+                    "switch" -> flow.startNewGoal()
+                    "edit" -> flow.editGoalStatement("바뀐 목표 문구")
+                    "confirm" -> flow.confirmSupplementalContext("두 번째 확인 내용", goalId)
+                    "reopen" -> makeFlow(UnavailableSuggestionProvider)
+                    "stop" -> flow.stopGoal()
+                    else -> flow.updateSupplementalDraft("요청 중 바꾼 초안", goalId)
+                }
+                held.release()
+                flow.awaitSuggestion()
+                val restored = makeFlow(UnavailableSuggestionProvider)
+                if (restored.state.value.goal?.id != goalId) restored.selectGoal(goalId)
+                val label = "$kind/$change"
+                if (change == "draft") {
+                    val screen = restored.state.value.screen as? ProgressScreen.CurrentAction ?: throw AssertionError("$label: ${restored.state.value.screen}")
+                    assertNull(label, screen.smaller)
+                    assertEquals(label, second.task, screen.card.task)
+                } else {
+                    (restored.state.value.screen as? ProgressScreen.CurrentAction)?.let { assertNotEquals(label, second.task, it.card.task) }
+                }
+                assertEquals(label, if (change == "confirm") "두 번째 확인 내용" else confirmedText, restored.supplemental?.confirmedText)
+                assertEquals(label, if (change == "confirm") null else if (change == "draft") "요청 중 바꾼 초안" else "남겨둘 초안", restored.supplemental?.draftText)
+                assertEquals(label, "이전 안내", restored.supplemental?.lastNotice?.reason)
+                assertEquals(label, if (kind == SuggestionKind.NEXT_ACTION) 1 else 0, restored.state.value.goals.last().completedActionCount)
+                assertEquals(label, 1, held.requests.get())
+            }
+        }
+    }
+
+    @Test
+    fun testAllReproposalsOversizedInputPreservesConfirmedTextDraftAndNotice() = runBlocking {
+        for (kind in actionKinds) {
+            resetDatabase()
+            val provider = scripted(kind, InsufficientInfo("이전 안내"), Action(second))
+            val flow = beginActionRequest(kind, provider)
+            val goalId = flow.goalId()
+            val notice = flow.supplemental?.lastNotice
+            // 32 KiB 이하라 저장은 되지만, 요청 본문에 더하면 상한을 넘는다.
+            val oversized = "가".repeat(10_922)
+            flow.confirmSupplementalContext(oversized, goalId)
+            flow.updateSupplementalDraft("수정 중인 초안", goalId)
+            val before = flow.state.value.screen
+            val error = failure { flow.retrySuggestion() }
+            assertEquals("$kind", ProgressFlowException.Reason.SUPPLEMENTAL_REQUEST_TOO_LARGE, (error as ProgressFlowException).reason)
+            assertEquals("$kind", before, flow.state.value.screen)
+            val reopened = makeFlow(provider)
+            assertEquals("$kind", before, reopened.state.value.screen)
+            assertEquals("$kind", oversized, reopened.supplemental?.confirmedText)
+            assertEquals("$kind", "수정 중인 초안", reopened.supplemental?.draftText)
+            assertEquals("$kind", notice, reopened.supplemental?.lastNotice)
+            assertEquals("$kind", if (kind == SuggestionKind.FIRST_ACTION) 1 else 2, provider.requests.size)
+            reopened.confirmSupplementalContext(confirmedText, goalId)
+            reopened.retrySuggestion()
+            reopened.awaitSuggestion()
+            assertTrue("$kind: ${reopened.state.value.screen}", reopened.state.value.screen is ProgressScreen.CurrentAction)
+            assertEquals("$kind", if (kind == SuggestionKind.FIRST_ACTION) 2 else 3, provider.requests.size)
+        }
+    }
+
+    @Test
+    fun testFirstReproposalFailureKeepsNoticeAndRequiresSeparateManualRetry() = runBlocking {
+        val provider = ScriptedProvider(
+            listOf<Result<SuggestionCandidate>>(Result.success(InsufficientInfo("이전 안내"))) +
+                failures(SuggestionFailure.CONNECTION_LOST) +
+                listOf<Result<SuggestionCandidate>>(Result.success(InsufficientInfo("새 안내"))),
+        )
+        val flow = makeFlow(provider)
+        startGoal(flow, "경력 사실 정리")
+        flow.awaitSuggestion()
+        val goalId = flow.goalId()
+        val notice = flow.supplemental?.lastNotice
+        flow.confirmSupplementalContext(confirmedText, goalId)
+        flow.updateSupplementalDraft("남겨둘 편집 초안", goalId)
+        flow.retrySuggestion()
+        flow.awaitSuggestion()
+        assertEquals(SuggestionProblem.Failure(SuggestionFailure.CONNECTION_LOST), flow.state.value.screen.problem)
+        assertEquals(notice, flow.supplemental?.lastNotice)
+        val reopened = makeFlow(provider)
+        assertEquals(flow.state.value.screen, reopened.state.value.screen)
+        assertEquals("남겨둘 편집 초안", reopened.supplemental?.draftText)
+        assertFalse(reopened.state.value.canRequestWithNewInformation)
+        assertEquals(2, provider.requests.size)
+        // 실패 뒤에는 알림에서 자동으로 다시 보내지 않는다. 사용자가 다시 시도할 때만 한 번 보낸다.
+        reopened.retrySuggestion()
+        reopened.retrySuggestion()
+        reopened.awaitSuggestion()
+        val latest = reopened.state.value.screen as? ProgressScreen.InsufficientInfo ?: throw AssertionError("${reopened.state.value.screen}")
+        assertFalse(latest.isPrevious)
+        assertEquals("새 안내", latest.notice.reason)
+        assertNotEquals(notice?.requestId, latest.notice.requestId)
+        assertFalse(reopened.state.value.canRequestWithNewInformation)
+        reopened.retrySuggestion()
+        assertEquals(3, provider.requests.size)
+        assertEquals(provider.requests[1].supplementalText, provider.requests[2].supplementalText)
+    }
+
+    @Test
+    fun testSupplementalReproposalResumesOriginalKindWithoutRepeatingProgress() = runBlocking {
+        for (kind in actionKinds) {
+            resetDatabase()
+            val provider = scripted(kind, InsufficientInfo("이전 안내"), Action(second))
+            val flow = beginActionRequest(kind, provider)
+            val goalId = flow.goalId()
+            val notice = flow.supplemental!!.lastNotice
+            flow.confirmSupplementalContext(confirmedText, goalId)
+            val reopened = makeFlow(provider)
+            assertTrue("$kind", reopened.state.value.canRequestWithNewInformation)
+            assertEquals("$kind", if (kind == SuggestionKind.FIRST_ACTION) 1 else 2, provider.requests.size)
+            reopened.retrySuggestion()
+            reopened.retrySuggestion()
+            reopened.awaitSuggestion()
+            val requests = provider.requests.toList()
+            assertEquals(
+                "$kind",
+                (if (kind == SuggestionKind.FIRST_ACTION) emptyList() else listOf(SuggestionKind.FIRST_ACTION)) + listOf(kind, kind),
+                requests.map { it.kind },
+            )
+            assertEquals("$kind", confirmedText, requests.last().supplementalText)
+            assertEquals("$kind", requests[requests.size - 2].completedActionIds, requests.last().completedActionIds)
+            assertEquals("$kind", if (kind == SuggestionKind.REPLACEMENT) listOf(first.task) else emptyList<String>(), requests.last().deferredTasks)
+            val screen = reopened.state.value.screen as? ProgressScreen.CurrentAction ?: throw AssertionError("$kind: ${reopened.state.value.screen}")
+            assertNull("$kind", screen.smaller)
+            assertEquals("$kind", second.task, screen.card.task)
+            assertEquals("$kind", if (kind == SuggestionKind.SMALLER) first.task else null, screen.card.origin?.task)
+            assertEquals("$kind", notice, reopened.supplemental?.lastNotice)
+            assertEquals("$kind", reopened.state.value.screen, makeFlow(provider).state.value.screen)
+            assertEquals("$kind", if (kind == SuggestionKind.NEXT_ACTION) 1 else 0, reopened.state.value.goals.last().completedActionCount)
+        }
+    }
+
+    @Test
+    fun testSupplementalReproposalCannotStartForStoppedGoal() = runBlocking {
+        val provider = ScriptedProvider(InsufficientInfo("이전 안내"))
+        val flow = makeFlow(provider)
+        startGoal(flow, "새 경력 사실 정리")
+        flow.awaitSuggestion()
+        flow.confirmSupplementalContext(confirmedText, flow.goalId())
+        flow.stopGoal()
+        assertFalse(flow.canRequestWithNewInformation())
+        flow.retrySuggestion()
+        assertEquals(1, provider.requests.size)
+    }
+
+    @Test
+    fun testFirstReproposalStorageFailurePreservesEditableInputWithoutCallingProvider() = runBlocking {
+        val provider = ScriptedProvider(InsufficientInfo("이전 안내"), Action(first))
+        val flow = makeFlow(provider)
+        startGoal(flow, "경력 사실 정리")
+        flow.awaitSuggestion()
+        val goalId = flow.goalId()
+        flow.confirmSupplementalContext(confirmedText, goalId)
+        flow.updateSupplementalDraft("남겨둘 초안", goalId)
+        val before = flow.state.value.screen
+        probe.execSQL("CREATE TRIGGER reject_reproposal BEFORE INSERT ON suggestion_request BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+        assertTrue(failure { flow.retrySuggestion() } != null)
+        assertEquals(before, flow.state.value.screen)
+        val reopened = makeFlow(provider)
+        assertEquals(before, reopened.state.value.screen)
+        assertEquals(confirmedText, reopened.supplemental?.confirmedText)
+        assertEquals("남겨둘 초안", reopened.supplemental?.draftText)
+        assertTrue(reopened.state.value.canRequestWithNewInformation)
+        assertEquals(1, provider.requests.size)
+        probe.execSQL("DROP TRIGGER reject_reproposal")
+        reopened.retrySuggestion()
+        reopened.awaitSuggestion()
+        assertTrue("${reopened.state.value.screen}", reopened.state.value.screen is ProgressScreen.CurrentAction)
+    }
+
+    @Test
+    fun testStaleFirstReproposalCannotCreateAnotherActionAfterProgressChanged() = runBlocking {
+        val provider = ScriptedProvider(InsufficientInfo("이전 안내"), Action(first))
+        val stale = makeFlow(provider)
+        startGoal(stale, "경력 사실 정리")
+        stale.awaitSuggestion()
+        stale.confirmSupplementalContext(confirmedText, stale.goalId())
+        val active = makeFlow(provider)
+        active.retrySuggestion()
+        active.awaitSuggestion()
+        val expected = active.state.value.screen
+        assertFalse(stale.canRequestWithNewInformation())
+        stale.retrySuggestion()
+        assertEquals(expected, stale.state.value.screen)
+        assertEquals(2, provider.requests.size)
+    }
+
+    @Test
+    fun testStaleNoticeCannotRequestAnotherSelectedGoalsNewInformation() = runBlocking {
+        for (kind in actionKinds) {
+            resetDatabase()
+            val provider = scripted(kind, InsufficientInfo("목표 A 안내"), InsufficientInfo("목표 B 안내"), Action(second))
+            val stale = beginActionRequest(kind, provider)
+            val originalId = stale.goalId()
+            stale.confirmSupplementalContext("목표 A 확인값", originalId)
+            val selected = beginActionRequest(SuggestionKind.FIRST_ACTION, provider)
+            val selectedId = selected.goalId()
+            assertNotEquals("$kind", originalId, selectedId)
+            selected.confirmSupplementalContext("목표 B 확인값", selectedId)
+            val expected = selected.state.value.screen
+            assertFalse("$kind", stale.canRequestWithNewInformation())
+            stale.retrySuggestion()
+            stale.awaitSuggestion()
+            assertEquals("$kind", if (kind == SuggestionKind.FIRST_ACTION) 2 else 3, provider.requests.size)
+            val reopened = makeFlow(provider)
+            assertEquals("$kind", expected, reopened.state.value.screen)
+            assertEquals("$kind", selectedId, reopened.goalId())
+            assertEquals("$kind", "목표 B 확인값", reopened.supplemental?.confirmedText)
+            reopened.selectGoal(originalId)
+            assertEquals("$kind", "목표 A 확인값", reopened.supplemental?.confirmedText)
+            assertEquals("$kind", if (kind == SuggestionKind.NEXT_ACTION) 1 else 0, reopened.completedCount(originalId))
+        }
+    }
+
+    @Test
+    fun testSmallerNoticeCannotRetryAfterUndoChangesItsCurrentAction() = runBlocking {
+        val provider = ScriptedProvider(Action(first), Action(second), InsufficientInfo("이전 안내"))
+        val flow = beginActionRequest(SuggestionKind.SMALLER, provider)
+        flow.makeSmaller()
+        flow.awaitSuggestion()
+        flow.confirmSupplementalContext("새로 확인한 사실", flow.goalId())
+        val stale = makeFlow(provider)
+        flow.dismissInformationNotice()
+        flow.undoSplit()
+        assertFalse(stale.canRequestWithNewInformation())
+        stale.retrySuggestion()
+        assertEquals(3, provider.requests.size)
+        assertEquals("새로 확인한 사실", stale.supplemental?.confirmedText)
+        assertEquals(0, stale.state.value.goals.last().completedActionCount)
+    }
+
+    @Test
+    fun testConfirmedSupplementalChangeInvalidatesUnansweredQuestionsWithoutCallingAgain() = runBlocking {
+        for (kind in actionKinds) {
+            resetDatabase()
+            val provider = scripted(kind, Question("기록이 있나요?"))
+            val flow = beginActionRequest(kind, provider)
+            val input = flow.state.value.suggestionInput!!
+            flow.updateSuggestionInput("작성 중인 답", input.requestId)
+            flow.confirmSupplementalContext("새로 확인한 사용자 진술", flow.goalId())
+            assertNull("$kind", flow.state.value.suggestionInput)
+            val screen = flow.state.value.screen
+            if (kind == SuggestionKind.SMALLER) {
+                assertNull("$kind", (screen as? ProgressScreen.CurrentAction)?.smaller)
+                assertTrue("$kind: $screen", screen is ProgressScreen.CurrentAction)
+            } else {
+                assertEquals("$kind: $screen", SuggestionProblem.Interrupted, screen.problem)
+            }
+            assertEquals("$kind", screen, makeFlow(provider).state.value.screen)
+            assertEquals("$kind", "새로 확인한 사용자 진술", flow.supplemental?.confirmedText)
+            assertEquals("$kind", if (kind == SuggestionKind.FIRST_ACTION) 1 else 2, provider.requests.size)
+        }
+    }
+
+    @Test
+    fun testSupplementalByteLimitAndStorageFailuresKeepSavedValuesAndPreventNavigation() = runBlocking {
+        val provider = ScriptedProvider(InsufficientInfo(InsufficientInfoFixture.REASON))
+        val flow = makeFlow(provider)
+        startGoal(flow, "크기와 저장 실패")
+        flow.awaitSuggestion()
+        val goalId = flow.goalId()
+        // 4바이트 문자 8192개가 정확히 32 KiB다.
+        val boundary = "😀".repeat(8192)
+        flow.confirmSupplementalContext(boundary, goalId)
+        flow.updateSupplementalDraft("이전 초안", goalId)
+        val saved = flow.supplemental
+        val screen = flow.state.value.screen
+        val revision = revision(goalId)
+        val oversized = boundary + "가"
+        assertEquals(
+            ProgressFlowException.Reason.SUPPLEMENTAL_CONTEXT_TOO_LARGE,
+            (failure { flow.updateSupplementalDraft(oversized, goalId) } as ProgressFlowException).reason,
+        )
+        assertEquals(
+            ProgressFlowException.Reason.SUPPLEMENTAL_CONTEXT_TOO_LARGE,
+            (failure { flow.confirmSupplementalContext(oversized, goalId) } as ProgressFlowException).reason,
+        )
+        // 메타데이터는 INSERT OR REPLACE로 저장하므로 INSERT 트리거로 저장 실패를 만든다.
+        // 화면을 떠나는 명령은 초안을 먼저 저장한다. 저장하지 못하면 이동하지 않는다.
+        assertTrue(failure { flow.run(Drafts(supplementalText = oversized)) { flow.startNewGoal() } } != null)
+        assertEquals(goalId, flow.goalId())
+        assertEquals(saved, flow.supplemental)
+        assertEquals(screen, flow.state.value.screen)
+        probe.execSQL(
+            "CREATE TRIGGER reject_supplemental_save BEFORE INSERT ON app_metadata WHEN NEW.`key` = 'supplemental_context:$goalId' " +
+                "BEGIN SELECT RAISE(ABORT, 'test failure'); END",
+        )
+        assertTrue(failure { flow.confirmSupplementalContext("수정한 확인값", goalId) } != null)
+        assertTrue(failure { flow.run(Drafts(supplementalText = "현재 편집 내용")) { flow.startNewGoal() } } != null)
+        assertEquals(goalId, flow.goalId())
+        assertEquals(saved, flow.supplemental)
+        assertEquals(saved, makeFlow(provider).supplemental)
+        assertEquals(revision, revision(goalId))
+        probe.execSQL("DROP TRIGGER reject_supplemental_save")
+        flow.updateSupplementalDraft(boundary, goalId)
+        assertEquals(boundary, makeFlow(provider).supplemental?.draftText)
+        assertEquals(1, provider.requests.size)
+    }
+
+    @Test
+    fun testOnlyChangedConfirmationInvalidatesPendingResponseAndDeletionCannotReviveInput() = runBlocking {
+        for (event in listOf("draft", "same", "changed", "delete")) {
+            resetDatabase()
+            val held = HeldProvider(Action(first))
+            val flow = makeFlow(held)
+            startGoal(flow, "진행 중 보충 입력 $event")
+            awaitRequest(held.requests)
+            val goalId = flow.goalId()
+            flow.updateSupplementalDraft("편집 중", goalId)
+            when (event) {
+                "same" -> flow.confirmSupplementalContext("", goalId)
+                "changed" -> flow.confirmSupplementalContext("확인한 새 내용", goalId)
+                "delete" -> flow.deleteGoal(goalId, confirmed = true)
+            }
+            held.release()
+            flow.awaitSuggestion()
+            val reopened = makeFlow(UnavailableSuggestionProvider)
+            when (event) {
+                "draft", "same" -> {
+                    val screen = reopened.state.value.screen as? ProgressScreen.CurrentAction ?: throw AssertionError("$event: ${reopened.state.value.screen}")
+                    assertEquals(event, first.task, screen.card.task)
+                    assertEquals(event, if (event == "draft") "편집 중" else null, reopened.supplemental?.draftText)
+                }
+                "changed" -> {
+                    assertEquals(ProgressScreen.AwaitingFirstAction("진행 중 보충 입력 changed", SuggestionProblem.Interrupted), reopened.state.value.screen)
+                    assertEquals("확인한 새 내용", reopened.supplemental?.confirmedText)
+                }
+                else -> {
+                    assertEquals(ProgressScreen.GoalInput, reopened.state.value.screen)
+                    assertTrue(reopened.state.value.goals.none { it.id == goalId })
+                    assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE `key` = 'supplemental_context:$goalId'"))
+                    assertTrue(failure { flow.updateSupplementalDraft("늦은 초안", goalId) } != null)
+                }
+            }
+            assertEquals(event, 1, held.requests.get())
+        }
+    }
+
     // AI 전송 동의·기기 기록 전체 삭제(#359)
 
     /** iOS `testDeleteAllGoalsClearsGoalsRecordsAndDrafts`와 같은 결과다. 목표별 키와 새 목표 입력 키를 모두 지운다. */
