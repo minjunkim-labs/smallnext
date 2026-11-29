@@ -1370,51 +1370,9 @@ class CoreFlowScreenTest {
         assertEquals(1L, count("SELECT COUNT(*) FROM action_note WHERE is_draft AND body = '가'"))
     }
 
-    // '목표 보기'가 보여 준 goal.id를 넘긴다. 눌리기 전에 선택이 바뀌어 화면이 아직 이전 목표를 그린 순간의 눌림을 흉내 낸다:
-    // 이전 목표를 보여 주는 동안의 버튼 동작을 먼저 받아 두고, 선택을 바꾼 뒤에 그 동작을 실행한다. 다른 목표에는 쓰지 않는다.
-
-    private fun SemanticsNodeInteraction.staleClick(): () -> Boolean = fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
-
-    @Test
-    fun goalViewEditNeverWritesToAnotherGoalWhenSelectionChangedMeanwhile() {
-        val flow = flowWithTwoGoals()
-        show(flow)
-        waitForText(third.task)
-        val firstId = goalIds(flow).first()
-        openGoalView()
-        awaitGoalViewSheet()
-        compose.onNodeWithText("문구 수정").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNode(hasSetTextAction() and hasText("목표 문구")).performTextReplacement("다른 목표에 새면 안 되는 문구")
-        val save = compose.onNodeWithText("문구 저장").assertIsEnabled().staleClick()
-        runBlocking { flow.selectGoal(firstId) }
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("문구 저장")).fetchSemanticsNodes().isEmpty() }
-        compose.runOnUiThread { save() }
-        compose.waitForIdle()
-        runBlocking { flow.retrySuggestion() }
-        compose.waitForIdle()
-        assertEquals(firstId, flow.state.value.goal?.id)
-        assertEquals(0L, count("SELECT COUNT(*) FROM goal WHERE statement = '다른 목표에 새면 안 되는 문구'"))
-        assertEquals(2L, count("SELECT COUNT(*) FROM goal WHERE statement IN ('$firstGoal', '$secondGoal')"))
-    }
-
-    @Test
-    fun goalViewStopNeverStopsAnotherGoalWhenSelectionChangedMeanwhile() {
-        val flow = flowWithTwoGoals()
-        show(flow)
-        waitForText(third.task)
-        val firstId = goalIds(flow).first()
-        openGoalView()
-        awaitGoalViewSheet()
-        val stop = compose.onNode(hasText("목표 중단") and hasClickAction()).staleClick()
-        runBlocking { flow.selectGoal(firstId) }
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText(firstGoal)).fetchSemanticsNodes().isNotEmpty() }
-        compose.runOnUiThread { stop() }
-        compose.waitForIdle()
-        runBlocking { flow.retrySuggestion() }
-        compose.waitForIdle()
-        assertEquals(firstId, flow.state.value.goal?.id)
-        assertEquals(0L, count("SELECT COUNT(*) FROM goal WHERE status = 'stopped'"))
-    }
+    // '목표 보기'가 보여 준 goal.id를 넘기는 약속(눌리기 전에 선택이 바뀌면 다른 목표를 고치거나 중단하지 않는다)은
+    // ProgressFlowTest의 expectedGoalId 검사가 본다. 화면 쪽 눌림은 의미 동작으로 흉내 낼 수 없다:
+    // clickable 노드는 다시 그릴 때 onClick을 제자리에서 바꿔서, 받아 둔 동작도 최신 목표의 동작을 실행하고 떨어진 노드의 동작은 던진다.
 
     // 다른 목표의 현재 행동에서 보류·다음 행동 대기 화면으로 옮겨도 '행동을 완료했어요.'를 읽지 않는다. 새 화면만 알린다.
 
