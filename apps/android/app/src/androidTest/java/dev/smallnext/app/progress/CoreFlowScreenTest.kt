@@ -1364,6 +1364,8 @@ class CoreFlowScreenTest {
     /**
      * 막힌 명령이 실행되지 않았음을 확인하기 전에 기다린다. 화면의 명령 잠금과 입출력 코루틴은 흐름의 순서 장벽(retrySuggestion)이
      * 기다려 주지 않아서, 명령이 늦게 실행돼도 단언이 먼저 끝나 통과하지 않도록 실제 시간으로 잠시 더 둔다.
+     * 이미 저장 실패 상태이면 화면이 같은 안내를 다시 알리지 않아(`!storageFailed`) 기다릴 신호가 없다. 이 대기는 막는 코드가 사라진
+     * 회귀를 잡는 용도이고, 명령이 1초보다 늦게 실행되는 경우까지는 잡지 못한다.
      */
     private fun settleAfterBlockedCommand(flow: ProgressFlow) {
         compose.waitForIdle()
