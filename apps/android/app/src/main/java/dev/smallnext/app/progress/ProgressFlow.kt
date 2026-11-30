@@ -546,6 +546,7 @@ class ProgressFlow private constructor(
 
     /**
      * 실제 질문의 답을 원래 요청에 저장하고 같은 종류를 한 번 요청한다. 더 작게의 답만 막힘으로 확정한다.
+     * 이 요청에는 확인한 보충 내용도 담는다. 그 수동 재시도도 다시 담는다.
      * [requestId]를 주면 그 요청의 질문일 때만 저장한다. 화면은 '답하기'를 누른 순간 보던 질문의 요청 ID를 넘긴다.
      * 그사이 다음 질문이 먼저 적용됐으면 앞 질문의 답은 저장하지 않고 새 질문과 막힘 원인도 바꾸지 않는다(#424).
      */
@@ -571,13 +572,16 @@ class ProgressFlow private constructor(
             if (kind == SuggestionKind.SMALLER) db.update("UPDATE goal SET blocker = ? WHERE id = ?", answer, goalId)
             db.update("UPDATE suggestion_request SET answer = ? WHERE id = ?", answer, input.requestId)
             bumpRevision(db, goalId)
-            insertRequest(db, goalId, kind).also {
+            // 질문에 답하는 요청에는 확인한 보충 내용도 담는다. 같은 요청의 수동 재시도도 다시 담도록 기록한다.
+            val confirmed = loadSupplementalContext(db, goalId)?.confirmedText.orEmpty()
+            insertRequest(db, goalId, kind, confirmed).also {
                 // 보낼 수 없는 답은 저장하지 않는다. 예외로 트랜잭션을 되돌린다.
                 try {
                     ServerSuggestionProvider.requestBody(it.request)
                 } catch (_: SuggestionException) {
                     fail(ProgressFlowException.Reason.ANSWER_EXCEEDS_REQUEST_LIMIT)
                 }
+                if (confirmed.isNotBlank()) markReproposal(db, goalId, it.id)
             }
         }
     }
@@ -651,7 +655,7 @@ class ProgressFlow private constructor(
      * 정보 부족 안내에서는 확인해 저장한 새 정보로 원래 요청 종류를 한 번 이어간다(iOS `retrySuggestion`). 초안은 보내지 않는다.
      * 새 정보가 없거나 공백뿐이거나 되돌렸거나, 안내가 이미 지난 요청의 것이면 아무것도 보내지 않는다.
      * 보낼 전체 내용이 상한을 넘으면 [ProgressFlowException]을 던지고 저장한 내용·초안·안내를 그대로 둔다.
-     * 확인값은 이 재제안과 그 수동 재시도(마지막 요청이 재제안일 때의 실패 화면 재시도)에만 담는다. 그 밖의 요청에는 담지 않는다.
+     * 확인값은 이 재제안, 질문의 답([answerQuestion]), 그 수동 재시도(마지막 요청이 그런 요청일 때의 실패 화면 재시도)에만 담는다. 그 밖의 요청에는 담지 않는다.
      * 재시도에서 확인값이 커져 보낼 수 없으면 그 재제안 요청을 거두고 안내로 돌아가 확인값을 줄이게 한다(완료 기록·확인값·초안은 그대로).
      */
     suspend fun retrySuggestion(expectedGoalId: Long? = null, expectedNoticeId: Long? = null) = serially {
@@ -1002,7 +1006,7 @@ class ProgressFlow private constructor(
             db.update("UPDATE goal SET revision = revision + 1, updated_at = ? WHERE id = ?", System.currentTimeMillis(), goalId)
         }
 
-        /** [supplementalText]는 이 요청에 담을 확인값이다. 명시적인 재제안만 담고, 그 밖의 요청은 빈 문자열이다. */
+        /** [supplementalText]는 이 요청에 담을 확인값이다. 명시적인 재제안·질문의 답·그 수동 재시도만 담고, 그 밖의 요청은 빈 문자열이다. */
         private fun insertRequest(db: SupportSQLiteDatabase, goalId: Long, kind: SuggestionKind, supplementalText: String = ""): PendingSuggestion {
             val revision = db.long("SELECT revision FROM goal WHERE id = ?", goalId)?.toInt() ?: fail(ProgressFlowException.Reason.GOAL_NOT_FOUND)
             db.update("DELETE FROM app_metadata WHERE `key` = ?", "$SUGGESTION_INPUT:$goalId")
@@ -1014,7 +1018,7 @@ class ProgressFlow private constructor(
             return PendingSuggestion(id, goalId, revision, makeRequest(db, goalId, revision, kind, supplementalText))
         }
 
-        /** 재제안 요청의 ID를 기록한다. 이 요청이 마지막 요청인 동안 수동 재시도가 확인값을 다시 담는다. */
+        /** 확인값을 담은 요청(재제안·질문의 답)의 ID를 기록한다. 이 요청이 마지막 요청인 동안 수동 재시도가 확인값을 다시 담는다. */
         private fun markReproposal(db: SupportSQLiteDatabase, goalId: Long, requestId: Long) {
             saveSupplementalContext(db, goalId, (loadSupplementalContext(db, goalId) ?: StoredSupplementalContext()).copy(reproposalRequestId = requestId))
         }

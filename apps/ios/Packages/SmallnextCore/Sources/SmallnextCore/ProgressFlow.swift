@@ -617,6 +617,7 @@ public final class ProgressFlow {
     }
 
     /// 실제 질문의 답을 원래 요청에 저장하고 같은 종류를 한 번 요청한다. 더 작게의 답만 막힘으로 확정한다.
+    /// 이 요청에는 확인한 보충 내용도 담는다. 그 수동 재시도도 다시 담는다.
     public func answerQuestion(_ text: String) throws {
         switch screen {
         case .currentAction(_, .question), .actionQuestion: break
@@ -638,9 +639,12 @@ public final class ProgressFlow {
             }
             try db.execute(sql: "UPDATE suggestion_request SET answer = ? WHERE id = ?", arguments: [answer, input.requestID])
             try Self.bumpRevision(db, goalID: goalID)
-            let pending = try Self.insertRequest(db, goalID: goalID, kind: kind)
+            // 질문에 답하는 요청에는 확인한 보충 내용도 담는다. 같은 요청의 수동 재시도도 다시 담도록 기록한다.
+            let confirmed = try Self.loadSupplementalContext(db, goalID: goalID)?.confirmedText ?? ""
+            let pending = try Self.insertRequest(db, goalID: goalID, kind: kind, supplementalText: confirmed)
             do { _ = try HTTPActionSuggestionProvider.requestBody(pending.request) }
             catch SuggestionFailure.rejected { throw ProgressFlowError.answerExceedsRequestLimit }
+            if !confirmed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { try Self.markReproposal(db, goalID: goalID, requestID: pending.id) }
             return pending
         }
     }
@@ -781,7 +785,7 @@ public final class ProgressFlow {
     /// 클로저 안에서 일어난 일을 바깥에 알리는 표시다. 한 번의 명령 안에서만 쓴다.
     private final class Flag: @unchecked Sendable { var value = false }
 
-    /// 재제안 요청의 ID를 기록한다. 이 요청이 마지막 요청인 동안 수동 재시도가 확인값을 다시 담는다.
+    /// 확인값을 담은 요청(재제안·질문의 답)의 ID를 기록한다. 이 요청이 마지막 요청인 동안 수동 재시도가 확인값을 다시 담는다.
     private nonisolated static func markReproposal(_ db: Database, goalID: Int64, requestID: Int64) throws {
         var context = try loadSupplementalContext(db, goalID: goalID) ?? SupplementalContext()
         context.reproposalRequestID = requestID

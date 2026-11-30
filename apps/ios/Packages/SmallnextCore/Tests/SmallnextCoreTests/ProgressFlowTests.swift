@@ -1053,6 +1053,33 @@ final class ProgressFlowTests: XCTestCase {
         XCTAssertEqual(all[4].supplementalText, "")
     }
 
+    // #452: 확인 질문(need_info)에 답하는 요청과 그 수동 재시도도 확인값을 담는다. 질문을 낳은 일반 요청은 빈 값이다.
+    func testQuestionAnswerRequestAndItsManualRetryCarryConfirmedSupplemental() async throws {
+        let provider = ScriptedProvider([.success(.insufficientInfo("이전 안내")), .success(.action(first)), .success(.question("어떤 자료인가요?")), .failure(.connectionLost), .success(.action(second))])
+        let flow = try makeFlow(provider)
+        try await startGoal(flow, "과거 경력 사실 정리")
+        await flow.waitForSuggestion()
+        let confirmed = "제가 첫 문단을 썼어요."
+        try flow.confirmSupplementalContext(confirmed, for: XCTUnwrap(flow.goalDetails?.id))
+        try flow.retrySuggestion()
+        await flow.waitForSuggestion()
+        try flow.makeSmaller()
+        await flow.waitForSuggestion()
+        try flow.answerQuestion("자료 위치를 모름")
+        await flow.waitForSuggestion()
+        var requests = await provider.requests
+        XCTAssertEqual(requests.map(\.kind), [.firstAction, .firstAction, .smaller, .smaller])
+        XCTAssertEqual(requests[2].supplementalText, "")
+        XCTAssertEqual(requests[3].supplementalText, confirmed)
+        try flow.makeSmaller()
+        await flow.waitForSuggestion()
+        requests = await provider.requests
+        XCTAssertEqual(requests.count, 5)
+        XCTAssertEqual(requests[4].supplementalText, confirmed)
+        guard case .currentAction(let card, _) = flow.screen else { return XCTFail("\(flow.screen)") }
+        XCTAssertEqual(card.task, second.task)
+    }
+
     // #452: 확인값을 바꿨다가 안내를 받은 요청에 담은 값으로 되돌리면 '새 정보를 저장했어요'가 남지 않는다.
     func testChangeNoticeDisappearsWhenConfirmedTextReturnsToTheValueTheNoticeWasMadeFrom() async throws {
         let provider = ScriptedProvider([.insufficientInfo("이전 안내"), .insufficientInfo("새 정보를 확인한 안내")])

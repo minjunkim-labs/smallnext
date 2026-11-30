@@ -2562,6 +2562,37 @@ class ProgressFlowTest {
         assertEquals("", provider.requests[4].supplementalText)
     }
 
+    // #452: 확인 질문(need_info)에 답하는 요청과 그 수동 재시도도 확인값을 담는다. 질문을 낳은 일반 요청은 빈 값이다.
+    @Test
+    fun testQuestionAnswerRequestAndItsManualRetryCarryConfirmedSupplemental() = runBlocking {
+        val provider = ScriptedProvider(
+            listOf<Result<SuggestionCandidate>>(Result.success(InsufficientInfo("이전 안내")), Result.success(Action(first)), Result.success(Question(question))) +
+                failures(SuggestionFailure.CONNECTION_LOST) +
+                listOf<Result<SuggestionCandidate>>(Result.success(Action(smaller))),
+        )
+        val flow = makeFlow(provider)
+        startGoal(flow, "과거 경력 사실 정리")
+        flow.awaitSuggestion()
+        flow.confirmSupplementalContext(confirmedText, flow.goalId())
+        flow.retrySuggestion()
+        flow.awaitSuggestion()
+        flow.makeSmaller()
+        flow.awaitSuggestion()
+        flow.answerQuestion("자료 위치를 모름")
+        flow.awaitSuggestion()
+        assertEquals(
+            listOf(SuggestionKind.FIRST_ACTION, SuggestionKind.FIRST_ACTION, SuggestionKind.SMALLER, SuggestionKind.SMALLER),
+            provider.requests.map { it.kind },
+        )
+        assertEquals("", provider.requests[2].supplementalText)
+        assertEquals(confirmedText, provider.requests[3].supplementalText)
+        flow.makeSmaller()
+        flow.awaitSuggestion()
+        assertEquals(5, provider.requests.size)
+        assertEquals(confirmedText, provider.requests[4].supplementalText)
+        assertEquals(smaller.task, flow.card().task)
+    }
+
     // #452: 확인값을 바꿨다가 안내를 받은 요청에 담은 값으로 되돌리면 '새 정보를 저장했어요'가 남지 않는다.
     @Test
     fun testChangeNoticeDisappearsWhenConfirmedTextReturnsToTheValueTheNoticeWasMadeFrom() = runBlocking {
