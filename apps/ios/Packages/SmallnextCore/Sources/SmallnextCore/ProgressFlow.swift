@@ -54,11 +54,14 @@ public struct InformationNotice: Equatable, Sendable, Codable {
     public let reason: String
     public let receivedAt: Date
     let currentActionID: Int64?
+    /// 안내를 받은 요청에 담아 보낸 보충 입력이다. `normalizedText`로 정규화했고, 담지 않았으면 빈 문자열이다.
+    /// 이 값이 새로 확인한 값과 같은지로 '새 정보가 생겼는지'를 정한다. 이 필드가 없던 때 저장한 안내는 nil이다.
+    var supplementalText: String?
 
     enum CodingKeys: String, CodingKey {
         case requestID = "request_id", requestKind = "request_kind", goalRevision = "goal_revision"
         case inputFingerprint = "input_fingerprint", reason, receivedAt = "received_at"
-        case currentActionID = "current_action_id"
+        case currentActionID = "current_action_id", supplementalText = "supplemental_text"
     }
 }
 
@@ -68,15 +71,20 @@ public struct SupplementalContext: Codable, Equatable, Sendable {
     public fileprivate(set) var draftText: String?
     public fileprivate(set) var lastNotice: InformationNotice?
     fileprivate var confirmedRevision: Int?
+    /// 확인값을 담아 보낸 '새 정보로 다시 제안' 요청과 그 수동 재시도 중 가장 마지막 요청의 ID다.
+    fileprivate var reproposalRequestID: Int64?
 
+    /// 마지막 안내를 받은 뒤 새 정보를 확인해 저장했는지다. 안내를 받은 요청에 담은 값과 지금 확인값이 다를 때만 true다.
+    /// 확인값을 바꿨다가 안내 당시 값으로 되돌리면 false다. 담은 값을 모르는 이전 안내는 확인한 리비전만 비교한다.
     public var hasChangesSinceNotice: Bool {
-        guard let lastNotice, let confirmedRevision else { return false }
-        return confirmedRevision > lastNotice.goalRevision
+        guard let lastNotice, let confirmedRevision, confirmedRevision > lastNotice.goalRevision else { return false }
+        guard let sent = lastNotice.supplementalText else { return true }
+        return HTTPActionSuggestionProvider.normalizedText(confirmedText) != sent
     }
 
     enum CodingKeys: String, CodingKey {
         case confirmedText = "confirmed_text", draftText = "draft_text", lastNotice = "last_notice"
-        case confirmedRevision = "confirmed_revision"
+        case confirmedRevision = "confirmed_revision", reproposalRequestID = "reproposal_request_id"
     }
 }
 
@@ -591,15 +599,25 @@ public final class ProgressFlow {
     /// 현재 행동보다 쉬운 행동 하나를 바로 요청한다. 질문을 먼저 하지 않는다. 기다리는 중이면 무시한다.
     public func makeSmaller() throws {
         guard case .currentAction(_, let smaller) = screen, smaller != .waiting else { return }
+        var isRetry = false
+        if case .problem = smaller { isRetry = true }
+        let retry = isRetry
+        let tooLarge = Flag()
         try perform { db in
             guard let goalID = try Self.selectedGoalID(db) else { return nil }
+            let latestID = try Int64.fetchOne(db, sql: "SELECT MAX(id) FROM suggestion_request WHERE goal_id = ?", arguments: [goalID])
             // 결과 저장에 실패해 pending으로 남은 요청을 끝낸다. 늦게 온 결과는 적용하지 않는다.
             try Self.endPendingRequests(db, goalID: goalID, status: "interrupted")
+            // 실패한 더 작게의 '다시 시도'다. 그 요청이 새 정보로 다시 제안한 것이었으면 확인값을 다시 담는다. 일반 '더 작게'는 빈 값이다.
+            if retry { return try Self.insertRetry(db, goalID: goalID, kind: .smaller, latestID: latestID, tooLarge: tooLarge) }
             return try Self.insertRequest(db, goalID: goalID, kind: .smaller)
         }
+        // 안내로 돌아간 상태를 저장한 뒤 이유를 알린다.
+        if tooLarge.value { throw ProgressFlowError.supplementalRequestTooLarge }
     }
 
     /// 실제 질문의 답을 원래 요청에 저장하고 같은 종류를 한 번 요청한다. 더 작게의 답만 막힘으로 확정한다.
+    /// 이 요청에는 확인한 보충 내용도 담는다. 그 수동 재시도도 다시 담는다.
     public func answerQuestion(_ text: String) throws {
         switch screen {
         case .currentAction(_, .question), .actionQuestion: break
@@ -621,9 +639,18 @@ public final class ProgressFlow {
             }
             try db.execute(sql: "UPDATE suggestion_request SET answer = ? WHERE id = ?", arguments: [answer, input.requestID])
             try Self.bumpRevision(db, goalID: goalID)
-            let pending = try Self.insertRequest(db, goalID: goalID, kind: kind)
+            // 질문에 답하는 요청에는 확인한 보충 내용도 담는다. 같은 요청의 수동 재시도도 다시 담도록 기록한다.
+            // 확인값 때문에 본문 상한을 넘으면 답이 막다른 길에 놓이지 않도록 확인값 없이 보낸다(질문 화면에는 확인값을 줄일 곳이 없다).
+            var confirmed = try Self.loadSupplementalContext(db, goalID: goalID)?.confirmedText ?? ""
+            if !confirmed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               let goal = try Row.fetchOne(db, sql: "SELECT * FROM goal WHERE id = ?", arguments: [goalID]) {
+                let candidate = try Self.makeRequest(db, goal: goal, kind: kind, supplementalText: confirmed)
+                if (try? HTTPActionSuggestionProvider.requestBody(candidate)) == nil { confirmed = "" }
+            }
+            let pending = try Self.insertRequest(db, goalID: goalID, kind: kind, supplementalText: confirmed)
             do { _ = try HTTPActionSuggestionProvider.requestBody(pending.request) }
             catch SuggestionFailure.rejected { throw ProgressFlowError.answerExceedsRequestLimit }
+            if !confirmed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { try Self.markReproposal(db, goalID: goalID, requestID: pending.id) }
             return pending
         }
     }
@@ -700,9 +727,12 @@ public final class ProgressFlow {
             guard let goalID = goalDetails?.id else { return }
             try perform { db in
                 guard try Self.canRepropose(db, goalID: goalID, noticeID: notice.requestID) else { return nil }
-                let pending = try Self.insertRequest(db, goalID: goalID, kind: notice.requestKind)
+                // 확인값은 이 명시적 재제안에 담는다. 이 요청과 그 수동 재시도를 재제안으로 기록한다.
+                let confirmed = try Self.loadSupplementalContext(db, goalID: goalID)?.confirmedText ?? ""
+                let pending = try Self.insertRequest(db, goalID: goalID, kind: notice.requestKind, supplementalText: confirmed)
                 do { _ = try HTTPActionSuggestionProvider.requestBody(pending.request) }
                 catch { throw ProgressFlowError.supplementalRequestTooLarge }
+                try Self.markReproposal(db, goalID: goalID, requestID: pending.id)
                 return pending
             }
             return
@@ -712,11 +742,12 @@ public final class ProgressFlow {
         case _ where screen.suggestionProblem != nil: break
         default: return
         }
+        let tooLarge = Flag()
         try perform { db in
             guard let goalID = try Self.selectedGoalID(db) else { return nil }
-            let latest = try String.fetchOne(
-                db, sql: "SELECT kind FROM suggestion_request WHERE goal_id = ? ORDER BY id DESC LIMIT 1", arguments: [goalID]
-            ).flatMap(SuggestionKind.init(rawValue:))
+            let latestRow = try Row.fetchOne(db, sql: "SELECT id, kind FROM suggestion_request WHERE goal_id = ? ORDER BY id DESC LIMIT 1", arguments: [goalID])
+            let latestID: Int64? = latestRow?["id"]
+            let latest = (latestRow?["kind"] as String?).flatMap(SuggestionKind.init(rawValue:))
             // 결과 저장에 실패해 pending으로 남은 요청을 끝낸다. 늦게 온 결과는 적용하지 않는다.
             try Self.endPendingRequests(db, goalID: goalID, status: "interrupted")
             // 첫 행동·다음 행동은 같은 종류로 다시 요청해 분할 원본 문맥을 유지한다.
@@ -726,13 +757,64 @@ public final class ProgressFlow {
             case .firstAction, .nextAction, nil: try Self.hasCompletion(db, goalID: goalID) ? .nextAction : .firstAction
             case .smaller, .replacement: .replacement
             }
-            let pending = try Self.insertRequest(db, goalID: goalID, kind: kind)
-            if !pending.request.supplementalText.isEmpty {
-                do { _ = try HTTPActionSuggestionProvider.requestBody(pending.request) }
-                catch { throw ProgressFlowError.supplementalRequestTooLarge }
-            }
-            return pending
+            return try Self.insertRetry(db, goalID: goalID, kind: kind, latestID: latestID, tooLarge: tooLarge)
         }
+        // 안내로 돌아간 상태를 저장한 뒤 이유를 알린다.
+        if tooLarge.value { throw ProgressFlowError.supplementalRequestTooLarge }
+    }
+
+    /// 실패 화면의 수동 재시도 요청을 만든다. 새 정보로 다시 제안한 요청(`latestID`가 그 요청 ID일 때)의 재시도만 확인값을 다시 담고,
+    /// 그 밖의 요청에는 담지 않는다. 더 작게의 수동 재시도도 같다(일반 '더 작게'는 `latestID`가 재제안이 아니므로 빈 값이다).
+    /// 확인값이 커져 보낼 수 없으면 실패한 재제안 요청을 거두고 안내로 돌아가 `tooLarge`를 켠다. 이때 nil을 돌려준다.
+    /// 안내 뒤에 정상으로 끝난 요청이 끼어 있어 돌아갈 수 없으면 확인값 없이 보낸다.
+    private nonisolated static func insertRetry(_ db: Database, goalID: Int64, kind: SuggestionKind, latestID: Int64?, tooLarge: Flag) throws -> PendingSuggestion? {
+        let context = try loadSupplementalContext(db, goalID: goalID)
+        let confirmed = context?.reproposalRequestID == latestID && kind != .goalPreparation ? context?.confirmedText ?? "" : ""
+        if confirmed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return try insertRequest(db, goalID: goalID, kind: kind)
+        }
+        guard let goal = try Row.fetchOne(db, sql: "SELECT * FROM goal WHERE id = ?", arguments: [goalID]) else { throw ProgressFlowError.goalNotFound }
+        let candidate = try makeRequest(db, goal: goal, kind: kind, supplementalText: confirmed)
+        if (try? HTTPActionSuggestionProvider.requestBody(candidate)) == nil {
+            // 목표 문구를 늘려 확인값을 더는 보낼 수 없다. 실패 화면에는 확인값을 줄일 곳이 없으므로 재제안 요청을 거두고
+            // 정보 부족 안내로 돌아가 '새 정보 추가'에서 줄이게 한다. 완료 기록과 확인값·초안은 그대로다.
+            // 안내 뒤에 정상으로 끝난 요청(질문 등)이 끼어 있으면 돌아갈 안내가 없다. 그때는 막다른 길을 피해 확인값 없이 다시 보낸다.
+            guard let noticeID = context?.lastNotice?.requestID, try withdrawReproposal(db, goalID: goalID, noticeID: noticeID) else {
+                return try insertRequest(db, goalID: goalID, kind: kind)
+            }
+            tooLarge.value = true
+            return nil
+        }
+        let pending = try insertRequest(db, goalID: goalID, kind: kind, supplementalText: confirmed)
+        try markReproposal(db, goalID: goalID, requestID: pending.id)
+        return pending
+    }
+
+    /// 클로저 안에서 일어난 일을 바깥에 알리는 표시다. 한 번의 명령 안에서만 쓴다.
+    private final class Flag: @unchecked Sendable { var value = false }
+
+    /// 확인값을 담은 요청(재제안·질문의 답)의 ID를 기록한다. 이 요청이 마지막 요청인 동안 수동 재시도가 확인값을 다시 담는다.
+    private nonisolated static func markReproposal(_ db: Database, goalID: Int64, requestID: Int64) throws {
+        var context = try loadSupplementalContext(db, goalID: goalID) ?? SupplementalContext()
+        context.reproposalRequestID = requestID
+        try saveSupplementalContext(db, context, goalID: goalID)
+    }
+
+    /// 안내(`noticeID`) 뒤에 만든 실패·중단·취소한 재제안 요청을 지워 안내가 마지막 요청이 되게 한다. 안내가 마지막 요청이 됐으면 true다.
+    /// 정상으로 끝난 요청이 끼어 있으면 아무것도 지우지 않고 false다.
+    private nonisolated static func withdrawReproposal(_ db: Database, goalID: Int64, noticeID: Int64) throws -> Bool {
+        let applied = try Bool.fetchOne(
+            db,
+            sql: "SELECT EXISTS (SELECT 1 FROM suggestion_request WHERE goal_id = ? AND id > ? AND status NOT IN ('failed', 'interrupted', 'cancelled'))",
+            arguments: [goalID, noticeID]
+        ) ?? false
+        if applied { return false }
+        try db.execute(sql: "DELETE FROM suggestion_request WHERE goal_id = ? AND id > ?", arguments: [goalID, noticeID])
+        guard try Int64.fetchOne(db, sql: "SELECT MAX(id) FROM suggestion_request WHERE goal_id = ?", arguments: [goalID]) == noticeID else { return false }
+        var context = try loadSupplementalContext(db, goalID: goalID) ?? SupplementalContext()
+        context.reproposalRequestID = nil
+        try saveSupplementalContext(db, context, goalID: goalID)
+        return true
     }
 
     private nonisolated static func canRepropose(_ db: Database, goalID: Int64, noticeID: Int64) throws -> Bool {
@@ -749,7 +831,10 @@ public final class ProgressFlow {
             guard let originalID = notice.currentActionID,
                   try Int64.fetchOne(db, sql: "SELECT id FROM action WHERE goal_id = ? AND status = 'current'", arguments: [goalID]) == originalID else { return false }
         }
-        return try HTTPActionSuggestionProvider.inputFingerprint(makeRequest(db, goal: goal, kind: notice.requestKind)) != notice.inputFingerprint
+        guard let sent = notice.supplementalText else {
+            return try HTTPActionSuggestionProvider.inputFingerprint(makeRequest(db, goal: goal, kind: notice.requestKind, supplementalText: context.confirmedText)) != notice.inputFingerprint
+        }
+        return HTTPActionSuggestionProvider.normalizedText(context.confirmedText) != sent
     }
 
     private nonisolated static func validActionContext(_ db: Database, goalID: Int64, kind: SuggestionKind) throws -> Bool {
@@ -947,7 +1032,8 @@ public final class ProgressFlow {
             let notice = InformationNotice(requestID: pending.id, requestKind: pending.request.kind, goalRevision: pending.revision,
                                            inputFingerprint: try HTTPActionSuggestionProvider.inputFingerprint(pending.request),
                                            reason: reason, receivedAt: Date(),
-                                           currentActionID: try Int64.fetchOne(db, sql: "SELECT id FROM action WHERE goal_id = ? AND status = 'current'", arguments: [pending.goalID]))
+                                           currentActionID: try Int64.fetchOne(db, sql: "SELECT id FROM action WHERE goal_id = ? AND status = 'current'", arguments: [pending.goalID]),
+                                           supplementalText: HTTPActionSuggestionProvider.normalizedText(pending.request.supplementalText))
             var context = try loadSupplementalContext(db, goalID: pending.goalID) ?? SupplementalContext()
             context.lastNotice = notice
             try saveSupplementalContext(db, context, goalID: pending.goalID)
@@ -1038,7 +1124,8 @@ public final class ProgressFlow {
         )
     }
 
-    private nonisolated static func insertRequest(_ db: Database, goalID: Int64, kind: SuggestionKind) throws -> PendingSuggestion {
+    /// `supplementalText`는 이 요청에 담을 확인값이다. 명시적인 재제안·질문의 답·그 수동 재시도만 담고, 그 밖의 요청은 빈 문자열이다.
+    private nonisolated static func insertRequest(_ db: Database, goalID: Int64, kind: SuggestionKind, supplementalText: String = "") throws -> PendingSuggestion {
         guard let goal = try Row.fetchOne(db, sql: "SELECT * FROM goal WHERE id = ?", arguments: [goalID]) else {
             throw ProgressFlowError.goalNotFound
         }
@@ -1050,10 +1137,10 @@ public final class ProgressFlow {
         )
         let requestID = db.lastInsertedRowID
         return PendingSuggestion(id: requestID, goalID: goalID, revision: revision,
-                                 request: try makeRequest(db, goal: goal, kind: kind))
+                                 request: try makeRequest(db, goal: goal, kind: kind, supplementalText: supplementalText))
     }
 
-    private nonisolated static func makeRequest(_ db: Database, goal: Row, kind: SuggestionKind) throws -> SuggestionRequest {
+    private nonisolated static func makeRequest(_ db: Database, goal: Row, kind: SuggestionKind, supplementalText: String = "") throws -> SuggestionRequest {
         let goalID: Int64 = goal["id"]
         let revision: Int = goal["revision"]
         let completed = try String.fetchAll(
@@ -1079,7 +1166,7 @@ public final class ProgressFlow {
             completedActionIDs: try Int64.fetchAll(db, sql: "SELECT a.id FROM completion c JOIN action a ON a.id = c.action_id WHERE a.goal_id = ? ORDER BY c.id", arguments: [goalID]).map(String.init),
             actionAnswers: try Row.fetchAll(db, sql: "SELECT question, answer FROM suggestion_request WHERE goal_id = ? AND kind != ? AND answer IS NOT NULL ORDER BY id",
                                            arguments: [goalID, SuggestionKind.goalPreparation.rawValue]).map { GoalAnswer(question: $0["question"], answer: $0["answer"]) },
-            supplementalText: kind != .goalPreparation ? try loadSupplementalContext(db, goalID: goalID)?.confirmedText ?? "" : ""
+            supplementalText: kind != .goalPreparation ? supplementalText : ""
         )
     }
 
@@ -1199,9 +1286,12 @@ public final class ProgressFlow {
                                   problem: latest.map(requestProblem) ?? .interrupted)
         }
         if !stopped, let latest, latest["status"] as String == "applied",
-           let notice = try loadSupplementalContext(db, goalID: goalID)?.lastNotice,
+           let context = try loadSupplementalContext(db, goalID: goalID), let notice = context.lastNotice,
            notice.requestID == latest["id"] as Int64, notice.requestID != hidingNotice {
-            let fingerprint = try HTTPActionSuggestionProvider.inputFingerprint(makeRequest(db, goal: goalRow, kind: notice.requestKind))
+            // 안내를 받은 요청에 담은 값으로 지문을 다시 만든다. 담은 값을 모르는 이전 안내는 지금 확인값으로 만든다.
+            let fingerprint = try HTTPActionSuggestionProvider.inputFingerprint(
+                makeRequest(db, goal: goalRow, kind: notice.requestKind, supplementalText: notice.supplementalText ?? context.confirmedText)
+            )
             return .insufficientInfo(notice, isPrevious: notice.goalRevision != goalRow["revision"] as Int || notice.inputFingerprint != fingerprint)
         }
         if let row = try Row.fetchOne(
