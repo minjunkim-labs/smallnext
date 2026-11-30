@@ -247,7 +247,7 @@ make android-device-check
 마지막 명령에는 부팅한 에뮬레이터나 연결한 기기가 필요합니다.
 먼저 Android command-line tools를 `$ANDROID_HOME/cmdline-tools/latest`에 설치하고 SDK 라이선스를 승인합니다.
 `make android-sdk`는 고정 compile SDK와 Build Tools를 설치합니다.
-API 37의 SDK Manager 패키지 이름은 `platforms;android-37.0`입니다. Gradle의 `compileSdk = 37`과 구분합니다.
+compile SDK는 API 37.1입니다. SDK Manager 패키지 이름은 `platforms;android-37.1`이고, Gradle에서는 `compileSdk { version = release(37) { minorApiLevel = 1 } }`로 지정합니다.
 CI 기기 테스트는 `.ci/toolchains.json`의 Android 35 google_apis x86_64 이미지를 사용합니다.
 `make android-avd`는 같은 이미지(ABI만 호스트 CPU에 맞춤)와 CI와 같은 기본 기기(320×640)로 `SmallnextCI` AVD를 만듭니다.
 화면 계측 테스트는 `"$ANDROID_HOME/emulator/emulator" -avd SmallnextCI`를 띄운 뒤 `make android-device-check`로 실행합니다. CI의 작은 화면에서만 가려지는 버튼·글자를 로컬에서 재현합니다.

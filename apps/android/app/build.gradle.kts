@@ -8,8 +8,12 @@ plugins {
 
 android {
     namespace = "dev.smallnext.app"
-    // Compose BOM 2026.09 libraries require compiling against API 37.
-    compileSdk = 37
+    // Compose BOM 2026.11 libraries (foundation 1.13) require compiling against API 37.1 or later.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
