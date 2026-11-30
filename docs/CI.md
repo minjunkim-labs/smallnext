@@ -41,7 +41,7 @@ Gradle 캐시가 없는 실행(머지 큐의 첫 실행 등)에서 Maven Central
 기기 테스트 job은 에뮬레이터를 켜기 전에 `make android-device-build`로 테스트 APK(`assembleDebugAndroidTest`)를 먼저 만듭니다. 플러그인·컴파일 의존성을 받지 못하는 실패를 에뮬레이터 부팅(약 70초) 전에 알기 위해서입니다. 앱 APK 패키징과 연결 테스트용 의존성(UTP)은 에뮬레이터를 켠 뒤 실행 단계에서 받습니다. 이 단계가 앱 runtime classpath까지 앞당기는지는 확인하지 않았습니다.
 기기 테스트 job은 빌드 job과 Gradle 캐시 키를 나눕니다. 키를 공유하면 빌드 job이 먼저 저장한 캐시에 기기 테스트용 의존성이 없어서, `connectedDebugAndroidTest`가 매번 Maven에서 의존성을 받아 왔고, `429`가 오면 테스트 시작 전에 실패했습니다.
 `android-checks.yml`을 고치면 기기 테스트 캐시 키가 바뀝니다. 그 변경의 첫 PR·머지 큐·`main` 실행에서는 캐시 없이 돕니다. 실패한 실행은 캐시를 저장하지 않아서 처음 성공할 때까지 캐시 없이 돌고, 성공한 뒤부터 다시 쌓입니다.
-Android 빌드·기기 테스트·CodeQL은 Gradle 의존성 검증(#365)을 거칩니다. 의존성을 갱신하는 PR은 `verification-metadata.xml`도 고쳐야 통과합니다. 절차와 한계는 [개발 환경](DEVELOPMENT.md)에 있습니다.
+Android 빌드·기기 테스트·CodeQL은 Gradle 의존성 검증(#365)을 거칩니다. 갱신 절차와 한계는 [개발 환경](DEVELOPMENT.md)에 있습니다.
 기기 테스트 안에서는 에뮬레이터 부팅과 APK 준비가 끝난 후 테스트를 수행합니다.
 Project checks는 선택한 모든 검사 결과를 확인합니다.
 scope가 성공하고 네 프로젝트의 선택 출력이 모두 `true` 또는 `false`여야 합니다.
