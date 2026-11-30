@@ -1024,6 +1024,35 @@ final class ProgressFlowTests: XCTestCase {
         XCTAssertEqual(requests[3].supplementalText, "")
     }
 
+    // #452: 더 작게를 재제안한 요청이 실패한 뒤의 '다시 시도'도 확인값을 담는다. 일반 '더 작게'는 계속 빈 값을 보낸다.
+    func testSmallerReproposalManualRetryCarriesConfirmedSupplementalButPlainSmallerDoesNot() async throws {
+        let provider = ScriptedProvider([.success(.action(first)), .success(.insufficientInfo("이전 안내")), .failure(.connectionLost), .success(.action(second)), .success(.action(first))])
+        let flow = try makeFlow(provider)
+        try await startGoal(flow, "과거 경력 사실 정리")
+        await flow.waitForSuggestion()
+        try flow.makeSmaller()
+        await flow.waitForSuggestion()
+        let confirmed = "제가 첫 문단을 썼어요."
+        try flow.confirmSupplementalContext(confirmed, for: XCTUnwrap(flow.goalDetails?.id))
+        try flow.retrySuggestion()
+        await flow.waitForSuggestion()
+        guard case .currentAction(_, .problem) = flow.screen else { return XCTFail("\(flow.screen)") }
+        try flow.makeSmaller()
+        await flow.waitForSuggestion()
+        let requests = await provider.requests
+        XCTAssertEqual(requests.map(\.kind), [.firstAction, .smaller, .smaller, .smaller])
+        XCTAssertEqual(requests[2].supplementalText, confirmed)
+        XCTAssertEqual(requests[3].supplementalText, confirmed)
+        guard case .currentAction(let card, _) = flow.screen else { return XCTFail("\(flow.screen)") }
+        XCTAssertEqual(card.task, second.task)
+        try flow.makeSmaller()
+        await flow.waitForSuggestion()
+        let all = await provider.requests
+        XCTAssertEqual(all.count, 5)
+        XCTAssertEqual(all[4].kind, .smaller)
+        XCTAssertEqual(all[4].supplementalText, "")
+    }
+
     // #452: 확인값을 바꿨다가 안내를 받은 요청에 담은 값으로 되돌리면 '새 정보를 저장했어요'가 남지 않는다.
     func testChangeNoticeDisappearsWhenConfirmedTextReturnsToTheValueTheNoticeWasMadeFrom() async throws {
         let provider = ScriptedProvider([.insufficientInfo("이전 안내"), .insufficientInfo("새 정보를 확인한 안내")])

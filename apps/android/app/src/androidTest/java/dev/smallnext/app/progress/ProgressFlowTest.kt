@@ -2530,6 +2530,38 @@ class ProgressFlowTest {
         assertEquals("", provider.requests[3].supplementalText)
     }
 
+    // #452: 더 작게를 재제안한 요청이 실패한 뒤의 '다시 시도'도 확인값을 담는다. 일반 '더 작게'는 계속 빈 값을 보낸다.
+    @Test
+    fun testSmallerReproposalManualRetryCarriesConfirmedSupplementalButPlainSmallerDoesNot() = runBlocking {
+        val provider = ScriptedProvider(
+            listOf<Result<SuggestionCandidate>>(Result.success(Action(first)), Result.success(InsufficientInfo("이전 안내"))) +
+                failures(SuggestionFailure.CONNECTION_LOST) +
+                listOf<Result<SuggestionCandidate>>(Result.success(Action(second)), Result.success(Action(first))),
+        )
+        val flow = makeFlow(provider)
+        startGoal(flow, "과거 경력 사실 정리")
+        flow.awaitSuggestion()
+        flow.makeSmaller()
+        flow.awaitSuggestion()
+        flow.confirmSupplementalContext(confirmedText, flow.goalId())
+        flow.retrySuggestion()
+        flow.awaitSuggestion()
+        assertTrue(
+            "${flow.state.value.screen}",
+            (flow.state.value.screen as? ProgressScreen.CurrentAction)?.smaller is SmallerStatus.Problem,
+        )
+        flow.makeSmaller()
+        flow.awaitSuggestion()
+        assertEquals(listOf(SuggestionKind.FIRST_ACTION, SuggestionKind.SMALLER, SuggestionKind.SMALLER, SuggestionKind.SMALLER), provider.requests.map { it.kind })
+        assertEquals(confirmedText, provider.requests[2].supplementalText)
+        assertEquals(confirmedText, provider.requests[3].supplementalText)
+        assertEquals(second.task, flow.card().task)
+        flow.makeSmaller()
+        flow.awaitSuggestion()
+        assertEquals(SuggestionKind.SMALLER, provider.requests[4].kind)
+        assertEquals("", provider.requests[4].supplementalText)
+    }
+
     // #452: 확인값을 바꿨다가 안내를 받은 요청에 담은 값으로 되돌리면 '새 정보를 저장했어요'가 남지 않는다.
     @Test
     fun testChangeNoticeDisappearsWhenConfirmedTextReturnsToTheValueTheNoticeWasMadeFrom() = runBlocking {

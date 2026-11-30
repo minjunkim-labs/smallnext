@@ -530,12 +530,18 @@ class ProgressFlow private constructor(
         val screen = state.value.screen
         if (screen !is ProgressScreen.CurrentAction || screen.smaller == SmallerStatus.Waiting) return@serially
         if (actionId != null && screen.card.id != actionId) return@serially
+        var tooLarge = false
         perform { db ->
             val goalId = selectedGoalId(db) ?: return@perform null
+            val latestId = db.long("SELECT MAX(id) FROM suggestion_request WHERE goal_id = ?", goalId)
             // 결과 저장에 실패해 pending으로 남은 요청을 끝낸다. 늦게 온 결과는 적용하지 않는다.
             endPendingRequests(db, goalId, "interrupted")
-            insertRequest(db, goalId, SuggestionKind.SMALLER)
+            // 실패한 더 작게의 '다시 시도'다. 그 요청이 새 정보로 다시 제안한 것이었으면 확인값을 다시 담는다. 일반 '더 작게'는 빈 값이다.
+            if (screen.smaller is SmallerStatus.Problem) insertRetry(db, goalId, SuggestionKind.SMALLER, latestId) { tooLarge = true }
+            else insertRequest(db, goalId, SuggestionKind.SMALLER)
         }
+        // 안내로 돌아간 상태를 저장한 뒤 이유를 알린다.
+        if (tooLarge) fail(ProgressFlowException.Reason.SUPPLEMENTAL_REQUEST_TOO_LARGE)
     }
 
     /**
@@ -680,23 +686,31 @@ class ProgressFlow private constructor(
                     if (hasCompletion(db, goalId)) SuggestionKind.NEXT_ACTION else SuggestionKind.FIRST_ACTION
                 SuggestionKind.SMALLER, SuggestionKind.REPLACEMENT -> SuggestionKind.REPLACEMENT
             }
-            // 새 정보로 다시 제안한 요청의 수동 재시도만 확인값을 다시 담는다. 그 밖의 요청에는 담지 않는다.
-            val context = loadSupplementalContext(db, goalId)
-            val confirmed = context?.confirmedText.orEmpty().takeIf { context?.reproposalRequestId == latestId && kind != SuggestionKind.GOAL_PREPARATION }.orEmpty()
-            if (confirmed.isBlank()) return@perform insertRequest(db, goalId, kind)
-            val revision = db.long("SELECT revision FROM goal WHERE id = ?", goalId)?.toInt() ?: fail(ProgressFlowException.Reason.GOAL_NOT_FOUND)
-            if (!isSendable(makeRequest(db, goalId, revision, kind, confirmed))) {
-                // 목표 문구를 늘려 확인값을 더는 보낼 수 없다. 실패 화면에는 확인값을 줄일 곳이 없으므로 재제안 요청을 거두고
-                // 정보 부족 안내로 돌아가 '새 정보 추가'에서 줄이게 한다. 완료 기록과 확인값·초안은 그대로다.
-                val noticeId = context?.lastNotice?.requestId
-                if (noticeId == null || !withdrawReproposal(db, goalId, noticeId)) fail(ProgressFlowException.Reason.SUPPLEMENTAL_REQUEST_TOO_LARGE)
-                tooLarge = true
-                return@perform null
-            }
-            insertRequest(db, goalId, kind, confirmed).also { markReproposal(db, goalId, it.id) }
+            insertRetry(db, goalId, kind, latestId) { tooLarge = true }
         }
         // 안내로 돌아간 상태를 저장한 뒤 이유를 알린다.
         if (tooLarge) fail(ProgressFlowException.Reason.SUPPLEMENTAL_REQUEST_TOO_LARGE)
+    }
+
+    /**
+     * 실패 화면의 수동 재시도 요청을 만든다. 새 정보로 다시 제안한 요청([latestId]가 그 요청 ID일 때)의 재시도만 확인값을 다시 담고,
+     * 그 밖의 요청에는 담지 않는다. 더 작게의 수동 재시도도 같다(일반 '더 작게'는 [latestId]가 재제안이 아니므로 빈 값이다).
+     * 확인값이 커져 보낼 수 없으면 실패한 재제안 요청을 거두고 안내로 돌아가 [onTooLarge]를 부른다. 이때 null을 돌려준다.
+     */
+    private fun insertRetry(db: SupportSQLiteDatabase, goalId: Long, kind: SuggestionKind, latestId: Long?, onTooLarge: () -> Unit): PendingSuggestion? {
+        val context = loadSupplementalContext(db, goalId)
+        val confirmed = context?.confirmedText.orEmpty().takeIf { context?.reproposalRequestId == latestId && kind != SuggestionKind.GOAL_PREPARATION }.orEmpty()
+        if (confirmed.isBlank()) return insertRequest(db, goalId, kind)
+        val revision = db.long("SELECT revision FROM goal WHERE id = ?", goalId)?.toInt() ?: fail(ProgressFlowException.Reason.GOAL_NOT_FOUND)
+        if (!isSendable(makeRequest(db, goalId, revision, kind, confirmed))) {
+            // 목표 문구를 늘려 확인값을 더는 보낼 수 없다. 실패 화면에는 확인값을 줄일 곳이 없으므로 재제안 요청을 거두고
+            // 정보 부족 안내로 돌아가 '새 정보 추가'에서 줄이게 한다. 완료 기록과 확인값·초안은 그대로다.
+            val noticeId = context?.lastNotice?.requestId
+            if (noticeId == null || !withdrawReproposal(db, goalId, noticeId)) fail(ProgressFlowException.Reason.SUPPLEMENTAL_REQUEST_TOO_LARGE)
+            onTooLarge()
+            return null
+        }
+        return insertRequest(db, goalId, kind, confirmed).also { markReproposal(db, goalId, it.id) }
     }
 
     /** 기다리는 중인 제안만 취소한다. 취소는 공급자 코루틴까지 전달하고, 그 뒤 도착한 결과는 적용하지 않는다. */

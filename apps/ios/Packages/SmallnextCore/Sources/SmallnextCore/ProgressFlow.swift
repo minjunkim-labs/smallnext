@@ -599,12 +599,21 @@ public final class ProgressFlow {
     /// 현재 행동보다 쉬운 행동 하나를 바로 요청한다. 질문을 먼저 하지 않는다. 기다리는 중이면 무시한다.
     public func makeSmaller() throws {
         guard case .currentAction(_, let smaller) = screen, smaller != .waiting else { return }
+        var isRetry = false
+        if case .problem = smaller { isRetry = true }
+        let retry = isRetry
+        let tooLarge = Flag()
         try perform { db in
             guard let goalID = try Self.selectedGoalID(db) else { return nil }
+            let latestID = try Int64.fetchOne(db, sql: "SELECT MAX(id) FROM suggestion_request WHERE goal_id = ?", arguments: [goalID])
             // 결과 저장에 실패해 pending으로 남은 요청을 끝낸다. 늦게 온 결과는 적용하지 않는다.
             try Self.endPendingRequests(db, goalID: goalID, status: "interrupted")
+            // 실패한 더 작게의 '다시 시도'다. 그 요청이 새 정보로 다시 제안한 것이었으면 확인값을 다시 담는다. 일반 '더 작게'는 빈 값이다.
+            if retry { return try Self.insertRetry(db, goalID: goalID, kind: .smaller, latestID: latestID, tooLarge: tooLarge) }
             return try Self.insertRequest(db, goalID: goalID, kind: .smaller)
         }
+        // 안내로 돌아간 상태를 저장한 뒤 이유를 알린다.
+        if tooLarge.value { throw ProgressFlowError.supplementalRequestTooLarge }
     }
 
     /// 실제 질문의 답을 원래 요청에 저장하고 같은 종류를 한 번 요청한다. 더 작게의 답만 막힘으로 확정한다.
@@ -738,30 +747,35 @@ public final class ProgressFlow {
             case .firstAction, .nextAction, nil: try Self.hasCompletion(db, goalID: goalID) ? .nextAction : .firstAction
             case .smaller, .replacement: .replacement
             }
-            // 새 정보로 다시 제안한 요청의 수동 재시도만 확인값을 다시 담는다. 그 밖의 요청에는 담지 않는다.
-            let context = try Self.loadSupplementalContext(db, goalID: goalID)
-            let confirmed = context?.reproposalRequestID == latestID && kind != .goalPreparation ? context?.confirmedText ?? "" : ""
-            if confirmed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return try Self.insertRequest(db, goalID: goalID, kind: kind)
-            }
-            guard let goal = try Row.fetchOne(db, sql: "SELECT * FROM goal WHERE id = ?", arguments: [goalID]) else { throw ProgressFlowError.goalNotFound }
-            let candidate = try Self.makeRequest(db, goal: goal, kind: kind, supplementalText: confirmed)
-            let sendable = (try? HTTPActionSuggestionProvider.requestBody(candidate)) != nil
-            if !sendable {
-                // 목표 문구를 늘려 확인값을 더는 보낼 수 없다. 실패 화면에는 확인값을 줄일 곳이 없으므로 재제안 요청을 거두고
-                // 정보 부족 안내로 돌아가 '새 정보 추가'에서 줄이게 한다. 완료 기록과 확인값·초안은 그대로다.
-                guard let noticeID = context?.lastNotice?.requestID, try Self.withdrawReproposal(db, goalID: goalID, noticeID: noticeID) else {
-                    throw ProgressFlowError.supplementalRequestTooLarge
-                }
-                tooLarge.value = true
-                return nil
-            }
-            let pending = try Self.insertRequest(db, goalID: goalID, kind: kind, supplementalText: confirmed)
-            try Self.markReproposal(db, goalID: goalID, requestID: pending.id)
-            return pending
+            return try Self.insertRetry(db, goalID: goalID, kind: kind, latestID: latestID, tooLarge: tooLarge)
         }
         // 안내로 돌아간 상태를 저장한 뒤 이유를 알린다.
         if tooLarge.value { throw ProgressFlowError.supplementalRequestTooLarge }
+    }
+
+    /// 실패 화면의 수동 재시도 요청을 만든다. 새 정보로 다시 제안한 요청(`latestID`가 그 요청 ID일 때)의 재시도만 확인값을 다시 담고,
+    /// 그 밖의 요청에는 담지 않는다. 더 작게의 수동 재시도도 같다(일반 '더 작게'는 `latestID`가 재제안이 아니므로 빈 값이다).
+    /// 확인값이 커져 보낼 수 없으면 실패한 재제안 요청을 거두고 안내로 돌아가 `tooLarge`를 켠다. 이때 nil을 돌려준다.
+    private nonisolated static func insertRetry(_ db: Database, goalID: Int64, kind: SuggestionKind, latestID: Int64?, tooLarge: Flag) throws -> PendingSuggestion? {
+        let context = try loadSupplementalContext(db, goalID: goalID)
+        let confirmed = context?.reproposalRequestID == latestID && kind != .goalPreparation ? context?.confirmedText ?? "" : ""
+        if confirmed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return try insertRequest(db, goalID: goalID, kind: kind)
+        }
+        guard let goal = try Row.fetchOne(db, sql: "SELECT * FROM goal WHERE id = ?", arguments: [goalID]) else { throw ProgressFlowError.goalNotFound }
+        let candidate = try makeRequest(db, goal: goal, kind: kind, supplementalText: confirmed)
+        if (try? HTTPActionSuggestionProvider.requestBody(candidate)) == nil {
+            // 목표 문구를 늘려 확인값을 더는 보낼 수 없다. 실패 화면에는 확인값을 줄일 곳이 없으므로 재제안 요청을 거두고
+            // 정보 부족 안내로 돌아가 '새 정보 추가'에서 줄이게 한다. 완료 기록과 확인값·초안은 그대로다.
+            guard let noticeID = context?.lastNotice?.requestID, try withdrawReproposal(db, goalID: goalID, noticeID: noticeID) else {
+                throw ProgressFlowError.supplementalRequestTooLarge
+            }
+            tooLarge.value = true
+            return nil
+        }
+        let pending = try insertRequest(db, goalID: goalID, kind: kind, supplementalText: confirmed)
+        try markReproposal(db, goalID: goalID, requestID: pending.id)
+        return pending
     }
 
     /// 클로저 안에서 일어난 일을 바깥에 알리는 표시다. 한 번의 명령 안에서만 쓴다.
