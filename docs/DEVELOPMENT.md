@@ -253,8 +253,8 @@ CI 기기 테스트는 `.ci/toolchains.json`의 Android 35 google_apis x86_64 �
 화면 계측 테스트는 `"$ANDROID_HOME/emulator/emulator" -avd SmallnextCI`를 띄운 뒤 `make android-device-check`로 실행합니다. CI의 작은 화면에서만 가려지는 버튼·글자를 로컬에서 재현합니다.
 API 37 AVD에서는 지금의 Espresso가 `InputManager.getInstance`를 찾지 못해 Compose 화면 테스트가 모두 실패합니다.
 로컬 기기의 OS·CPU가 다르면 같은 명령으로 수행한 추가 플랫폼 검사로 기록합니다.
-Gradle은 받은 아티팩트의 sha256을 `apps/android/gradle/verification-metadata.xml`과 비교하고, 다르거나 목록에 없으면 빌드를 멈춥니다(#365). PGP 서명은 확인하지 않습니다.
-의존성·플러그인·Gradle 버전을 바꾸면 이 파일도 같이 고칩니다. 에뮬레이터를 띄운 뒤 `make android-verification-update`를 실행하고 `git diff`로 바뀐 항목을 확인합니다. 바꾸려던 의존성 말고 다른 항목의 값이 바뀌었다면 이유를 찾기 전에는 커밋하지 않습니다.
+Gradle은 받은 아티팩트의 sha256을 `apps/android/gradle/verification-metadata.xml`과 비교하고, 다르거나 목록에 없으면 빌드를 멈춥니다(#365). 저장소나 빌드 캐시에서 파일이 바뀐 채 들어오는 일을 막으려는 것이고, PGP 서명은 소유자 결정으로 확인하지 않습니다.
+의존성·플러그인·Gradle 버전을 바꾸면 이 파일도 같이 고칩니다. Dependabot PR이 이 파일을 고치지 않았으면 그 브랜치를 받아 아래 명령을 실행하고 push합니다. 에뮬레이터를 띄운 뒤 `make android-verification-update`를 실행하고 `git diff`로 바뀐 항목을 확인합니다. 바꾸려던 의존성 말고 다른 항목의 값이 바뀌었다면 이유를 찾기 전에는 커밋하지 않습니다.
 이 명령은 빈 Gradle 홈에서 받습니다. 홈에 이미 받은 파일이 있으면 Gradle이 그 항목을 기록하지 않아서, 캐시 없이 도는 CI(CodeQL)가 실패합니다. 기존 파일에 항목을 더하기만 하므로 오래된 항목을 정리하려면 파일을 지우고 다시 만듭니다.
 새 체크섬은 지금 받은 파일을 그대로 믿고 적은 값입니다. 처음 받는 파일이 이미 변조됐다면 막지 못합니다. 그래서 새 버전의 값은 저장소 밖(예: Maven Central의 같은 파일)과 대조할 수 있으면 대조합니다.
 `aapt2`처럼 OS마다 다른 파일이 있어서, 현재 파일에는 CI와 같은 Linux 값(`aapt2-…-linux.jar`)만 있습니다. macOS나 Windows에서 로컬 빌드가 `aapt2` 항목 때문에 멈추면 그 OS에서 같은 명령을 실행해 추가된 항목만 커밋합니다. 이 값은 그 컴퓨터가 받은 파일의 값입니다.

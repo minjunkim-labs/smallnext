@@ -63,7 +63,8 @@ android-device-check:
 # CI가 해석하는 작업을 모두 돌려야 빠지는 항목이 없다(기기 테스트 의존성 포함이라 에뮬레이터가 필요하다).
 android-verification-update:
 	python3 scripts/environment.py android
-	cd apps/android && ./gradlew -g "$$(mktemp -d)" --no-daemon --no-build-cache --rerun-tasks --continue --write-verification-metadata sha256 assembleDebug assembleDebugAndroidTest lintDebug testDebugUnitTest connectedDebugAndroidTest
+	set -eu; home="$$(mktemp -d)"; trap 'rm -rf "$$home"' EXIT; \
+	cd apps/android && ./gradlew -g "$$home" --no-daemon --no-build-cache --rerun-tasks --continue --write-verification-metadata sha256 assembleDebug assembleDebugAndroidTest lintDebug testDebugUnitTest connectedDebugAndroidTest
 
 api-image-build:
 	docker buildx build --load --progress plain --file services/api/Dockerfile --tag smallnext-api:ci $(IMAGE_BUILD_ARGS) .
