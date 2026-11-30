@@ -37,6 +37,8 @@ Android의 빌드·lint와 기기 테스트도 별도 실행기에서 수행합�
 반복 실행에는 Gradle 작업 캐시가 이 비용을 줄입니다.
 Gradle 캐시가 없는 실행(머지 큐의 첫 실행 등)에서 Maven Central이 `429`를 돌려주면 Gradle이 그 저장소를 끄고 "플러그인을 찾지 못했다"고만 보고합니다.
 재시도 횟수와 대기는 `apps/android/gradle.properties`에서 늘렸습니다. 증상과 추적은 #437입니다.
+`scripts/gradle_retry.sh`는 Gradle 출력에 다운로드 실패 문구(`status code 429`, `Could not GET/HEAD/resolve`, 플러그인을 찾지 못함)가 있을 때만 같은 명령을 다시 실행합니다. 같은 출력에 테스트·컴파일 실패 표시(`There were failing tests`, `Tests on … failed`, `Compilation error`, `e: `)가 있으면 다운로드 문구가 함께 있어도 다시 실행하지 않습니다. `android / build`는 3번, 기기 테스트의 의존성 준비는 3번, 기기 테스트 실행은 2번까지 시도합니다.
+기기 테스트 job은 에뮬레이터를 켜기 전에 `make android-device-build`로 테스트 APK(`assembleDebugAndroidTest`)를 먼저 만듭니다. 플러그인·컴파일 의존성을 받지 못하는 실패를 에뮬레이터 부팅(약 70초) 전에 알기 위해서입니다. 앱 APK 패키징과 연결 테스트용 의존성(UTP)은 에뮬레이터를 켠 뒤 실행 단계에서 받습니다. 이 단계가 앱 runtime classpath까지 앞당기는지는 확인하지 않았습니다.
 기기 테스트 job은 빌드 job과 Gradle 캐시 키를 나눕니다. 키를 공유하면 빌드 job이 먼저 저장한 캐시에 기기 테스트용 의존성이 없어서, `connectedDebugAndroidTest`가 매번 Maven에서 의존성을 받아 왔고, `429`가 오면 테스트 시작 전에 실패했습니다.
 `android-checks.yml`을 고치면 기기 테스트 캐시 키가 바뀝니다. 그 변경의 첫 PR·머지 큐·`main` 실행에서는 캐시 없이 돕니다. 실패한 실행은 캐시를 저장하지 않아서 처음 성공할 때까지 캐시 없이 돌고, 성공한 뒤부터 다시 쌓입니다.
 Android 빌드·기기 테스트·CodeQL은 `apps/android/gradle/verification-metadata.xml`의 sha256으로 받은 아티팩트를 확인하고, 다르거나 없으면 실패합니다(#365). 의존성을 갱신하는 PR(Dependabot 포함)은 이 파일도 고쳐야 통과합니다. 만드는 절차와 한계는 [개발 환경](DEVELOPMENT.md)에 있습니다.
@@ -45,6 +47,7 @@ Project checks는 선택한 모든 검사 결과를 확인합니다.
 scope가 성공하고 네 프로젝트의 선택 출력이 모두 `true` 또는 `false`여야 합니다.
 선택한 검사는 `success`, 선택하지 않은 검사는 `skipped`여야 통과합니다.
 선택한 검사의 `skipped`, 결과 누락, 실패, 취소는 통과로 처리하지 않습니다.
+`repository-checks.yml`은 `pull_request`·`merge_group`에서 따로 실행하지 않습니다. Project checks가 같은 run에서 호출하는 `repository / Repository hygiene`가 같은 검사를 하므로 단독 실행은 같은 일을 약 2분 더 반복할 뿐이었습니다. main push와 수동 실행은 남깁니다. 초안 릴리스가 main push의 이 실행을 CI 증거로 읽기 때문입니다(`scripts/draft_release.py`).
 마지막 `ci`는 유일한 필수 검사입니다. 같은 run에서 다시 호출한 Repository hygiene(`repository / Repository hygiene`)와 Project checks가 모두 `success`여야 통과합니다.
 집계 스크립트도 기준 SHA에서 가져옵니다. PR 작업 트리의 집계 스크립트는 실행하지 않습니다.
 기준 SHA에 스크립트가 없는 첫 PR은 workflow에 고정한 검토 커밋을 사용합니다.
@@ -221,6 +224,8 @@ CPU 표본을 기록한 진단 실행 1회에서 실행기는 3 vCPU와 7GB 메�
 
 Repository hygiene에서 actionlint 1.7.12와 ShellCheck로 워크플로를 검사합니다.
 다운로드한 actionlint 파일은 고정 SHA-256으로 확인합니다.
+인증 백업 암호화 테스트에 쓰는 age 1.2.1도 apt 대신 릴리스 파일을 받아 고정 SHA-256으로 확인합니다.
+apt 저장소 응답이 멈추면 job 제한(5분)까지 기다려 머지 큐에서 빠진 적이 있어서(#450), 이 단계에는 3분 제한을 따로 둡니다.
 GitHub Action도 전체 커밋 SHA에 고정했습니다.
 PR의 이전 CI는 같은 PR의 새 커밋이 올라오면 취소합니다.
 main push 실행은 후속 push로 취소하지 않습니다. 후속 문서 변경이 앞선 기능 검사를 가리지 않습니다.

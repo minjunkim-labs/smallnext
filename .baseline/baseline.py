@@ -22,7 +22,7 @@ import tempfile
 import time
 from urllib.parse import quote
 
-VERSION = "2.4.1"
+VERSION = "2.5.0"
 START, END = b"<!-- baseline:start -->\n", b"<!-- baseline:end -->\n"
 ENV_IGNORE = (".env", ".env.*", "!.env.example", "*.pem", "*.key", "*.p12")  # the v1 core gitignore had the same
 ENV_SAMPLES = (".env", ".env.local", "a.pem", "a.key", "a.p12")
@@ -33,7 +33,7 @@ ENV_SAMPLES = (".env", ".env.local", "a.pem", "a.key", "a.p12")
 # lines at the top, seed_sha256 everything (written only when missing, never checked or upgraded).
 MANAGED = {
     ".gitattributes": {"prefix_sha256": "d60f352d0db1404c70afb4bb8b2ca3fd1c610572aa40720e8a0b7baa7885418c"},
-    "AGENTS.md": {"block_sha256": "1492f3d676395887479dd805ead043f844f85a235fe152fa9995de8fbc617cb7"},
+    "AGENTS.md": {"block_sha256": "6f6baacc1beeeac6a91e6613cfdb4330063f3375efe3b5fc7a65fda861cfd19c"},
     "CLAUDE.md": {"sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"},
     "REVIEW.md": {"block_sha256": "1d9fd522e56e04b807d74b6f807e8e2712ecb2ec2c3a8c83fc7eaabcdac7d9bc"},
     ".github/pull_request_template.md": {"sha256": "be9bb5adbfed5a924d05625197af43dcd48aef4099b264d1fef58c580db5494b"},
@@ -914,6 +914,41 @@ def cmd_migrate(args):
     return 0
 
 
+def coderabbit_problems(root):
+    """`.coderabbit.yaml`, when there is one, turns the automatic review off (POLICY §3). Read line by line: stdlib only."""
+    data, refused = repo_bytes(root, ".coderabbit.yaml")
+    if refused:
+        return [".coderabbit.yaml: 일반 파일이 아니거나 읽을 수 없다(symlink는 안 된다)"]
+    if data is None:
+        return []
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return [".coderabbit.yaml: UTF-8이 아니다"]
+    stack, enabled = [], None
+    for raw in text.splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        while stack and stack[-1][0] >= indent:  # a line at this depth closes the keys that are as deep or deeper
+            stack.pop()
+        found = re.match(r" *([A-Za-z0-9_.-]+):[ \t]*(.*)", raw)
+        if not found:
+            continue
+        key, value = found[1], re.sub(r"\s+#.*", "", found[2]).strip()
+        path = [k for _, k in stack] + [key]
+        if path == ["reviews", "auto_review", "enabled"]:
+            enabled = value  # exactly `false`: a quoted "false" is a string, not the boolean
+        elif path == ["reviews", "auto_review"] and value.startswith("{"):
+            flow = re.search(r"\benabled:\s*([^,}\s]+)", value)
+            enabled = flow[1] if flow else enabled
+        stack.append((indent, key))
+    if enabled != "false":
+        return [".coderabbit.yaml: reviews.auto_review.enabled가 false가 아니다. 키가 없으면 CodeRabbit이 모든 PR을 리뷰해 "
+                "문서·쉬움 PR에도 스레드가 남는다(POLICY §3). `reviews:`는 줄을 바꿔 쓰고 그 아래 `auto_review:`에 따옴표 없는 `enabled: false`(또는 `{enabled: false}`)를 합친다"]
+    return []
+
+
 def cmd_check(args):
     root = repo_root()
     problems = []
@@ -963,6 +998,7 @@ def cmd_check(args):
     elif link:
         problems.append(f"{AGENTS_SKILLS}: {link}")
     problems += ignore_problems(root)
+    problems += coderabbit_problems(root)
     # A file added to a skill copy changes the skill too. Other folders in .claude/skills/ are the project's.
     for name in sorted({rel[len(SKILLS):].split("/")[0] for rel in MANAGED if rel.startswith(SKILLS)}):
         if linked(root, SKILLS + name):  # os.walk opens a linked top folder; read_file above already reported it
@@ -1820,14 +1856,147 @@ def external_reviews(repo, number, reported, reviews, settled=frozenset()):
                 continue
             if path == "issues" and enqueue_traffic(c):  # the cloud's request and the workflow's answer hold no finding
                 continue
+            if path == "issues" and is_bot(c.get("user")) and BOT_NOTICE.search(c.get("body") or ""):
+                continue  # "review skipped", "rate limit": the bot says it did not review, so there is nothing to judge
             # shortcut: a finding added only by editing a bot's old comment (by the bot, or by a person with
             # write access) goes unseen, e.g. a pre-merge check turning red; count those edits if that happens.
             items.append((c["created_at"] if is_bot(c.get("user")) else max(c["created_at"], c.get("updated_at") or ""), c))
     return sorted({(item.get("user") or {}).get("login") or "ghost" for at, item in items if at and at > reported})
 
 
-def enqueue_problems(repo, number, sha, remote):
-    """(PR node id, reasons not to queue). The checks POLICY §5 lists, all recomputed now."""
+HAND_WRITTEN = "(Review 칸은 손으로 쓰지 않고 `review-report`로 쓴다)"
+BOT_REVIEW = "coderabbit"  # shortcut: the check's name is matched, not its app id (not checked against the app's docs)
+BOT_WAIT = timedelta(minutes=15)  # a bot review running longer than this is no longer waited for
+# A bot's own status notice (review skipped, rate limit) holds no finding. The first marker is read from a real
+# comment (2026-11-29); the second is from memory and not confirmed.
+BOT_NOTICE = re.compile(r"<!-- This is an auto-generated comment: (?:skip review|rate limited) by coderabbit\.ai -->")
+
+
+def parse_time(text):
+    try:
+        return datetime.strptime(text or "", "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def bot_review_runs(repo, sha):
+    """[(name, state, since)] of the CodeRabbit check runs and commit statuses of sha. state: 진행 중, 통과, 실패."""
+    found = []
+    for run in pages(f"repos/{repo}/commits/{sha}/check-runs?filter=latest", "check_runs"):
+        if BOT_REVIEW in (run.get("name") or "").lower():
+            found.append((run["name"], "진행 중" if run.get("status") != "completed"
+                          else "통과" if run.get("conclusion") in PASSED else "실패", parse_time(run.get("started_at"))))
+    for status in pages(f"repos/{repo}/commits/{sha}/status", "statuses"):
+        if BOT_REVIEW in (status.get("context") or "").lower():
+            found.append((status["context"], {"pending": "진행 중", "success": "통과"}.get(status.get("state"), "실패"),
+                          parse_time(status.get("created_at"))))
+    return found
+
+
+def waiting_for_bot(runs, now=None):
+    """The bot reviews that are still worth waiting for: running, and started less than BOT_WAIT ago.
+
+    No start time: not waited for, since nothing says when the wait would end."""
+    now = now or datetime.now(timezone.utc)
+    return [name for name, state, since in runs if state == "진행 중" and since is not None and now - since < BOT_WAIT]
+
+
+def open_review_threads(repo, number):
+    """[(first comment id, path, line, login, comment URL)] of the review threads not resolved yet.
+
+    The comment text is left out: it is written by anyone and this output is read by an agent."""
+    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":  # the proxy blocks GraphQL: its REST route for threads
+        resolved = {cid: t["resolved"] for t in gh_api(f"repos/{repo}/pulls/{number}/ccr/review_threads") for cid in t["comment_ids"]}
+    else:
+        owner, name = repo.split("/")
+        threads = gh_graphql(PR_QUERY, owner=owner, name=name, number=int(number))["repository"]["pullRequest"]["reviewThreads"]
+        if threads["totalCount"] > len(threads["nodes"]):  # first:100 only: do not call a PR ready on a partial list
+            raise OSError(f"리뷰 스레드가 {threads['totalCount']}개라 처음 {len(threads['nodes'])}개만 읽었다. GitHub 화면에서 본다")
+        resolved = {c["databaseId"]: t["isResolved"] for t in threads["nodes"] for c in t["comments"]["nodes"]}
+    firsts = [c for c in pages(f"repos/{repo}/pulls/{number}/comments") if not c.get("in_reply_to_id")]
+    unknown = [c["id"] for c in firsts if c["id"] not in resolved]
+    if unknown:  # a cut-off thread list would count these as resolved: do not call the PR ready on it
+        raise OSError(f"스레드 목록에 없는 리뷰 댓글이 {len(unknown)}개다(목록이 잘렸을 수 있다). GitHub 화면에서 본다")
+    return [(c["id"], c.get("path"), c.get("line") or c.get("original_line"), (c.get("user") or {}).get("login") or "ghost",
+             c.get("html_url") or "")
+            for c in firsts if resolved[c["id"]] is False]
+
+
+def cmd_review_status(args):
+    """Read only: what is left before the PR can be called ready to merge (POLICY §3). 0 when nothing is left.
+
+    A bot review that fails, never starts or runs longer than BOT_WAIT never holds the PR (a free plan's limit)."""
+    try:
+        repo, number = pr_target(args.pr, args.remote)
+        report = preflight(repo, number, args.remote)
+        if report is None:
+            raise OSError("head나 base가 실행 중에 바뀌었다. 다시 실행한다")
+        if report["env_file_hits"]:
+            raise OSError("비밀값 파일 이름이 있어 판정하지 않는다")
+        head = report["head"]
+        runs, threads = bot_review_runs(repo, head), open_review_threads(repo, number)
+        ci = ci_problems(repo, head, required_checks(repo, report["base_branch"]))
+        pr = gh_api(f"repos/{repo}/pulls/{number}")  # read last: the head must still be the one everything above was read at
+        if pr["head"]["sha"] != head:
+            raise OSError(f"실행 중에 head가 {pr['head']['sha']}로 바뀌었다. 다시 실행한다")
+        if pr["base"]["ref"] != report["base_branch"]:
+            raise OSError(f"실행 중에 base가 {pr['base']['ref']}로 바뀌었다. 다시 실행한다")
+        fields = review_fields(pr.get("body") or "")
+        grade = max(report["grade"], fields["등급"] if fields["등급"] in GRADES else "문서", key=GRADES.index)
+        reported, ahead = fields["리뷰한 head"], None
+        if grade == "어려움" and reported and reported != head and SHA_RE.fullmatch(reported):
+            ahead = gh_api(f"repos/{repo}/compare/{reported}...{head}")["status"] in ("ahead", "identical")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
+        print(f"review-status: 실행 실패: {error}", file=sys.stderr)
+        return 2
+    show = lambda text: text if str(text).isprintable() else json.dumps(text)  # noqa: E731
+    left, notes = list(ci), []
+    print(f"review-status: {repo}#{number} head {head} 등급 {grade}")
+    if runs:
+        print("CodeRabbit: " + ", ".join(f"{name} {state}" for name, state, _ in runs))
+    else:
+        print("CodeRabbit: 이 head에 check가 없다(자동 리뷰가 꺼져 있고 요청하지 않았으면 정상이다)")
+    if waiting_for_bot(runs):
+        left.append(f"CodeRabbit이 아직 리뷰 중이다. 시작한 지 {int(BOT_WAIT.total_seconds() // 60)}분 안이면 기다린다. 10분 뒤에 다시 본다")
+    elif any(state == "진행 중" for _, state, _ in runs):
+        notes.append("CodeRabbit이 15분 넘게 끝나지 않았거나 시작 시각을 알 수 없다. 기다리지 않는다")
+    if any(state == "실패" for _, state, _ in runs):
+        notes.append("CodeRabbit이 실패로 끝났다(무료 계정 한도일 수 있다). 막지 않는다")
+    print(f"열린 리뷰 스레드: {len(threads)}개")
+    for cid, path, line, login, url in threads:
+        print(f"  댓글 {cid} {show(path)}:{line} {show(login)} {url}".rstrip())
+    if threads:
+        left.append("열린 스레드가 있다. 판정마다 `review-report <PR> --file <파일> --thread "
+                    f"{threads[0][0]}=<판정>`(판정한 스레드마다 `--thread`를 더한다)으로 답하고 해결한다")
+    if grade == "문서":
+        print("Review 칸: 문서 등급이라 필요 없다")
+    else:
+        print("Review 칸의 리뷰한 head: " + ("일치" if reported == head else "비어 있음" if not reported else f"다름({show(reported)})"))
+        if reported != head:
+            if ahead:  # POLICY §5: after the review only docs changed or the reported findings were fixed
+                notes.append(f"리뷰한 head 뒤에 커밋이 있다. POLICY §5의 재리뷰 예외(문서뿐이거나 지적을 그대로 고침)이고 Review 칸에 그 커밋과 까닭이 있으면 괜찮다. "
+                             f"`git diff {reported}..{head}`")
+            else:
+                left.append("Review 칸의 「리뷰한 head」가 지금 head가 아니다. 리뷰한 뒤 `review-report`로 쓴다" + HAND_WRITTEN)
+        if grade == "쉬움" and fields["등급"] is None:  # the same rules as enqueue: an easy PR needs the field and 「없음」
+            left.append("Review 칸에 「등급」이 없다" + HAND_WRITTEN)
+    # enqueue checks these for every grade, docs included
+    if fields["등급"] is not None and fields["등급"] not in GRADES:
+        left.append(f"Review 칸의 「등급」이 {'·'.join(GRADES)} 중 하나가 아니다" + HAND_WRITTEN)
+    if (grade == "쉬움" and fields["남은 지적"] != "없음") or fields["남은 지적"] not in (None, "없음"):
+        left.append("Review 칸의 「남은 지적」이 「남은 지적: 없음」 한 줄이 아니다. 고친 뒤 `review-report`로 다시 쓴다" + HAND_WRITTEN)
+    for note in notes:
+        print(f"알림: {note}")
+    print("병합 준비: " + ("예" if not left else "아니요"))
+    for item in left:
+        print(f"  - {show(item)}")
+    return 1 if left else 0
+
+
+def enqueue_problems(repo, number, sha, remote, notes=None):
+    """(PR node id, reasons not to queue). The checks POLICY §5 lists, all recomputed now.
+
+    notes: a list that gets what does not stop the queue but the session should know (a bot review still running)."""
     report = preflight(repo, number, remote)
     if report is None:
         return None, ["head나 base가 실행 중에 바뀌었다"]
@@ -1849,16 +2018,22 @@ def enqueue_problems(repo, number, sha, remote):
     if grade == "어려움":
         problems.append("어려움 등급이다(소유자가 GitHub 화면에서 넣는다)")
     if grade == "쉬움" and fields["등급"] is None:
-        problems.append("리뷰 보고에 「등급」이 없다")
+        problems.append("리뷰 보고에 「등급」이 없다" + HAND_WRITTEN)
     if grade == "쉬움" and fields["리뷰한 head"] != sha:
-        problems.append(f"리뷰 보고의 「리뷰한 head」가 {sha}가 아니다")
+        problems.append(f"리뷰 보고의 「리뷰한 head」가 {sha}가 아니다" + HAND_WRITTEN)
     if (grade == "쉬움" or fields["남은 지적"] is not None) and fields["남은 지적"] != "없음":
         problems.append("리뷰 보고의 「남은 지적」이 「없음」 한 줄이 아니다")
     threads = pr["reviewThreads"]
     open_threads = sum(1 for t in threads["nodes"] if not t["isResolved"]) + threads["totalCount"] - len(threads["nodes"])
     if open_threads:  # GitHub refuses with "All comments must be resolved"; say which thing is missing
-        problems.append(f"해결하지 않은 리뷰 스레드 {open_threads}개")
+        ids = [str(t["comments"]["nodes"][0]["databaseId"]) for t in threads["nodes"] if not t["isResolved"] and t["comments"]["nodes"]]
+        problems.append(f"해결하지 않은 리뷰 스레드 {open_threads}개" + (
+            f"(스레드 첫 댓글 id: {', '.join(ids)}). 지적마다 수용·거절·범위 밖 이슈 중 하나로 판정해 "
+            f"`review-report <PR> --file <파일> --thread {ids[0]}=<판정>`으로 답하고 해결한다. 자세한 목록은 `review-status <PR>`" if ids else ""))
     problems += ci_problems(repo, report["head"], required_checks(repo, report["base_branch"]))
+    if notes is not None:
+        notes += [f"CodeRabbit이 아직 리뷰 중이다({name}). 기다리지 않는다. 뒤에 달리는 지적은 `review-status <PR>`로 보고 판정한다"
+                  for name, state, _ in bot_review_runs(repo, report["head"]) if state == "진행 중"]
     reviews = pages(f"repos/{repo}/pulls/{number}/reviews")
     blocked = changes_requested(reviews)
     if blocked:
@@ -1876,12 +2051,14 @@ def enqueue_problems(repo, number, sha, remote):
 
 def enqueue_now(repo, number, sha, remote):
     """(exit code, lines to print): the checks of POLICY §5, then the queue entry. Needs GraphQL."""
-    node, problems = enqueue_problems(repo, number, sha, remote)
+    notes = []
+    node, problems = enqueue_problems(repo, number, sha, remote, notes)
+    heard = [f"enqueue: 알림: {note}" for note in notes]
     if problems:
         return 1, [f"enqueue: 넣지 않는다: {problem if problem.isprintable() else json.dumps(problem)}"
-                   for problem in problems]
+                   for problem in problems] + heard
     gh_graphql(ENQUEUE, id=node, sha=sha)
-    return 0, [f"enqueue: {repo}#{number}을 {sha}로 머지 큐에 넣었다"]
+    return 0, [f"enqueue: {repo}#{number}을 {sha}로 머지 큐에 넣었다"] + heard
 
 
 def github_post(path, body):
@@ -3708,6 +3885,9 @@ def main(argv=None):
     report_parser.add_argument("--thread", action="append", default=[], metavar="ID=판정",
                                help="판정한 리뷰 스레드 댓글 id와 답글(여러 번)")
     report_parser.add_argument("--remote", default="origin", help="base 저장소의 remote(번호만 줄 때)")
+    status_parser = sub.add_parser("review-status", help="PR의 CodeRabbit check, 열린 리뷰 스레드, Review 칸의 head를 한 번에 보여 준다(읽기만 한다)")
+    status_parser.add_argument("pr", help="PR URL 또는 번호")
+    status_parser.add_argument("--remote", default="origin", help="base 저장소의 remote(번호만 줄 때)")
     bump_parser = sub.add_parser("skills-bump", help="스킬 출처마다 7일 지난 새 판으로 사본을 바꾼다(repo-baseline 전용)")
     bump_parser.add_argument("--check", action="store_true", help="바꾸지 않고 새 판이 있는지만 본다(있으면 1)")
     sub.add_parser("doctor", help="로컬 기기와 기준이 다른 곳을 보고 고치는 명령을 출력한다")
@@ -3715,7 +3895,7 @@ def main(argv=None):
                    ).add_argument("action", choices=("plan", "apply"))
     args = parser.parse_args(argv)
     return {"init": cmd_init, "migrate": cmd_migrate, "check": cmd_check, "run": cmd_run, "budget": cmd_budget, "upgrade": cmd_upgrade,
-            "review-preflight": cmd_review_preflight, "enqueue": cmd_enqueue, "enqueue-comment": cmd_enqueue_comment, "review-report": cmd_review_report,
+            "review-preflight": cmd_review_preflight, "enqueue": cmd_enqueue, "enqueue-comment": cmd_enqueue_comment, "review-report": cmd_review_report, "review-status": cmd_review_status,
             "skills-bump": cmd_skills_bump, "doctor": cmd_doctor, "github": cmd_github}[args.command](args)
 
 

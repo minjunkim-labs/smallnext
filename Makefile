@@ -4,7 +4,7 @@ unexport RUSTUP_TOOLCHAIN
 API_MANIFEST := services/api/Cargo.toml
 COMPOSE := docker compose --env-file .env -f infra/dev/compose.yaml
 
-.PHONY: dev-db dev-db-stop api api-check api-test-db api-spec api-spec-check ios-check android-check android-device-check android-verification-update android-sdk android-avd api-setup repository-check api-image-build api-image-check api-production-check check
+.PHONY: dev-db dev-db-stop api api-check api-test-db api-spec api-spec-check ios-check android-check android-device-build android-device-check android-verification-update android-sdk android-avd api-setup repository-check api-image-build api-image-check api-production-check check
 
 api-setup:
 	python3 scripts/environment.py rust-install
@@ -49,6 +49,10 @@ ios-check:
 android-check:
 	python3 scripts/environment.py android
 	cd apps/android && ./gradlew --no-daemon --parallel --build-cache assembleDebug assembleDebugAndroidTest lintDebug testDebugUnitTest
+
+android-device-build:
+	python3 scripts/environment.py android
+	cd apps/android && ./gradlew --no-daemon --parallel --build-cache assembleDebugAndroidTest
 
 android-device-check:
 	python3 scripts/environment.py android
