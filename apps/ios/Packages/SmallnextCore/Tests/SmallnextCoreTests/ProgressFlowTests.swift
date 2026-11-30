@@ -1001,7 +1001,7 @@ final class ProgressFlowTests: XCTestCase {
         }
     }
 
-    // #452: 확인값은 명시적인 재제안과 그 수동 재시도에만 담는다. 그 밖의 요청에는 호출 의도가 없으므로 담지 않는다.
+    // #452: 확인값은 명시적인 재제안(과 질문의 답)과 그 수동 재시도에만 담는다. 그 밖의 요청에는 호출 의도가 없으므로 담지 않는다.
     func testOnlyExplicitReproposalAndItsManualRetryCarryConfirmedSupplemental() async throws {
         let provider = ScriptedProvider([.success(.insufficientInfo("이전 안내")), .failure(.connectionLost), .success(.action(first)), .success(.action(second))])
         let flow = try makeFlow(provider)

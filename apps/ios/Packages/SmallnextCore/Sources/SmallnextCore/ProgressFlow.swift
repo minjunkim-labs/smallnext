@@ -640,7 +640,13 @@ public final class ProgressFlow {
             try db.execute(sql: "UPDATE suggestion_request SET answer = ? WHERE id = ?", arguments: [answer, input.requestID])
             try Self.bumpRevision(db, goalID: goalID)
             // 질문에 답하는 요청에는 확인한 보충 내용도 담는다. 같은 요청의 수동 재시도도 다시 담도록 기록한다.
-            let confirmed = try Self.loadSupplementalContext(db, goalID: goalID)?.confirmedText ?? ""
+            // 확인값 때문에 본문 상한을 넘으면 답이 막다른 길에 놓이지 않도록 확인값 없이 보낸다(질문 화면에는 확인값을 줄일 곳이 없다).
+            var confirmed = try Self.loadSupplementalContext(db, goalID: goalID)?.confirmedText ?? ""
+            if !confirmed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               let goal = try Row.fetchOne(db, sql: "SELECT * FROM goal WHERE id = ?", arguments: [goalID]) {
+                let candidate = try Self.makeRequest(db, goal: goal, kind: kind, supplementalText: confirmed)
+                if (try? HTTPActionSuggestionProvider.requestBody(candidate)) == nil { confirmed = "" }
+            }
             let pending = try Self.insertRequest(db, goalID: goalID, kind: kind, supplementalText: confirmed)
             do { _ = try HTTPActionSuggestionProvider.requestBody(pending.request) }
             catch SuggestionFailure.rejected { throw ProgressFlowError.answerExceedsRequestLimit }
@@ -721,7 +727,7 @@ public final class ProgressFlow {
             guard let goalID = goalDetails?.id else { return }
             try perform { db in
                 guard try Self.canRepropose(db, goalID: goalID, noticeID: notice.requestID) else { return nil }
-                // 확인값은 이 명시적 재제안에만 담는다. 이 요청과 그 수동 재시도를 재제안으로 기록한다.
+                // 확인값은 이 명시적 재제안에 담는다. 이 요청과 그 수동 재시도를 재제안으로 기록한다.
                 let confirmed = try Self.loadSupplementalContext(db, goalID: goalID)?.confirmedText ?? ""
                 let pending = try Self.insertRequest(db, goalID: goalID, kind: notice.requestKind, supplementalText: confirmed)
                 do { _ = try HTTPActionSuggestionProvider.requestBody(pending.request) }
@@ -760,6 +766,7 @@ public final class ProgressFlow {
     /// 실패 화면의 수동 재시도 요청을 만든다. 새 정보로 다시 제안한 요청(`latestID`가 그 요청 ID일 때)의 재시도만 확인값을 다시 담고,
     /// 그 밖의 요청에는 담지 않는다. 더 작게의 수동 재시도도 같다(일반 '더 작게'는 `latestID`가 재제안이 아니므로 빈 값이다).
     /// 확인값이 커져 보낼 수 없으면 실패한 재제안 요청을 거두고 안내로 돌아가 `tooLarge`를 켠다. 이때 nil을 돌려준다.
+    /// 안내 뒤에 정상으로 끝난 요청이 끼어 있어 돌아갈 수 없으면 확인값 없이 보낸다.
     private nonisolated static func insertRetry(_ db: Database, goalID: Int64, kind: SuggestionKind, latestID: Int64?, tooLarge: Flag) throws -> PendingSuggestion? {
         let context = try loadSupplementalContext(db, goalID: goalID)
         let confirmed = context?.reproposalRequestID == latestID && kind != .goalPreparation ? context?.confirmedText ?? "" : ""
@@ -771,8 +778,9 @@ public final class ProgressFlow {
         if (try? HTTPActionSuggestionProvider.requestBody(candidate)) == nil {
             // 목표 문구를 늘려 확인값을 더는 보낼 수 없다. 실패 화면에는 확인값을 줄일 곳이 없으므로 재제안 요청을 거두고
             // 정보 부족 안내로 돌아가 '새 정보 추가'에서 줄이게 한다. 완료 기록과 확인값·초안은 그대로다.
+            // 안내 뒤에 정상으로 끝난 요청(질문 등)이 끼어 있으면 돌아갈 안내가 없다. 그때는 막다른 길을 피해 확인값 없이 다시 보낸다.
             guard let noticeID = context?.lastNotice?.requestID, try withdrawReproposal(db, goalID: goalID, noticeID: noticeID) else {
-                throw ProgressFlowError.supplementalRequestTooLarge
+                return try insertRequest(db, goalID: goalID, kind: kind)
             }
             tooLarge.value = true
             return nil
@@ -1116,7 +1124,7 @@ public final class ProgressFlow {
         )
     }
 
-    /// `supplementalText`는 이 요청에 담을 확인값이다. 명시적인 재제안만 담고, 그 밖의 요청은 빈 문자열이다.
+    /// `supplementalText`는 이 요청에 담을 확인값이다. 명시적인 재제안·질문의 답·그 수동 재시도만 담고, 그 밖의 요청은 빈 문자열이다.
     private nonisolated static func insertRequest(_ db: Database, goalID: Int64, kind: SuggestionKind, supplementalText: String = "") throws -> PendingSuggestion {
         guard let goal = try Row.fetchOne(db, sql: "SELECT * FROM goal WHERE id = ?", arguments: [goalID]) else {
             throw ProgressFlowError.goalNotFound

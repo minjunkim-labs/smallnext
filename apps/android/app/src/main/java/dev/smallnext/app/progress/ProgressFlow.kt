@@ -573,7 +573,10 @@ class ProgressFlow private constructor(
             db.update("UPDATE suggestion_request SET answer = ? WHERE id = ?", answer, input.requestId)
             bumpRevision(db, goalId)
             // 질문에 답하는 요청에는 확인한 보충 내용도 담는다. 같은 요청의 수동 재시도도 다시 담도록 기록한다.
+            // 확인값 때문에 본문 상한을 넘으면 답이 막다른 길에 놓이지 않도록 확인값 없이 보낸다(질문 화면에는 확인값을 줄일 곳이 없다).
+            val revision = db.long("SELECT revision FROM goal WHERE id = ?", goalId)?.toInt() ?: fail(ProgressFlowException.Reason.GOAL_NOT_FOUND)
             val confirmed = loadSupplementalContext(db, goalId)?.confirmedText.orEmpty()
+                .takeIf { it.isNotBlank() && isSendable(makeRequest(db, goalId, revision, kind, it)) }.orEmpty()
             insertRequest(db, goalId, kind, confirmed).also {
                 // 보낼 수 없는 답은 저장하지 않는다. 예외로 트랜잭션을 되돌린다.
                 try {
@@ -656,7 +659,7 @@ class ProgressFlow private constructor(
      * 새 정보가 없거나 공백뿐이거나 되돌렸거나, 안내가 이미 지난 요청의 것이면 아무것도 보내지 않는다.
      * 보낼 전체 내용이 상한을 넘으면 [ProgressFlowException]을 던지고 저장한 내용·초안·안내를 그대로 둔다.
      * 확인값은 이 재제안, 질문의 답([answerQuestion]), 그 수동 재시도(마지막 요청이 그런 요청일 때의 실패 화면 재시도)에만 담는다. 그 밖의 요청에는 담지 않는다.
-     * 재시도에서 확인값이 커져 보낼 수 없으면 그 재제안 요청을 거두고 안내로 돌아가 확인값을 줄이게 한다(완료 기록·확인값·초안은 그대로).
+     * 재시도에서 확인값이 커져 보낼 수 없으면 그 재제안 요청을 거두고 안내로 돌아가 확인값을 줄이게 한다(완료 기록·확인값·초안은 그대로). 질문의 답 뒤 재시도처럼 돌아갈 안내가 없으면 확인값 없이 보낸다.
      */
     suspend fun retrySuggestion(expectedGoalId: Long? = null, expectedNoticeId: Long? = null) = serially {
         val screen = state.value.screen
@@ -667,7 +670,7 @@ class ProgressFlow private constructor(
             if (expectedNoticeId != null && expectedNoticeId != screen.notice.requestId) return@serially
             perform { db ->
                 if (!canRepropose(db, goalId, screen.notice.requestId)) return@perform null
-                // 확인값은 이 명시적 재제안에만 담는다. 이 요청과 그 수동 재시도를 재제안으로 기록한다.
+                // 확인값은 이 명시적 재제안에 담는다. 이 요청과 그 수동 재시도를 재제안으로 기록한다.
                 val confirmed = loadSupplementalContext(db, goalId)?.confirmedText.orEmpty()
                 insertRequest(db, goalId, screen.notice.requestKind, confirmed).also { requireSendable(it); markReproposal(db, goalId, it.id) }
             }
@@ -700,6 +703,7 @@ class ProgressFlow private constructor(
      * 실패 화면의 수동 재시도 요청을 만든다. 새 정보로 다시 제안한 요청([latestId]가 그 요청 ID일 때)의 재시도만 확인값을 다시 담고,
      * 그 밖의 요청에는 담지 않는다. 더 작게의 수동 재시도도 같다(일반 '더 작게'는 [latestId]가 재제안이 아니므로 빈 값이다).
      * 확인값이 커져 보낼 수 없으면 실패한 재제안 요청을 거두고 안내로 돌아가 [onTooLarge]를 부른다. 이때 null을 돌려준다.
+     * 안내 뒤에 정상으로 끝난 요청이 끼어 있어 돌아갈 수 없으면 확인값 없이 보낸다.
      */
     private fun insertRetry(db: SupportSQLiteDatabase, goalId: Long, kind: SuggestionKind, latestId: Long?, onTooLarge: () -> Unit): PendingSuggestion? {
         val context = loadSupplementalContext(db, goalId)
@@ -709,8 +713,9 @@ class ProgressFlow private constructor(
         if (!isSendable(makeRequest(db, goalId, revision, kind, confirmed))) {
             // 목표 문구를 늘려 확인값을 더는 보낼 수 없다. 실패 화면에는 확인값을 줄일 곳이 없으므로 재제안 요청을 거두고
             // 정보 부족 안내로 돌아가 '새 정보 추가'에서 줄이게 한다. 완료 기록과 확인값·초안은 그대로다.
+            // 안내 뒤에 정상으로 끝난 요청(질문 등)이 끼어 있으면 돌아갈 안내가 없다. 그때는 막다른 길을 피해 확인값 없이 다시 보낸다.
             val noticeId = context?.lastNotice?.requestId
-            if (noticeId == null || !withdrawReproposal(db, goalId, noticeId)) fail(ProgressFlowException.Reason.SUPPLEMENTAL_REQUEST_TOO_LARGE)
+            if (noticeId == null || !withdrawReproposal(db, goalId, noticeId)) return insertRequest(db, goalId, kind)
             onTooLarge()
             return null
         }
