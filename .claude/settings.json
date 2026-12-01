@@ -126,7 +126,13 @@
       "Bash(gh api *=@*.aws/*)",
       "Bash(gh api *--input*.aws/*)",
       "Bash(gh api *X DELETE*)",
-      "Bash(gh api *XDELETE*)"
+      "Bash(gh api *XDELETE*)",
+      "Bash(gh api *X=DELETE*)",
+      "Bash(gh api *X delete*)",
+      "Bash(gh api *Xdelete*)",
+      "Bash(gh api *X=delete*)",
+      "Bash(gh api *--method delete*)",
+      "Bash(gh api *--method=delete*)"
     ]
   }
 }
