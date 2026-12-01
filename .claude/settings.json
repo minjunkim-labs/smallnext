@@ -122,7 +122,9 @@
       "Bash(gh api *--input*.pem*)",
       "Bash(gh api *--input*.key*)",
       "Bash(gh api *--input*.p12*)",
-      "Bash(gh api *--input*.ssh/*)"
+      "Bash(gh api *--input*.ssh/*)",
+      "Bash(gh api *=@*.aws/*)",
+      "Bash(gh api *--input*.aws/*)"
     ]
   }
 }
