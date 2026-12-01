@@ -124,7 +124,9 @@
       "Bash(gh api *--input*.p12*)",
       "Bash(gh api *--input*.ssh/*)",
       "Bash(gh api *=@*.aws/*)",
-      "Bash(gh api *--input*.aws/*)"
+      "Bash(gh api *--input*.aws/*)",
+      "Bash(gh api *X DELETE*)",
+      "Bash(gh api *XDELETE*)"
     ]
   }
 }
