@@ -1,4 +1,16 @@
 {
+  "enabledPlugins": {
+    "mattpocock-skills@mattpocock": true
+  },
+  "extraKnownMarketplaces": {
+    "mattpocock": {
+      "source": {
+        "ref": "v1.3.2",
+        "repo": "mattpocock/skills",
+        "source": "github"
+      }
+    }
+  },
   "hooks": {
     "PreToolUse": [
       {
@@ -34,28 +46,11 @@
       }
     ]
   },
-  "extraKnownMarketplaces": {
-    "mattpocock": {
-      "source": {
-        "source": "github",
-        "repo": "mattpocock/skills",
-        "ref": "v1.3.2"
-      }
-    }
-  },
-  "enabledPlugins": {
-    "mattpocock-skills@mattpocock": true
-  },
   "permissions": {
     "allow": [],
     "ask": [
       "Bash(gh api *PullRequestAutoMerge*)",
       "Bash(gh api */merge*)",
-      "Bash(gh api *-X*)",
-      "Bash(gh api *--method*)",
-      "Bash(gh api *iX*)",
-      "Bash(gh api *=@*)",
-      "Bash(gh api *--input*)",
       "Bash(gh api */secrets*)",
       "Bash(gh api */variables*)",
       "Bash(gh api */hooks*)",
@@ -117,7 +112,17 @@
       "Bash(git push * *:main)",
       "Bash(git push * +main)",
       "Bash(gh pr merge)",
-      "Bash(git push)"
+      "Bash(git push)",
+      "Bash(gh api *=@*.env*)",
+      "Bash(gh api *=@*.pem*)",
+      "Bash(gh api *=@*.key*)",
+      "Bash(gh api *=@*.p12*)",
+      "Bash(gh api *=@*.ssh/*)",
+      "Bash(gh api *--input*.env*)",
+      "Bash(gh api *--input*.pem*)",
+      "Bash(gh api *--input*.key*)",
+      "Bash(gh api *--input*.p12*)",
+      "Bash(gh api *--input*.ssh/*)"
     ]
   }
 }
