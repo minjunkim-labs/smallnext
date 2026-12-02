@@ -1,0 +1,18 @@
+# repo-baseline 공통 파일. 저장소에서 고치지 않고 repo-baseline의 github/.gemini/config.yaml을 고친다.
+# 저장소에 .gemini/config.yaml이 이미 있으면 이 파일을 복사하지 않고 code_review.pull_request_opened 세 줄과 ignore_patterns만 합친다.
+# 근거(2026-12-01 확인): https://docs.cloud.google.com/gemini/docs/code-review/customize-repo-review
+# - code_review.pull_request_opened.code_review: 기본값 true. false면 PR이 열릴 때 리뷰하지 않는다.
+#   Gemini는 리뷰 앱이고 어려움 PR에서만 쓴다(POLICY §3). 트리거는 `baseline.py cross-review <PR> --app gemini`로 단다.
+#   자동 리뷰를 끈 뒤에도 트리거 `/gemini review`가 동작한다는 문장은 그 페이지에 없어 확인하지 못했다.
+# - pull_request_opened.summary·help: 기본값 false. 기본값이 바뀌어도 꺼지도록 적어 둔다.
+# - 저장소의 config.yaml은 Google Cloud 콘솔의 연결(여러 저장소 묶음) 설정보다 우선한다.
+# - ignore_patterns: glob 목록이다. 관리 사본(스킬, `.baseline/`)은 소비 레포가 고칠 수 없어서 지적이 달려도 스레드만 남는다.
+code_review:
+  pull_request_opened:
+    help: false
+    summary: false
+    code_review: false
+ignore_patterns:
+  - ".claude/skills/**"
+  - ".agents/skills/**"
+  - ".baseline/**"
