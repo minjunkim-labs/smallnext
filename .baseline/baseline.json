@@ -441,6 +441,12 @@
     ".claude/skills/reflect/SKILL.md": {
       "sha256": "6f6952f91514dc86257830da93a446c732a1af906f6acd5e5783dc587a29031e"
     },
+    ".claude/skills/reframe/LICENSE": {
+      "sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"
+    },
+    ".claude/skills/reframe/SKILL.md": {
+      "sha256": "1e2e8a11da838c9169dae6fb71257041cf4e91d58862d1629354648b9bd458f3"
+    },
     ".claude/skills/research/LICENSE": {
       "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     },
@@ -667,7 +673,7 @@
       "sha256": "be9bb5adbfed5a924d05625197af43dcd48aef4099b264d1fef58c580db5494b"
     },
     "AGENTS.md": {
-      "block_sha256": "6f6baacc1beeeac6a91e6613cfdb4330063f3375efe3b5fc7a65fda861cfd19c"
+      "block_sha256": "1f54e797b2562b8fb5f77b84b1213bd4f634d6956acc0779f00706cb94c0ffab"
     },
     "CLAUDE.md": {
       "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"
@@ -691,5 +697,5 @@
   "profiles": [
     "ops"
   ],
-  "version": "2.5.0"
+  "version": "2.6.0"
 }
