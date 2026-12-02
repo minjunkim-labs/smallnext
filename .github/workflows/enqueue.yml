@@ -45,7 +45,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # GitHub starts no workflow for an event made with GITHUB_TOKEN, so a PR this job queues with it never gets its
+      # `merge_group` CI run and leaves the queue at the check timeout. The queue call alone uses a GitHub App token;
+      # the checks and the answer comment keep the Actions bot, whose answer the cloud session waits for.
+      # Setup: repo-baseline github/README.md「큐 토큰」. Without the ENQUEUE_APP_CLIENT_ID variable the step
+      # is skipped and the job falls back to GITHUB_TOKEN (the answer says so). A failed token still gets an answer.
+      - name: queue token
+        id: queue-token
+        if: vars.ENQUEUE_APP_CLIENT_ID != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.ENQUEUE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.ENQUEUE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-merge-queues: write
       - name: enqueue
         env:
           GH_TOKEN: ${{ github.token }}
+          BASELINE_QUEUE_TOKEN: ${{ steps.queue-token.outputs.token }}
+          QUEUE_TOKEN_OUTCOME: ${{ steps.queue-token.outcome }}
         run: python3 -I .baseline/baseline.py enqueue-comment
