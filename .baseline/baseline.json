@@ -1,5 +1,8 @@
 {
   "managed": {
+    ".claude/agents/comment-sicko.md": {
+      "sha256": "0fb37221ab2a9159714d38f1528898e82b9758b5750f244bbe2e575bb593a1de"
+    },
     ".claude/hooks/allow_enqueue.py": {
       "sha256": "55b4aeb5b60231948c9f6fe5190878ce9955114d4a8d87e55be33d9f27f3b5e7"
     },
@@ -673,7 +676,7 @@
       "sha256": "be9bb5adbfed5a924d05625197af43dcd48aef4099b264d1fef58c580db5494b"
     },
     "AGENTS.md": {
-      "block_sha256": "1f54e797b2562b8fb5f77b84b1213bd4f634d6956acc0779f00706cb94c0ffab"
+      "block_sha256": "a20377d2e76a91262d40ad8bfb088931ab3dddf6268c3ad0947d206905733878"
     },
     "CLAUDE.md": {
       "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"
@@ -697,5 +700,5 @@
   "profiles": [
     "ops"
   ],
-  "version": "2.6.0"
+  "version": "2.7.0"
 }
