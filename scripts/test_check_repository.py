@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from check_repository import ROOT, codeql_source_drift, crlf_paths, validate_flags
+from check_repository import ROOT, codeql_source_drift, crlf_paths, trailing_whitespace_lines, validate_flags
 
 
 class CrlfPathsTests(unittest.TestCase):
@@ -38,6 +38,14 @@ class CrlfPathsTests(unittest.TestCase):
         (self.root / "ok.txt").write_bytes(b"a\nb\n")
         (self.root / "fixture.pdf").write_bytes(b"%PDF\r\n")
         self.assertEqual(crlf_paths(self.root), ["notes.txt"])
+
+
+class TrailingWhitespaceTest(unittest.TestCase):
+    def test_line_separator_inside_a_line_is_not_a_line_end(self):
+        self.assertEqual(trailing_whitespace_lines("a \u2028b\n\x0b \x0c\nc\n"), [])
+
+    def test_real_trailing_whitespace_is_reported_and_cr_is_not_whitespace(self):
+        self.assertEqual(trailing_whitespace_lines("ok\nbad \nbad\t\ncrlf\r\n"), [2, 3])
 
 
 class FlagsTest(unittest.TestCase):
