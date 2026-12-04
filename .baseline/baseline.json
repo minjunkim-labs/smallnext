@@ -676,13 +676,13 @@
       "sha256": "be9bb5adbfed5a924d05625197af43dcd48aef4099b264d1fef58c580db5494b"
     },
     "AGENTS.md": {
-      "block_sha256": "a20377d2e76a91262d40ad8bfb088931ab3dddf6268c3ad0947d206905733878"
+      "block_sha256": "c39c4b23a5a7294660ad92cc60063d48616234393924f4f21961021a79bc9fc9"
     },
     "CLAUDE.md": {
       "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"
     },
     "REVIEW.md": {
-      "block_sha256": "1d9fd522e56e04b807d74b6f807e8e2712ecb2ec2c3a8c83fc7eaabcdac7d9bc"
+      "block_sha256": "e8b5ff6f2d5e6ef60d9a9163ee83aded14a5856217eca8eee3c839ef8ebd994b"
     },
     "docs/agents/LICENSE": {
       "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
@@ -700,5 +700,5 @@
   "profiles": [
     "ops"
   ],
-  "version": "2.7.0"
+  "version": "2.8.1"
 }
