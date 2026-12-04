@@ -107,10 +107,18 @@ jobs:
           # Docs checked 2026-12-04: https://code.claude.com/docs/en/settings (Settings precedence, Change a setting for one session);
           # action src/github/operations/restore-config.ts at the pinned SHA.
           # Review only: the Claude GitHub app can write, so deny editing and committing (docs/security.md, 2026-12-03).
+          # The action leaves the app token in .git/config (origin URL) unless allowed_non_write_users or allowed_bots is set, and
+          # neither can be used here (the first turns the subprocess scrub on, see above; use_commit_signing does not avoid it:
+          # src/github/operations/git-config.ts replaceCheckoutCredentials at the pinned SHA). Tag mode allows Read, Grep and Glob
+          # (src/modes/tag/index.ts), so deny them on .git and deny the Bash forms that print the file or the URL. Read deny rules
+          # also cover Grep and Glob (best effort) and cat/head/tail/sed in Bash; a Grep(...) or Glob(...) rule would match nothing.
+          # `git -C`/`git -c` are denied because a Bash rule does not match those forms of `git config`. Tried 2026-12-04 on Claude Code
+          # 2.1.336 with a fake token in .git/config: Read, Grep, cat, sed, awk, grep -r, git remote -v and git config were refused.
+          # Docs checked 2026-12-04: https://code.claude.com/docs/en/permissions (Read and Edit, What a Bash rule doesn't match).
           claude_args: >-
             --permission-mode dontAsk
             --settings '{"disableAllHooks": true}'
-            --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,mcp__github_file_ops,Bash(git add:*),Bash(git rm:*),Bash(git commit:*),Bash(git push:*)"
+            --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,mcp__github_file_ops,Bash(git add:*),Bash(git rm:*),Bash(git commit:*),Bash(git push:*),Read(**/.git/**),Read(//**/.git/**),Bash(git config:*),Bash(git remote:*),Bash(git -C:*),Bash(git -c:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(egrep:*),Bash(fgrep:*),Bash(rg:*)"
       # always(): written even when checkout or the action failed. The action can exit 0 without running Claude (fork
       # PRs, workflow validation mismatch), so only its `conclusion` output `success` counts as completed.
       - name: State comment for the head
