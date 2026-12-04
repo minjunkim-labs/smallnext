@@ -78,9 +78,23 @@ jobs:
       - name: Claude review
         id: claude
         if: ${{ steps.access.outputs.write == 'true' && steps.current.outputs.same == 'true' }}
+        # Without this, read-only Bash (`env`, `cat /proc/self/environ`) still runs under dontAsk, so a prompt injection in a public
+        # comment could read CLAUDE_CODE_OAUTH_TOKEN from the Claude process environment and post it back encoded. "1" makes Claude
+        # Code strip credentials from the environments of its subprocesses (Bash commands, hooks, stdio MCP servers); it keeps GitHub
+        # tokens, which the job's permissions already bound. The action reads this step env (action.yml at the pinned SHA:
+        # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: ${{ env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB || ... }}) and sets it itself only with
+        # allowed_non_write_users, which this workflow does not use. Best-effort, not a boundary (action docs/security.md).
+        # Docs checked 2026-12-04: https://code.claude.com/docs/en/env-vars (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB) and
+        # https://github.com/anthropics/claude-code-action/blob/79726e053e92242dd7646f03bbe761ca2a2a6aa6/docs/security.md
+        env: {"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"}
         uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Only the verified commenter's comments go into the prompt, so another user's public comment cannot inject instructions
+          # (action.yml input include_comments_by_actor: "Comma-separated list of actor usernames to INCLUDE in comments";
+          # docs/security.md: "On public repos, you can also use `include_comments_by_actor` to allowlist which users' comments are
+          # passed to Claude"). Docs checked 2026-12-04, pinned SHA 79726e0.
+          include_comments_by_actor: ${{ github.event.comment.user.login }}
           # --permission-mode dontAsk: a review needs only reads and the action's allowed comment tool, so every call that would
           # need approval is denied. Without it the action starts in auto mode, where a safety review (not a rule) decides calls the
           # deny list misses (action docs/usage.md "Permission Mode", src/modes/permission-mode.ts and src/modes/tag/index.ts at
