@@ -7,6 +7,7 @@
 # (id-token: write for the Claude GitHub app's OIDC login, claude_code_oauth_token from `claude setup-token`,
 # only users with write access can trigger it, comments appear as claude[bot]).
 # An issue_comment run uses the workflow file on the default branch, so a PR cannot change what reviews it.
+# Permission mode and settings checked 2026-12-04 (see the Claude review step for the sources).
 name: claude-review
 
 on:
@@ -19,6 +20,7 @@ jobs:
   review:
     # Only a PR comment that starts with the trigger, from the owner, an organization member or a collaborator
     # (the same rule enqueue.yml applies). Without the author check anyone can start a run by commenting.
+    # MEMBER and COLLABORATOR do not guarantee write access, so the first step checks it again.
     if: >-
       ${{ github.event.issue.pull_request
       && startsWith(github.event.comment.body, '@claude review')
@@ -34,6 +36,22 @@ jobs:
       issues: write
       id-token: write       # the action's OIDC login to the Claude GitHub app
     steps:
+      # The action itself refuses a commenter without write access, but then the always() state comment below would still
+      # write `failed` for the head and `cross-review` would count Claude as failed. Same lookup as `baseline.py enqueue-comment`
+      # (collaborators/<login>/permission, admin or write; maintain reports as write, triage as read).
+      # Docs checked 2026-12-04: https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user
+      # and https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps (Metadata: read, installation
+      # tokens allowed; GITHUB_TOKEN is one). The permissions block has no metadata key, and the docs do not say this job's
+      # token holds Metadata: read; not run in a real repository yet. A failed lookup counts as no write access (nothing runs).
+      - name: Commenter has write access
+        id: access
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.event.comment.user.login }}
+        run: |
+          perm=$(gh api "repos/$REPO/collaborators/$ACTOR/permission" --jq .permission) || perm=none
+          case "$perm" in admin|write) echo "write=true" >> "$GITHUB_OUTPUT" ;; *) echo "write=false" >> "$GITHUB_OUTPUT" ;; esac
       # The head is the one `cross-review` wrote in the marker (head=) of the trigger comment, not the PR head at run time.
       - name: Head from the trigger comment
         id: head
@@ -59,23 +77,31 @@ jobs:
           [ -n "$SHA" ] && [ "$now" = "$SHA" ] && echo "same=true" >> "$GITHUB_OUTPUT" || echo "same=false" >> "$GITHUB_OUTPUT"
       - name: Claude review
         id: claude
-        if: ${{ steps.current.outputs.same == 'true' }}
+        if: ${{ steps.access.outputs.write == 'true' && steps.current.outputs.same == 'true' }}
         uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          # Turn off project hooks. On a PR the action restores .claude/ from the base branch, but the base's hooks (the Stop hook
-          # runs .baseline/baseline.py) still run PR code from the checkout with the token and the writable app token.
-          # The action writes this input to the user settings; project settings come from the base, so the PR cannot turn it back on.
-          # Sources checked 2026-12-04: action src/github/operations/restore-config.ts and base-action/src/setup-claude-code-settings.ts
-          # at the pinned SHA, code.claude.com/docs/en/hooks and docs/en/settings-reference (`disableAllHooks`).
-          settings: '{"disableAllHooks": true}'
+          # --permission-mode dontAsk: a review needs only reads and the action's allowed comment tool, so every call that would
+          # need approval is denied. Without it the action starts in auto mode, where a safety review (not a rule) decides calls the
+          # deny list misses (action docs/usage.md "Permission Mode", src/modes/permission-mode.ts and src/modes/tag/index.ts at
+          # the pinned SHA: the action puts its mode first and the last --permission-mode in claude_args wins). dontAsk still runs
+          # the action's --allowedTools (Read, Grep, Glob, LS, the comment and CI MCP tools) and read-only Bash such as git diff.
+          # Docs checked 2026-12-04: https://code.claude.com/docs/en/permission-modes (dontAsk).
+          # --settings turns off project hooks. On a PR the action restores .claude/ from the base branch, but the base's hooks (the
+          # Stop hook runs .baseline/baseline.py) still run PR code from the checkout with the token and the writable app token.
+          # The `settings` input would be written to the user settings, which project and local settings override (a
+          # `"disableAllHooks": false` there wins); --settings sits above user, project and local settings and below managed ones.
+          # Docs checked 2026-12-04: https://code.claude.com/docs/en/settings (Settings precedence, Change a setting for one session);
+          # action src/github/operations/restore-config.ts at the pinned SHA.
           # Review only: the Claude GitHub app can write, so deny editing and committing (docs/security.md, 2026-12-03).
           claude_args: >-
+            --permission-mode dontAsk
+            --settings '{"disableAllHooks": true}'
             --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,mcp__github_file_ops,Bash(git add:*),Bash(git rm:*),Bash(git commit:*),Bash(git push:*)"
       # always(): written even when checkout or the action failed. The action can exit 0 without running Claude (fork
       # PRs, workflow validation mismatch), so only its `conclusion` output `success` counts as completed.
       - name: State comment for the head
-        if: ${{ always() && steps.head.outputs.sha != '' }}
+        if: ${{ always() && steps.access.outputs.write == 'true' && steps.head.outputs.sha != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
