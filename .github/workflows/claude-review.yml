@@ -78,22 +78,21 @@ jobs:
       - name: Claude review
         id: claude
         if: ${{ steps.access.outputs.write == 'true' && steps.current.outputs.same == 'true' }}
-        # Without this, read-only Bash (`env`, `cat /proc/self/environ`) still runs under dontAsk, so a prompt injection in a public
-        # comment could read CLAUDE_CODE_OAUTH_TOKEN from the Claude process environment and post it back encoded. "1" makes Claude
-        # Code strip credentials from the environments of its subprocesses (Bash commands, hooks, stdio MCP servers); it keeps GitHub
-        # tokens, which the job's permissions already bound. The action reads this step env (action.yml at the pinned SHA:
-        # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: ${{ env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB || ... }}) and sets it itself only with
-        # allowed_non_write_users, which this workflow does not use. Best-effort, not a boundary (action docs/security.md).
-        # Docs checked 2026-12-04: https://code.claude.com/docs/en/env-vars (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB) and
-        # https://github.com/anthropics/claude-code-action/blob/79726e053e92242dd7646f03bbe761ca2a2a6aa6/docs/security.md
-        env: {"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"}
+        # No CLAUDE_CODE_SUBPROCESS_ENV_SCRUB here. With it, Claude Code 2.1.335 (the version the pinned action installs,
+        # src/entrypoints/run.ts) refuses to start without bubblewrap, which the ubuntu-24.04 image does not have (the action
+        # installs it only with allowed_non_write_users), and it forces the permission mode to default over dontAsk.
+        # Under dontAsk, `env`, `printenv` and reads of /proc/self/environ or /proc/<pid> are denied, and Read and Grep refuse
+        # /proc files (tried 2026-12-04 on Claude Code 2.1.336, not on a runner). The OAuth token and the app token
+        # (contents: write, src/github/token.ts) stay in Claude's environment; that is the remaining risk.
         uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          # Only the verified commenter's comments go into the prompt, so another user's public comment cannot inject instructions
-          # (action.yml input include_comments_by_actor: "Comma-separated list of actor usernames to INCLUDE in comments";
+          # Only the verified commenter's comments, reviews and inline review comments go into the prompt, so another user's
+          # public comment cannot inject instructions (src/github/data/fetcher.ts; the PR body and diff are not filtered, and on a
+          # same-repo PR only a user with write access wrote them, as the action refuses fork PRs). action.yml input
+          # include_comments_by_actor: "Comma-separated list of actor usernames to INCLUDE in comments";
           # docs/security.md: "On public repos, you can also use `include_comments_by_actor` to allowlist which users' comments are
-          # passed to Claude"). Docs checked 2026-12-04, pinned SHA 79726e0.
+          # passed to Claude". Docs checked 2026-12-04, pinned SHA 79726e0.
           include_comments_by_actor: ${{ github.event.comment.user.login }}
           # --permission-mode dontAsk: a review needs only reads and the action's allowed comment tool, so every call that would
           # need approval is denied. Without it the action starts in auto mode, where a safety review (not a rule) decides calls the
