@@ -114,11 +114,14 @@ jobs:
           # also cover Grep and Glob (best effort) and cat/head/tail/sed in Bash; a Grep(...) or Glob(...) rule would match nothing.
           # `git -C`/`git -c` are denied because a Bash rule does not match those forms of `git config`. Tried 2026-12-04 on Claude Code
           # 2.1.336 with a fake token in .git/config: Read, Grep, cat, sed, awk, grep -r, git remote -v and git config were refused.
+          # dontAsk's built-in read-only list still ran `git ls-remote --get-url`, so `git ls-remote` is denied too; git with global
+          # options (`git --no-pager ...`) and other .git readers (less, od, base64, diff, find -exec) were already refused, and
+          # `git diff`, `git log`, `git status`, `git show` still run (same day and version).
           # Docs checked 2026-12-04: https://code.claude.com/docs/en/permissions (Read and Edit, What a Bash rule doesn't match).
           claude_args: >-
             --permission-mode dontAsk
             --settings '{"disableAllHooks": true}'
-            --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,mcp__github_file_ops,Bash(git add:*),Bash(git rm:*),Bash(git commit:*),Bash(git push:*),Read(**/.git/**),Read(//**/.git/**),Bash(git config:*),Bash(git remote:*),Bash(git -C:*),Bash(git -c:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(egrep:*),Bash(fgrep:*),Bash(rg:*)"
+            --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,mcp__github_file_ops,Bash(git add:*),Bash(git rm:*),Bash(git commit:*),Bash(git push:*),Read(**/.git/**),Read(//**/.git/**),Bash(git config:*),Bash(git remote:*),Bash(git ls-remote:*),Bash(git -C:*),Bash(git -c:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(egrep:*),Bash(fgrep:*),Bash(rg:*)"
       # always(): written even when checkout or the action failed. The action can exit 0 without running Claude (fork
       # PRs, workflow validation mismatch), so only its `conclusion` output `success` counts as completed.
       - name: State comment for the head
