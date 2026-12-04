@@ -63,6 +63,12 @@ jobs:
         uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Turn off project hooks. On a PR the action restores .claude/ from the base branch, but the base's hooks (the Stop hook
+          # runs .baseline/baseline.py) still run PR code from the checkout with the token and the writable app token.
+          # The action writes this input to the user settings; project settings come from the base, so the PR cannot turn it back on.
+          # Sources checked 2026-12-04: action src/github/operations/restore-config.ts and base-action/src/setup-claude-code-settings.ts
+          # at the pinned SHA, code.claude.com/docs/en/hooks and docs/en/settings-reference (`disableAllHooks`).
+          settings: '{"disableAllHooks": true}'
           # Review only: the Claude GitHub app can write, so deny editing and committing (docs/security.md, 2026-12-03).
           claude_args: >-
             --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,mcp__github_file_ops,Bash(git add:*),Bash(git rm:*),Bash(git commit:*),Bash(git push:*)"
