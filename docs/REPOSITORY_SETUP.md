@@ -11,7 +11,8 @@
 실제 외부 반영·CI·독립 리뷰·Draft 실행 상태는 [검증 보고서](PR_QUALITY_VALIDATION.md)를 따른다.
 
 아래 자동 리뷰 설명과 연결 절차는 이전 운영 방식의 근거다. 다시 활성화하는 지시가 아니다.
-현재는 Claude workflow를 제거한다. 남은 helper와 보안 검사는 과거 계약의 회귀 근거로 보존한다.
+옛 Claude workflow는 제거했다. 남은 helper와 보안 검사는 과거 계약의 회귀 근거로 보존한다.
+지금의 [Claude 리뷰 workflow](../.github/workflows/claude-review.yml)는 repo-baseline 사본이다. 어려움 PR의 다른 모델 패밀리 리뷰에서 `cross-review`가 단 `@claude review` 댓글로만 돈다. 설정은 repo-baseline `github/README.md` 「Claude 리뷰 설정」을 따른다.
 
 ## GitHub 서버 기준선
 
@@ -95,7 +96,7 @@ GitHub Actions 토큰이 쓴 댓글은 다른 워크플로의 트리거가 되�
 - main push와 main 대상 PR에서 Repository checks를 실행합니다.
 - Repository hygiene 검사는 UTF-8, 줄 끝, 공백, 로컬 문서 링크, Action 커밋 고정을 확인합니다.
 - CI 기본 권한은 read입니다. 자동 승인 기능은 사용하지 않습니다.
-- 기본 허용 Action은 GitHub 공식 소유 Action입니다. 현재 workflow에는 외부 Action 예외가 없습니다.
+- 기본 허용 Action은 GitHub 공식 소유 Action입니다. 외부 Action 예외는 Claude 리뷰 workflow가 쓰는 Action뿐이고, 목록은 [repository-settings.json](../.github/repository-settings.json)의 `allowed_actions.patterns_allowed`입니다.
 - 저장소 정책에서 Action 전체 커밋 SHA 고정을 요구합니다.
 - Dependabot은 GitHub Actions 업데이트를 매주 확인합니다.
 - Dependabot 취약점 알림과 자동 보안 수정 기능을 켰습니다.
@@ -105,8 +106,8 @@ GitHub Actions 토큰이 쓴 댓글은 다른 워크플로의 트리거가 되�
 
 ## Action 허용 목록
 
-GitHub 소유 Action 허용과 전체 SHA 강제는 유지합니다. 검증한 현재 workflow는 GitHub 소유 Action과 같은 저장소의 재사용 workflow만 사용합니다.
-제거한 Claude workflow의 `base-action`과 그 내부 Bun 설치 Action은 서버 예외에서 제거했습니다. 과거 설치 기록은 아래에 보존하지만 재활성화 지시가 아닙니다.
+GitHub 소유 Action 허용과 전체 SHA 강제는 유지합니다. 현재 workflow는 GitHub 소유 Action, 같은 저장소의 재사용 workflow, Claude 리뷰 workflow의 `anthropics/claude-code-action`(전체 SHA 고정)을 사용합니다. 서버 허용 목록은 이 Action과 그 Action이 안에서 부르는 Action을 `patterns_allowed`에 둡니다.
+제거한 옛 Claude workflow의 `base-action`과 그 내부 Bun 설치 Action은 서버 예외에서 제거했습니다. 과거 설치 기록은 아래에 보존하지만 재활성화 지시가 아닙니다.
 새 외부 Action을 도입할 때는 직접·간접 의존성과 출처·SHA·권한을 검토한 뒤 서버 허용 목록과 기준선을 함께 갱신합니다.
 
 ## 과거 최초 연결: 수동 설정
