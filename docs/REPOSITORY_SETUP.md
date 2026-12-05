@@ -13,6 +13,7 @@
 아래 자동 리뷰 설명과 연결 절차는 이전 운영 방식의 근거다. 다시 활성화하는 지시가 아니다.
 옛 Claude workflow는 제거했다. 남은 helper와 보안 검사는 과거 계약의 회귀 근거로 보존한다.
 지금의 [Claude 리뷰 workflow](../.github/workflows/claude-review.yml)는 repo-baseline 사본이다. 어려움 PR의 다른 모델 패밀리 리뷰에서 `cross-review`가 단 `@claude review` 댓글로만 돈다. 설정은 repo-baseline `github/README.md` 「Claude 리뷰 설정」을 따른다.
+[머지 큐 이탈 알림 workflow](../.github/workflows/merge-queue-dequeued.yml)는 PR이 큐에서 빠진 이유를 PR에 댓글로 남기는 repo-baseline v2.8.2 사본이다. 아직 실제로 돌려 보지 않았다.
 
 ## GitHub 서버 기준선
 
