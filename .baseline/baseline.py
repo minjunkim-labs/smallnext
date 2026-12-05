@@ -22,7 +22,7 @@ import tempfile
 import time
 from urllib.parse import quote
 
-VERSION = "2.8.1"
+VERSION = "2.8.4"
 START, END = b"<!-- baseline:start -->\n", b"<!-- baseline:end -->\n"
 ENV_IGNORE = (".env", ".env.*", "!.env.example", "*.pem", "*.key", "*.p12")  # the v1 core gitignore had the same
 ENV_SAMPLES = (".env", ".env.local", "a.pem", "a.key", "a.p12")
@@ -61,7 +61,7 @@ OLD_ASK = (
 # sha256 nothing, block_sha256 all but the managed block, prefix_sha256 the lines below the source's
 # lines at the top, seed_sha256 everything (written only when missing, never checked or upgraded).
 MANAGED = {
-    ".gitattributes": {"prefix_sha256": "d60f352d0db1404c70afb4bb8b2ca3fd1c610572aa40720e8a0b7baa7885418c"},
+    ".gitattributes": {"prefix_sha256": "f01ccd20df59eeae0218ed8481f7f5674731d2f9ff22a8c0b7f0193359bc3f8b"},
     "AGENTS.md": {"block_sha256": "c39c4b23a5a7294660ad92cc60063d48616234393924f4f21961021a79bc9fc9"},
     "CLAUDE.md": {"sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"},
     "REVIEW.md": {"block_sha256": "e8b5ff6f2d5e6ef60d9a9163ee83aded14a5856217eca8eee3c839ef8ebd994b"},
@@ -519,8 +519,7 @@ def core_files(commands):
     files.update({rel: source(rel).read_bytes() for rel in MANAGED if rel.startswith(SKILLS)})
     files[".baseline/baseline.py"] = Path(__file__).read_bytes()
     # core/ holds a placeholder pin, so a change to this script never has to touch core/.claude/settings.json.
-    files[".claude/settings.json"] = re.sub(rb'("--sha256",\s*")[0-9a-f]{64}"', b'\\g<1>' + sha256(files[".baseline/baseline.py"]).encode()
-                                            + b'"', files[".claude/settings.json"])
+    files[".claude/settings.json"] = pin_settings(files[".claude/settings.json"], sha256(files[".baseline/baseline.py"]))
     files[".baseline/commands.json"] = dump_json(commands)
     files[".baseline/baseline.json"] = dump_json({"version": VERSION, "profiles": [], "managed": MANAGED})
     return files
@@ -863,8 +862,13 @@ def migrate_plan(target):
             notes.append(f"{rel}: 코어 판과 다르다. 시작 파일이라 저장소 판을 둔다")
         elif kind_of(rel) == "prefix_sha256":
             if after_prefix(old, MANAGED[rel]["prefix_sha256"]) is None:
-                writes[rel] = data + old
-                notes.append(f"{rel}: 맨 앞에 코어 줄을 넣는다. `git add --renormalize .`로 줄 끝을 다시 맞춰 커밋한다")
+                first = data.splitlines(keepends=True)[0]  # the line-ending rule: already there means no renormalize
+                if old.startswith(first):
+                    writes[rel] = data + old[len(first):]
+                    notes.append(f"{rel}: 코어 줄 아래에 이 판의 코어 줄을 더한다")
+                else:
+                    writes[rel] = data + old
+                    notes.append(f"{rel}: 맨 앞에 코어 줄을 넣는다. `git add --renormalize .`로 줄 끝을 다시 맞춰 커밋한다")
         elif kind_of(rel) == "block_sha256":
             new = with_block(old, data)
             if new is None:
@@ -987,6 +991,23 @@ def coderabbit_problems(root):
     return []
 
 
+CI_CHECK = re.compile(r"\s*(?:-\s*)?(?:run:\s*)?python3 -I \.baseline/baseline\.py check\s*(?:#.*)?")
+
+
+def ci_check_problems(root):
+    """`.github/workflows/ci.yml` must still run `check`. A text match on one line, no YAML; no ci.yml (not on GitHub) is skipped."""
+    rel = ".github/workflows/ci.yml"
+    if not ((root / rel).exists() or linked(root, rel)):
+        return []
+    try:
+        lines = read_file(root, rel).decode("utf-8", "replace").splitlines()
+    except OSError as error:
+        return [f"{rel}: {error}"]
+    if any(CI_CHECK.fullmatch(line) for line in lines):
+        return []
+    return [f"{rel}: `python3 -I .baseline/baseline.py check`를 도는 단계가 없다. github/ci.yml의 check 단계를 되살린다"]
+
+
 def cmd_check(args):
     root = repo_root()
     problems = []
@@ -1047,6 +1068,7 @@ def cmd_check(args):
                 rel = Path(folder, entry).relative_to(root).as_posix()
                 if rel not in MANAGED:
                     problems.append(f"{rel}: 이 판의 스킬 사본에 없는 파일이다")
+    problems += ci_check_problems(root)
     commands, command_problems = load_commands(root)
     problems += command_problems
     if commands is not None:
@@ -1226,6 +1248,13 @@ def pages(path, key=None):
 
 
 def contents(repo, rel, ref):
+    if repo == BASELINE_REPO and ref in GIT_TAGS:  # the tag was read over git: so are its files
+        run = bare_git(GIT_TAGS[ref], "cat-file", "blob", f"{ref}:{rel}", check=False)
+        if run.returncode:
+            return None
+        if len(run.stdout) > MAX_READ:
+            raise OSError(f"{rel}: {MAX_READ}바이트를 넘는다")
+        return run.stdout
     return gh_api(f"repos/{repo}/contents/{quote(rel)}?ref={quote(ref)}", raw=True)
 
 
@@ -1322,8 +1351,57 @@ def replace_block(data, inner):
     return b"".join(lines[:start + 1]) + inner + b"".join(lines[end:])
 
 
+GIT_TAGS = {}  # commit SHA -> bare clone of BASELINE_REPO that holds it (set by git_tag)
+
+
+def bare_git(git_dir, *args, check=True):
+    """git in a bare repo with no login or prompt: the public repo needs none."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_LITERAL_PATHSPECS="1")
+    try:  # credential.helper= : an empty list, so no token or login goes with the request
+        run = subprocess.run(["git", "-c", "credential.helper=", "--git-dir", git_dir, *args],
+                             capture_output=True, env=env, timeout=120)
+    except subprocess.TimeoutExpired as error:
+        raise OSError(f"git {args[0]}: 120초 안에 끝나지 않았다") from error
+    if check and run.returncode:
+        raise OSError(f"git {args[0]} {BASELINE_REPO}: {run.stderr.decode('utf-8', 'replace').strip()}")
+    return run
+
+
+def git_tag(tag):
+    """tag_commit over anonymous git, for a session whose GitHub API scope leaves out BASELINE_REPO.
+    The tag's commit from ls-remote must be the one fetched, and main must hold it (the REST path's checks)."""
+    import atexit
+    git_dir = tempfile.mkdtemp(prefix="baseline-tag-")
+    atexit.register(shutil.rmtree, git_dir, True)
+    bare_git(git_dir, "init", "-q", "--bare")
+    url = f"{GIT_HOST}/{BASELINE_REPO}.git"
+    bare_git(git_dir, "remote", "add", "origin", url)
+    listed = bare_git(git_dir, "ls-remote", "origin", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}").stdout.decode()
+    refs = dict(line.split("\t")[::-1] for line in listed.splitlines())
+    want = refs.get(f"refs/tags/{tag}^{{}}") or refs.get(f"refs/tags/{tag}")  # a tag only: a branch can share the name
+    if not want:
+        raise OSError(f"태그 {tag}가 {BASELINE_REPO}에 없다")
+    bare_git(git_dir, "fetch", "-q", "--no-tags", "--filter=blob:none", "origin",
+             f"+refs/tags/{tag}:refs/tags/{tag}", "+refs/heads/main:refs/heads/main")
+    sha = bare_git(git_dir, "rev-parse", f"refs/tags/{tag}^{{commit}}").stdout.decode().strip()
+    if sha != want:
+        raise OSError(f"태그 {tag}: ls-remote의 커밋 {want}과 받은 커밋 {sha}가 다르다")
+    if bare_git(git_dir, "merge-base", "--is-ancestor", sha, "refs/heads/main", check=False).returncode:
+        raise OSError(f"태그 {tag}가 {BASELINE_REPO} main에 없는 커밋이다")
+    GIT_TAGS[sha] = git_dir
+    return sha
+
+
 def tag_commit(tag):
-    """Commit SHA of a tag that main already holds."""
+    """Commit SHA of a tag that main already holds: REST, or git when REST refuses (#344)."""
+    try:
+        return rest_tag_commit(tag)
+    except (OSError, KeyError, TypeError) as error:
+        print(f"{BASELINE_REPO} REST 읽기 실패, git으로 읽는다: {error}", file=sys.stderr)
+        return git_tag(tag)
+
+
+def rest_tag_commit(tag):
     target = gh_api(f"repos/{BASELINE_REPO}/git/ref/tags/{tag}")["object"]
     if target["type"] == "tag":
         target = gh_api(f"repos/{BASELINE_REPO}/git/tags/{target['sha']}")["object"]
@@ -1352,7 +1430,8 @@ def pristine_block_file(rel, version, want):
         raise OSError(f"{rel}: 원본 관리 블록을 읽지 못했다")
     return data
 
-PIN = re.compile(rb'("--sha256",\s*")[0-9a-f]{64}"')
+# Only the managed hook's pin: a project hook with the same arguments keeps its own hash (#299).
+PIN = re.compile(rb'("\$\{CLAUDE_PROJECT_DIR\}/\.claude/hooks/allow_enqueue\.py",\s*"--sha256",\s*")[0-9a-f]{64}"')
 
 
 def pin_settings(data, pin):
@@ -1612,16 +1691,10 @@ def upgrade_problem(paths, old, new):
         return "판을 올리지 않는다"
     tag = TAG.format(after["version"])
     try:  # a tag only (a branch can have the same name), and one that main already holds
-        target = gh_api(f"repos/{BASELINE_REPO}/git/ref/tags/{tag}")["object"]
-        if target["type"] == "tag":
-            target = gh_api(f"repos/{BASELINE_REPO}/git/tags/{target['sha']}")["object"]
-        if target["type"] != "commit":
-            return f"태그 {tag}가 커밋을 가리키지 않는다"
-        if gh_api(f"repos/{BASELINE_REPO}/compare/{target['sha']}...main")["status"] not in ("ahead", "identical"):
-            return f"태그 {tag}가 {BASELINE_REPO} main에 없는 커밋이다"
+        sha = tag_commit(tag)
     except (OSError, KeyError, TypeError) as error:
         return f"태그 {tag}를 읽지 못했다: {error}"
-    source = contents(BASELINE_REPO, "baseline.py", target["sha"])
+    source = contents(BASELINE_REPO, "baseline.py", sha)
     managed = embedded_managed(source) if source is not None else None
     if managed is None:
         return f"{BASELINE_REPO}의 태그 {tag}에서 baseline.py의 관리 해시를 읽지 못했다"
@@ -1649,7 +1722,7 @@ def upgrade_problem(paths, old, new):
             elif kind == "sha256":
                 same = True
             elif old(path) is None:
-                tagged = contents(BASELINE_REPO, repo_rel(path), target["sha"])
+                tagged = contents(BASELINE_REPO, repo_rel(path), sha)
                 same = tagged is not None and data == tagged
             else:
                 same = outside(data) == outside(old(path))
@@ -2023,7 +2096,7 @@ def external_reviews(repo, number, reported, reviews, settled=frozenset()):
             if path == "issues" and (c.get("user") or {}).get("login") == ACTIONS_BOT \
                     and (c.get("body") or "").startswith("<!-- claude-review-state:v1 "):
                 continue  # the claude-review workflow's state comment holds no finding (claude[bot]'s tracking comment may)
-            if path == "issues" and is_bot(c.get("user")) and BOT_NOTICE.search(c.get("body") or ""):
+            if path == "issues" and bot_notice(c):
                 continue  # "review skipped", "rate limit": the bot says it did not review, so there is nothing to judge
             # shortcut: a finding added only by editing a bot's old comment (by the bot, or by a person with
             # write access) goes unseen, e.g. a pre-merge check turning red; count those edits if that happens.
@@ -2036,7 +2109,13 @@ BOT_REVIEW = "coderabbit"  # shortcut: the check's name is matched, not its app 
 BOT_WAIT = timedelta(minutes=15)  # a bot review running longer than this is no longer waited for
 # A bot's own status notice (review skipped, rate limit) holds no finding. The first marker is read from a real
 # comment (2026-11-29); the second is from memory and not confirmed.
-BOT_NOTICE = re.compile(r"<!-- This is an auto-generated comment: (?:skip review|rate limited) by coderabbit\.ai -->")
+BOT_NOTICE = re.compile(r"<!-- This is an auto-generated comment: (?P<why>skip review|rate limited) by coderabbit\.ai -->")
+
+
+def bot_notice(comment):
+    """Why a bot's status notice says it did not review ("skip review", "rate limited"), or None for any other comment."""
+    found = is_bot(comment.get("user")) and BOT_NOTICE.search(comment.get("body") or "")
+    return found.group("why") if found else None
 
 
 def parse_time(text):
@@ -2047,14 +2126,15 @@ def parse_time(text):
 
 
 def bot_review_runs(repo, sha):
-    """[(name, state, since)] of the CodeRabbit check runs and commit statuses of sha. state: 진행 중, 통과, 건너뜀, 실패.
+    """[(name, state, since)] of the CodeRabbit check runs and commit statuses of sha. state: 진행 중, 통과, 건너뜀, 리뷰 없음, 실패.
 
-    A skipped check (auto review off) is not a review: it never counts as 통과."""
+    A skipped or neutral check (auto review off, rate limit) is not a review: it never counts as 통과."""
     found = []
     for run in pages(f"repos/{repo}/commits/{sha}/check-runs?filter=latest", "check_runs"):
         if BOT_REVIEW in (run.get("name") or "").lower():
             found.append((run["name"], "진행 중" if run.get("status") != "completed"
                           else "건너뜀" if run.get("conclusion") == "skipped"
+                          else "리뷰 없음" if run.get("conclusion") == "neutral"  # the bot did not review (seen on a rate limit)
                           else "통과" if run.get("conclusion") in PASSED else "실패", parse_time(run.get("started_at"))))
     for status in pages(f"repos/{repo}/commits/{sha}/status", "statuses"):
         if BOT_REVIEW in (status.get("context") or "").lower():
@@ -2072,9 +2152,9 @@ def waiting_for_bot(runs, now=None):
 
 
 BOT_REQUEST = re.compile(r"^\s*@coderabbitai\s+(?:full\s+)?review\s*$", re.MULTILINE | re.IGNORECASE)
-# A run that passed, is running or failed shows the bot was asked (a request by checkbox leaves no comment):
-# only a missing or skipped check can mean nobody asked. A failure (a free plan's limit) never holds the PR.
-BOT_RAN = ("통과", "진행 중", "실패")
+# A run that passed, is running, did not review (neutral) or failed shows the bot was asked (a request by checkbox
+# leaves no comment): only a missing or skipped check can mean nobody asked. A failure (a free plan's limit) never holds the PR.
+BOT_RAN = ("통과", "진행 중", "리뷰 없음", "실패")
 
 
 def bot_review_requested(comments):
@@ -2125,6 +2205,8 @@ def cmd_review_status(args):
         reviews = pages(f"repos/{repo}/pulls/{number}/reviews")
         blocked = changes_requested(reviews)
         issue_comments = pages(f"repos/{repo}/issues/{number}/comments")
+        node = None if os.environ.get("CLAUDE_CODE_REMOTE") == "true" else gh_graphql(  # the proxy blocks GraphQL
+            PR_QUERY, owner=repo.split("/")[0], name=repo.split("/")[1], number=int(number))["repository"]["pullRequest"]
         crossed = cross_reviews_on(head, issue_comments, reviews)
         failed = cross_failed_on(head, issue_comments, reviews)
         crossed = {app: how for app, how in crossed.items() if app not in failed}  # a failed app is not counted (POLICY §3)
@@ -2168,7 +2250,11 @@ def cmd_review_status(args):
                     + ". head마다 앱 하나만 `cross-review`로 부른다(POLICY §3)")
     print(f"review-status: {repo}#{number} head {head} 등급 {grade}")
     if runs:
-        print("CodeRabbit: " + ", ".join(f"{name} {state}" for name, state, _ in runs))
+        # The bot edits an old comment into a notice too: the notice updated last says why there was no review.
+        latest = max((c for c in issue_comments if bot_notice(c)), default=None,
+                     key=lambda c: c.get("updated_at") or c.get("created_at") or "")
+        limited = latest is not None and bot_notice(latest) == "rate limited"
+        print("CodeRabbit: " + ", ".join(f"{name} {state}" + ("(한도 초과)" if state == "리뷰 없음" and limited else "") for name, state, _ in runs))
     else:
         print("CodeRabbit: 이 head에 check가 없다(자동 리뷰가 꺼져 있고 요청하지 않았으면 정상이다)")
     if waiting_for_bot(runs):
@@ -2177,6 +2263,8 @@ def cmd_review_status(args):
         notes.append("CodeRabbit이 15분 넘게 끝나지 않았거나 시작 시각을 알 수 없다. 기다리지 않는다")
     if any(state == "실패" for _, state, _ in runs):
         notes.append("CodeRabbit이 실패로 끝났다(무료 계정 한도일 수 있다). 막지 않는다")
+    if any(state == "리뷰 없음" for _, state, _ in runs):
+        notes.append("CodeRabbit이 리뷰하지 않았다(한도 초과일 수 있다). 막지 않는다. 리뷰 없이 병합 준비여도 봇 리뷰를 거친 것은 아니다")
     if grade == "어려움" and not any(state in BOT_RAN for _, state, _ in runs):
         if bot_config and not requested:  # .coderabbit.yaml turns the automatic review off: the bot runs only when asked
             left.append("어려움 PR인데 CodeRabbit 리뷰 요청이 없다. PR 댓글에 `@coderabbitai review` 한 줄을 한 번 단다(POLICY §3)")
@@ -2211,6 +2299,18 @@ def cmd_review_status(args):
     # enqueue checks these for every grade, docs included
     if fields["등급"] is not None and fields["등급"] not in GRADES:
         left.append(f"Review 칸의 「등급」이 {'·'.join(GRADES)} 중 하나가 아니다" + HAND_WRITTEN)
+    left += body_problems(pr.get("body"), report)
+    if grade == "쉬움":  # the same check as enqueue: a review nobody judged after the report
+        if node is None:
+            notes.append("클라우드는 본문 수정 시각을 읽지 못해 보고 뒤의 외부 리뷰를 판정하지 않는다. enqueue workflow가 판정한다")
+        else:
+            try:
+                late = late_external_reviews(repo, number, node, reviews)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
+                print(f"review-status: 실행 실패: {error}", file=sys.stderr)
+                return 2
+            if late:
+                left.append("리뷰 보고 뒤의 판정하지 않은 외부 리뷰: " + ", ".join(late))
     blocks, soft = findings_block(pr.get("body") or "", covered, grade == "쉬움")
     if blocks:
         left.append("Review 칸의 「남은 지적」이 「남은 지적: 없음」 한 줄이 아니다(막지 않는 지적 P2"
@@ -2420,6 +2520,32 @@ def cmd_cross_review(args):
     return 0
 
 
+def body_problems(body, report):
+    """PR 본문에서 비어 있는 「완료 기준」(Summary)·「실행 확인」(Evidence) 칸(POLICY §2). upgrade·Dependabot 예외 PR은 템플릿이 없어 건너뛴다.
+
+    enqueue와 review-status가 같이 쓴다. 칸이 비었는지만 본다: 내용이 맞는지는 기계로 가릴 수 없다."""
+    if report["reasons"][:1] in (["upgrade 예외"], ["Dependabot 예외"]):
+        return []
+    def filled(lines, name):  # the value on the label's line, or a list (`- `, `* `, `1. `) right under it
+        for i, line in enumerate(lines):
+            if line.startswith(f"{name}:"):
+                return bool(line[len(name) + 1:].strip()) or (i + 1 < len(lines) and re.match(r"(?:[-*]|\d+[.)]) ", lines[i + 1]))
+        return False
+    return [f"PR 본문 {where}의 「{name}:」 칸이 비어 있다" for where, name in (("Summary", "완료 기준"), ("Evidence", "실행 확인"))
+            if not filled(section((body or "").encode("utf-8"), where), name)]
+
+
+def late_external_reviews(repo, number, pr, reviews):
+    """Easy PRs: who reviewed after the report (the last body edit by a person) without a judged thread. pr: PR_QUERY's node.
+
+    enqueue and review-status share it, so both give the same verdict (#286)."""
+    threads = pr["reviewThreads"]["nodes"]
+    # The report's time is the last body edit by a person: bots (CodeRabbit) also rewrite the body.
+    edits = [e["editedAt"] for e in pr["userContentEdits"]["nodes"] if (e.get("editor") or {}).get("__typename") == "User"]
+    settled = {c["databaseId"] for t in threads if t["isResolved"] for c in t["comments"]["nodes"][1:]}
+    return external_reviews(repo, number, max(edits, default=pr["createdAt"]), reviews, settled)
+
+
 def enqueue_problems(repo, number, sha, remote, notes=None):
     """(PR node id, reasons not to queue). The checks POLICY §5 lists, all recomputed now.
 
@@ -2457,6 +2583,7 @@ def enqueue_problems(repo, number, sha, remote, notes=None):
         problems.append(f"해결하지 않은 리뷰 스레드 {open_threads}개" + (
             f"(스레드 첫 댓글 id: {', '.join(ids)}). 지적마다 수용·거절·범위 밖 이슈 중 하나로 판정해 "
             f"`review-report <PR> --file <파일> --thread {ids[0]}=<판정>`으로 답하고 해결한다. 자세한 목록은 `review-status <PR>`" if ids else ""))
+    problems += body_problems(pr["body"], report)
     problems += ci_problems(repo, report["head"], required_checks(repo, report["base_branch"]))
     if notes is not None:
         notes += [f"CodeRabbit이 아직 리뷰 중이다({name}). 기다리지 않는다. 뒤에 달리는 지적은 `review-status <PR>`로 보고 판정한다"
@@ -2466,11 +2593,7 @@ def enqueue_problems(repo, number, sha, remote, notes=None):
     if blocked:
         problems.append("변경 요청: " + ", ".join(blocked))
     if grade == "쉬움":  # docs PRs have no reviewer to judge bot comments: CI only (POLICY §3)
-        # The report's time is the last body edit by a person: bots (CodeRabbit) also rewrite the body.
-        edits = [e["editedAt"] for e in pr["userContentEdits"]["nodes"]
-                 if (e.get("editor") or {}).get("__typename") == "User"]
-        settled = {c["databaseId"] for t in threads["nodes"] if t["isResolved"] for c in t["comments"]["nodes"][1:]}
-        late = external_reviews(repo, number, max(edits, default=pr["createdAt"]), reviews, settled)
+        late = late_external_reviews(repo, number, pr, reviews)
         if late:
             problems.append("리뷰 보고 뒤의 판정하지 않은 외부 리뷰: " + ", ".join(late))
     return pr["id"], problems
@@ -3145,11 +3268,10 @@ def skills_bump(root, check, now):
                   f"({src['repo']}, 스킬: {', '.join(names)})")
         if check:
             return 1
-        folders = [base + n for base in ("skills/", SKILLS) for update in updates for n in update[3]]
-        folders += [base + rel for base in ("core/", "") for rel in
-                    stale + [rel for update in updates for rel in update[4] if rel.startswith(AGENT_COPIES)]]
-        targets = folders + ["skills/skills.lock.json", "baseline.py", ".baseline/baseline.py", ".baseline/baseline.json",
-                             ".claude/settings.json"]
+        # The root .baseline/ and .claude/ are the released tag's copy: only `upgrade <tag>` changes them (#266).
+        folders = ["skills/" + n for update in updates for n in update[3]]
+        folders += ["core/" + rel for rel in stale + [rel for update in updates for rel in update[4] if rel.startswith(AGENT_COPIES)]]
+        targets = folders + ["skills/skills.lock.json", "baseline.py"]
         links = [rel for rel in targets if linked(root, rel)]
         if links:  # rmtree(ignore_errors) would leave the link and write through it
             raise OSError(f"symlink가 있는 경로에 쓰지 않는다: {', '.join(links)}")
@@ -3181,37 +3303,26 @@ def skills_bump(root, check, now):
         print(f"skills-bump: 실행 실패: {error}", file=sys.stderr)
         return 2
     changed = [n for update in updates for n in update[3]]
-    for base in ("skills", SKILLS):
-        for name in changed:
-            shutil.rmtree(root / base / name, ignore_errors=True)
-        for rel, data in writes.items():
-            # agents go to core/ (the source) and the root copy, once each
-            path = root / ("core" if base == "skills" else ".") / rel if rel.startswith(AGENT_COPIES) else root / base / rel
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
+    for name in changed:
+        shutil.rmtree(root / "skills" / name, ignore_errors=True)
+    for rel, data in writes.items():
+        path = root / "core" / rel if rel.startswith(AGENT_COPIES) else root / "skills" / rel  # agents go to core/
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
     for rel in stale:
-        for path in (root / "core" / rel, root / rel):
-            path.unlink(missing_ok=True)
+        (root / "core" / rel).unlink(missing_ok=True)
     (root / "skills/skills.lock.json").write_bytes(dump_json(lock))
     managed = {rel: spec for rel, spec in embedded_managed((root / "baseline.py").read_bytes()).items()
                if not rel.startswith((SKILLS, AGENT_COPIES))}
     for name in sorted(lock["skills"]):
         for path in sorted((root / "skills" / name).rglob("*")):
             if path.is_file():
-                managed[SKILLS + path.relative_to(root / "skills").as_posix()] = {"sha256": sha256(path.read_bytes())}
+                managed[SKILLS + path.relative_to(root / "skills").as_posix()] = {"sha256": digest(path.read_bytes(), "sha256")}
     for name in sorted(lock.get("agents", {})):
-        managed[f"{AGENT_COPIES}{name}.md"] = {"sha256": sha256((root / "core" / AGENT_COPIES / f"{name}.md").read_bytes())}
+        managed[f"{AGENT_COPIES}{name}.md"] = {"sha256": digest((root / "core" / AGENT_COPIES / f"{name}.md").read_bytes(), "sha256")}
     write_managed(root / "baseline.py", managed)
-    after = sha256((root / "baseline.py").read_bytes())
-    settings = root / ".claude/settings.json"  # the enqueue hook pins baseline.py; core/ keeps its placeholder
-    if settings.is_file():
-        settings.write_bytes(re.sub(rb'("--sha256",\s*")[0-9a-f]{64}"', b'\\g<1>' + after.encode() + b'"', settings.read_bytes()))
-    shutil.copyfile(root / "baseline.py", root / ".baseline/baseline.py")
-    recorded = json.loads((root / ".baseline/baseline.json").read_bytes())
-    (root / ".baseline/baseline.json").write_bytes(dump_json(dict(recorded, managed=managed)))
-    print("skills-bump: skills/, .claude/skills/, 에이전트 사본(core/.claude/agents/, .claude/agents/), skills.lock.json, "
-          "baseline.py의 MANAGED, .baseline/을 바꿨다. "
-          "PR을 연다(소유자가 diff를 읽고 병합한다)")
+    print("skills-bump: skills/, 에이전트 원본(core/.claude/agents/), skills.lock.json, baseline.py의 MANAGED를 바꿨다. "
+          "루트의 .baseline/·.claude/는 다음 태그 뒤 upgrade로 맞춘다. PR을 연다(소유자가 diff를 읽고 병합한다)")
     return 0
 
 
