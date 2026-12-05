@@ -670,7 +670,7 @@
       "sha256": "eacb24b2a618cfb81dacb0416f4fdd75ddf3a8060f8ddb99aae1b1e301907e4b"
     },
     ".gitattributes": {
-      "prefix_sha256": "d60f352d0db1404c70afb4bb8b2ca3fd1c610572aa40720e8a0b7baa7885418c"
+      "prefix_sha256": "f01ccd20df59eeae0218ed8481f7f5674731d2f9ff22a8c0b7f0193359bc3f8b"
     },
     ".github/pull_request_template.md": {
       "sha256": "be9bb5adbfed5a924d05625197af43dcd48aef4099b264d1fef58c580db5494b"
@@ -700,5 +700,5 @@
   "profiles": [
     "ops"
   ],
-  "version": "2.8.1"
+  "version": "2.8.4"
 }
