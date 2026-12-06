@@ -26,7 +26,7 @@ check는 저장소 파일·링크·action pin·피처 플래그, scripts 테스�
 | [미결정 항목](docs/DECISIONS.md) | 사람이 확정한다. Issue의 확정 답·완료 조건이 제품 사양이다 |
 | [Issue tracker](docs/agents/issue-tracker.md), [Triage labels](docs/agents/triage-labels.md) | GitHub `minjunkim-labs/smallnext`, 다섯 역할과 라벨 |
 | [자동화 설정](docs/REPOSITORY_SETUP.md), [CI](docs/CI.md) | 서버 설정 기준선, 필수 검사, 독립 집계 |
-| `docs/agents/ops.md` | ops 규칙. 배포·SDK·비밀값을 다룰 때 읽는다 |
+| `docs/agents/ops.md` | ops 규칙. 배포·migration·데이터 삭제·SDK·비밀값을 다룰 때 읽는다 |
 | `.mise.toml` | 툴체인 판. `run`이 이 판으로 돈다. Rust는 `rust-toolchain.toml`이 고정한다 |
 | [COPYRIGHT](COPYRIGHT.md), [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md) | 권리·외부 자산 |
 | `apps/ios/`, `apps/android/`, `services/api/` | 앱과 API |

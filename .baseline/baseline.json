@@ -4,7 +4,7 @@
       "sha256": "0fb37221ab2a9159714d38f1528898e82b9758b5750f244bbe2e575bb593a1de"
     },
     ".claude/hooks/allow_enqueue.py": {
-      "sha256": "55b4aeb5b60231948c9f6fe5190878ce9955114d4a8d87e55be33d9f27f3b5e7"
+      "sha256": "b3924b2642cedf0c69d9d47516baa1ac4465add6939beec83d499cce1201d0f0"
     },
     ".claude/hooks/check.py": {
       "sha256": "6b27ea25423c46e4cd0acd2510b7b4b1d0ee6ae6f38f8f4307a37ce6b1b3b758"
@@ -673,7 +673,7 @@
       "prefix_sha256": "f01ccd20df59eeae0218ed8481f7f5674731d2f9ff22a8c0b7f0193359bc3f8b"
     },
     ".github/pull_request_template.md": {
-      "sha256": "be9bb5adbfed5a924d05625197af43dcd48aef4099b264d1fef58c580db5494b"
+      "sha256": "0c168d073a08ad09b32eb77cc1f70b4b374d628cde0d83189f4a9199ab6ae7da"
     },
     "AGENTS.md": {
       "block_sha256": "c39c4b23a5a7294660ad92cc60063d48616234393924f4f21961021a79bc9fc9"
@@ -700,5 +700,5 @@
   "profiles": [
     "ops"
   ],
-  "version": "2.8.4"
+  "version": "2.9.0"
 }
