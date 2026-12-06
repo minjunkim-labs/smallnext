@@ -20,7 +20,9 @@
               "-I",
               "${CLAUDE_PROJECT_DIR}/.claude/hooks/allow_enqueue.py",
               "--sha256",
-              "42ec5c1b828e730e185dd0d903eb56605887c609fa1fb5debec7ae21b044291e"
+              "42ec5c1b828e730e185dd0d903eb56605887c609fa1fb5debec7ae21b044291e",
+              "--repo",
+              "minjunkim-labs/smallnext"
             ],
             "command": "python3",
             "timeout": 15,
