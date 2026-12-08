@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Let an agent run the debug app, look at it and press its buttons (see docs/feature-map.md).
 
-android: launch, shot, tree, tap, type, back, all through adb on the one connected device.
+android: launch, shot, tree, tap, type, scroll, back, all through adb on the one connected device.
 ios: launch and shot through simctl. simctl cannot tap, so iOS taps stay in XCUITest (TimingUITests).
 """
 import argparse
@@ -75,6 +75,15 @@ def android_type_args(text):
     return ["adb", "shell", "input", "text", re.sub(r"([^A-Za-z0-9.,@_+=:/-])", lambda m: "%s" if m.group() == " " else "\\" + m.group(), text)]
 
 
+def android_scroll_args(direction, width, height):
+    """Swipe along the middle line. `down` shows content further down the page, so the finger moves up."""
+    if direction not in ("up", "down"):
+        raise ValueError("scroll takes 'up' or 'down'.")
+    top, bottom = height // 5, height * 3 // 5  # stay above the fixed bottom button bar
+    start, end = (bottom, top) if direction == "down" else (top, bottom)
+    return ["adb", "shell", "input", "swipe", str(width // 2), str(start), str(width // 2), str(end), "300"]
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="platform", required=True)
@@ -87,6 +96,7 @@ def main(argv):
     android.add_parser("tree")
     android.add_parser("tap").add_argument("label")
     android.add_parser("type").add_argument("text")
+    android.add_parser("scroll").add_argument("direction", choices=["up", "down"])
     android.add_parser("back")
     args = parser.parse_args(argv)
     try:
@@ -107,6 +117,9 @@ def main(argv):
             run(["adb", "shell", "input", "tap", str(x), str(y)])
         elif args.command == "type":
             run(android_type_args(args.text))
+        elif args.command == "scroll":
+            size = re.search(r"(\d+)x(\d+)", run(["adb", "shell", "wm", "size"]).decode())
+            run(android_scroll_args(args.direction, int(size[1]), int(size[2])))
         elif args.command == "back":
             run(["adb", "shell", "input", "keyevent", "KEYCODE_BACK"])
     except (ValueError, subprocess.CalledProcessError, FileNotFoundError) as error:

@@ -42,6 +42,12 @@ class AppDriveTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "non-ASCII"):
             app_drive.android_type_args("보고서")
 
+    def test_scroll_swipes_the_middle_line_and_rejects_other_directions(self):
+        self.assertEqual(app_drive.android_scroll_args("down", 320, 640)[4:8], ["160", "384", "160", "128"])
+        self.assertEqual(app_drive.android_scroll_args("up", 320, 640)[4:8], ["160", "128", "160", "384"])
+        with self.assertRaisesRegex(ValueError, "up' or 'down"):
+            app_drive.android_scroll_args("left", 320, 640)
+
 
 if __name__ == "__main__":
     unittest.main()
