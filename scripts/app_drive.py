@@ -17,7 +17,7 @@ PACKAGE = "dev.smallnext.app"
 
 
 def run(argv, **kwargs):
-    return subprocess.run(argv, check=True, capture_output=True, **kwargs).stdout
+    return subprocess.run(argv, check=True, capture_output=True, timeout=120, **kwargs).stdout
 
 
 def flag_keys():
@@ -70,8 +70,8 @@ def find(items, label):
 
 
 def android_type_args(text):
-    if not text.isascii():
-        raise ValueError("adb input text cannot type non-ASCII text; use an ASCII goal such as 'write report'.")
+    if not (text.isascii() and text.isprintable()):
+        raise ValueError("adb input text types printable ASCII only; use a goal such as 'write report'.")
     return ["adb", "shell", "input", "text", re.sub(r"([^A-Za-z0-9.,@_+=:/-])", lambda m: "%s" if m.group() == " " else "\\" + m.group(), text)]
 
 
@@ -122,7 +122,7 @@ def main(argv):
             run(android_scroll_args(args.direction, int(size[1]), int(size[2])))
         elif args.command == "back":
             run(["adb", "shell", "input", "keyevent", "KEYCODE_BACK"])
-    except (ValueError, subprocess.CalledProcessError, FileNotFoundError) as error:
+    except (ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError) as error:
         detail = error.stderr.decode().strip() if isinstance(error, subprocess.CalledProcessError) else error
         sys.exit(f"app_drive: {detail}")
 

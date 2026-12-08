@@ -1,7 +1,7 @@
 # 기능 지도
 
 앱의 기능이 어디에 있고, 무엇을 누르면 어떤 결과가 나오는지 적은 문서입니다. 에이전트가 앱을 직접 실행해 확인할 때 씁니다.
-화면 문구는 `apps/android/app/src/main/res/values/strings.xml`과 같습니다. 문구가 바뀌면 이 문서도 함께 고칩니다.
+화면 문구는 `apps/android/app/src/main/res/values/strings.xml`과 같고, 예시 행동 문구는 `apps/android/app/src/debug/.../DebugActionSuggestionProvider.kt`와 같습니다. 문구가 바뀌면 이 문서도 함께 고칩니다.
 Android를 직접 확인한 표입니다. iOS는 같은 흐름이고 문구가 같다고 [DEVELOPMENT](DEVELOPMENT.md#android)에 적혀 있습니다. 이 문서는 iOS 화면을 확인하지 않았습니다.
 
 ## 앱 조작 도구
@@ -84,7 +84,7 @@ python3 scripts/app_drive.py ios shot /tmp/now.png
 
 ## 확인 기록
 
-- 2026-12-08, 클라우드 세션(Linux, 에뮬레이터 없음): `scripts/test_app_drive.py` 5건 통과. 글자 찾기, 플래그 검사, 입력 처리만 확인했습니다.
+- 2026-12-08, 클라우드 세션(Linux, 에뮬레이터 없음): `scripts/test_app_drive.py` 6건 통과. 글자 찾기, 플래그 검사, 입력 처리만 확인했습니다.
 - 2026-12-08, 사용자 Mac, 에뮬레이터 `SmallnextCI`(Android 15, API 35, arm64, 320x640), Debug 빌드, `android_core_flow`로 실행. 의존성 검증은 켠 채 빌드했습니다(Mac용 `aapt2` 해시를 `verification-metadata.xml`에 더한 뒤).
   - 화면과 이름이 표와 같았던 행: 목표 입력 → `목표 정리`(목표 확인), `아는 맥락 보태기`(기한·현재 상태·막힌 점 입력란이 펼쳐짐, 나머지 입력란은 스크롤하지 않아 보지 않음), `확인하고 시작`, `완료`(다음 행동이 나옴), `더 작게`(`첫 부분만: …`, 한 번 더 누르면 `가장 먼저 막히는 지점` 질문), `결과 남기기`(`이 행동에 남긴 결과`로 보임), `더 보기` → `나중에`·`되돌리기`, `보류 중` 화면, `재개`, `목표 목록`·`새 목표`, `문구 수정` → `문구 저장`, `목표 중단`, `목표 삭제` → `삭제`, 동의 화면의 `동의하고 계속`과 `AI 전송 동의 철회`(`android_server_ai` 함께 켬).
   - 표와 달랐던 행(위 표를 고침): `재개`는 `재개: <행동 문구>`이고 `목표 보기`에도 있습니다. `목표 중단`은 보관 안내 문구가 나옵니다.

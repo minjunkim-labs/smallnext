@@ -39,8 +39,9 @@ class AppDriveTests(unittest.TestCase):
 
     def test_type_escapes_spaces_and_refuses_non_ascii(self):
         self.assertEqual(app_drive.android_type_args("write a report")[-1], "write%sa%sreport")
-        with self.assertRaisesRegex(ValueError, "non-ASCII"):
-            app_drive.android_type_args("보고서")
+        for text in ("보고서", "a\nb"):
+            with self.assertRaisesRegex(ValueError, "printable ASCII"):
+                app_drive.android_type_args(text)
 
     def test_scroll_swipes_the_middle_line_and_rejects_other_directions(self):
         self.assertEqual(app_drive.android_scroll_args("down", 320, 640)[4:8], ["160", "384", "160", "128"])
