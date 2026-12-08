@@ -79,3 +79,5 @@ python3 scripts/app_drive.py ios shot /tmp/now.png
 - iOS는 누르기와 입력을 지원하지 않습니다. 누르기가 필요하면 `apps/ios/TimingUITests`처럼 XCUITest를 씁니다.
 
 ## 확인 기록
+
+- 2026-12-08, 클라우드 세션(Linux, 에뮬레이터 없음): `scripts/test_app_drive.py` 5건 통과. 글자 찾기, 플래그 검사, 입력 처리만 확인했습니다. 에뮬레이터와 시뮬레이터에서 실제로 돌린 기록은 아직 없습니다.
