@@ -20,6 +20,7 @@ check는 저장소 파일·링크·action pin·피처 플래그, scripts 테스�
 | 경로 | 무엇 |
 | --- | --- |
 | [README](README.md) | 구현 상태와 문서 입구. 시작할 때 보고 다른 작업자의 변경을 보존한다 |
+| [기능 지도](docs/feature-map.md) | 앱 화면별 버튼과 결과, 앱을 실행해 확인하는 `scripts/app_drive.py` 사용법. 앱을 바꾼 뒤 직접 실행해 볼 때 읽는다 |
 | [협업 규칙](docs/WORKFLOW.md) | 브랜치·이름·피처 플래그·병합 조건. 끝나지 않은 기능은 꺼진 플래그(`config/feature-flags.json`) 뒤에 둔다 |
 | [개발 절차](docs/agents/development.md) | 작업 진입, 초기 설정 확인, 명세와 티켓. 작은 수정에는 전체 명세 절차를 강제하지 않는다 |
 | [문서 길잡이](docs/agents/domain.md) | `CONTEXT.md`와 관련 ADR |
