@@ -4,7 +4,7 @@
       "sha256": "0fb37221ab2a9159714d38f1528898e82b9758b5750f244bbe2e575bb593a1de"
     },
     ".claude/hooks/allow_enqueue.py": {
-      "sha256": "b3924b2642cedf0c69d9d47516baa1ac4465add6939beec83d499cce1201d0f0"
+      "sha256": "3ae75d0eed6fa26a512c1dc891a7d76120bd0bec86881fde3a13a6d8daa6aae4"
     },
     ".claude/hooks/check.py": {
       "sha256": "6b27ea25423c46e4cd0acd2510b7b4b1d0ee6ae6f38f8f4307a37ce6b1b3b758"
@@ -673,16 +673,16 @@
       "prefix_sha256": "f01ccd20df59eeae0218ed8481f7f5674731d2f9ff22a8c0b7f0193359bc3f8b"
     },
     ".github/pull_request_template.md": {
-      "sha256": "0c168d073a08ad09b32eb77cc1f70b4b374d628cde0d83189f4a9199ab6ae7da"
+      "sha256": "4412728e802ba79206836f74111ad2832fc6cbfddac4322375cf1cbd64eddca2"
     },
     "AGENTS.md": {
-      "block_sha256": "c39c4b23a5a7294660ad92cc60063d48616234393924f4f21961021a79bc9fc9"
+      "block_sha256": "35d8ff2027b56d258801420ace1948e7a551d8646afcf735474ee0b7e96787f6"
     },
     "CLAUDE.md": {
       "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"
     },
     "REVIEW.md": {
-      "block_sha256": "e8b5ff6f2d5e6ef60d9a9163ee83aded14a5856217eca8eee3c839ef8ebd994b"
+      "block_sha256": "ce598e97545d52befe3005a92f5136c207b461460dcc2ebc35771b541910986b"
     },
     "docs/agents/LICENSE": {
       "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
@@ -700,5 +700,5 @@
   "profiles": [
     "ops"
   ],
-  "version": "2.9.0"
+  "version": "2.11.0"
 }
