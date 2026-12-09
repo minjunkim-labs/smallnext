@@ -23,8 +23,11 @@ updates:
           - "github/codeql-action/*"
       # One weekly PR for the other minor and patch updates; each major update outside the CodeQL group still gets its own PR.
       # The PR stays a hard review with an owner merge: a new action version runs with the workflow's secrets.
+      # The exclude keeps CodeQL in its own group: Dependabot ranks a group with no patterns above a wildcard pattern.
       minor-and-patch:
         update-types: [minor, patch]
+        exclude-patterns:
+          - "github/codeql-action/*"
   - package-ecosystem: cargo
     directory: /services/api
     schedule:
