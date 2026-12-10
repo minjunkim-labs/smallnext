@@ -1,6 +1,7 @@
 # repo-baseline v2 merge-queue-dequeued workflow (github/README.md). Copy to .github/workflows/merge-queue-dequeued.yml.
 # GitHub shows only "removed from merge queue" in the PR timeline. This workflow comments on the PR with the reason GitHub
-# sends and the failed jobs of the PR's last merge group run, so the owner sees why. It checks out nothing and runs no PR code.
+# sends, the failed jobs of the PR's last merge group run and their first error lines, so the owner sees why. It checks out
+# nothing and runs no PR code.
 # This file changes workflow permissions, so the PR that adds it is hard (POLICY §3) and the owner merges it.
 # Docs checked 2026-12-05:
 # - https://docs.github.com/en/webhooks/webhook-events-and-payloads#pull_request (action `dequeued`: "A pull request was
@@ -14,6 +15,9 @@
 #   but repo-baseline's own merge_group runs are named `gh-readonly-queue/main/pr-334-61846e8...`, checked 2026-12-05)
 # - https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps (create an issue comment: Issues or
 #   Pull requests write; list runs and jobs: Actions read)
+# - https://docs.github.com/en/rest/checks/runs#list-check-run-annotations (Checks read; checked 2026-12-06). A job's
+#   check_run_url names its check run; on BGLike PR #884 the policy job's annotations held the cause
+#   ("... Review 칸에 「리뷰한 head:」 SHA가 없습니다.") next to the generic "Process completed with exit code 1.".
 # GitHub also dequeues a PR that leaves the queue to merge: this repository's PR timelines show removed_from_merge_queue
 # one second before merged, so the payload can still say not merged. The step re-reads the PR for about 30 seconds and
 # stays quiet once it is merged (checked 2026-12-05 on repo-baseline PRs #325 and #334, not by running this workflow).
@@ -34,6 +38,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read          # list merge_group runs and their jobs
+      checks: read           # read the failed jobs' annotations (the error lines that say why)
       pull-requests: write   # the PR comment (the Issues write permission would work too; this one is enough)
     steps:
       - name: Comment why the PR left the queue
@@ -64,11 +69,27 @@ jobs:
               '[.workflow_runs[] | select(.head_branch | startswith($p))] | sort_by(.created_at) | (last | .head_sha) as $sha
                | [.[] | select(.head_sha == $sha)] | reverse | .[0:10]') || runs="[]"
           run_url=$(printf '%s' "${runs:-[]}" | jq -r '.[0].html_url // empty' 2>/dev/null) || run_url=""
+          # Job names come from the API; cap each at 100 characters so a very long name cannot flood the comment.
+          # Each row is "<check run id> <list line>"; the id comes from the documented check_run_url.
           for id in $(printf '%s' "${runs:-[]}" | jq -r '.[].id' 2>/dev/null); do
-            more=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --paginate 2>/dev/null \
+            rows=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --paginate 2>/dev/null \
               | jq -r '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")
-                       | "- [\(.name | gsub("[\\[\\]`<>]"; ""))](\(.html_url)): \(.conclusion)"') || more=""
-            [ -z "$more" ] || failed="$failed$more"$'\n'
+                       | "\(.check_run_url // "" | split("/") | last) - [\(.name | gsub("[\\[\\]`<>]"; "") | gsub("\\s+"; " ") | if length > 100 then .[0:100] + "…" else . end)](\(.html_url)): \(.conclusion)"') || rows=""
+            while IFS= read -r row; do
+              [ -n "$row" ] || continue
+              check=${row%% *}
+              failed="$failed${row#* }"$'\n'
+              case "$check" in ''|*[!0-9]*) continue ;; esac
+              # The cause is in the job's failure annotations (`::error::` lines and step errors). The PR author controls
+              # them, so each is one line without backticks or control characters, at most 200 characters, inside a code
+              # span: no Markdown, HTML, links or @mentions. The generic exit-code line says nothing, so it is left out.
+              notes=$(gh api "repos/$REPO/check-runs/$check/annotations?per_page=50" 2>/dev/null \
+                | jq -r '[.[] | select(.annotation_level == "failure") | .message // ""
+                          | gsub("[`[:cntrl:]]+"; " ") | gsub("^ +| +$"; "") | gsub("  +"; " ")
+                          | select(length > 0 and (test("^Process completed with exit code [0-9]+\\.?$") | not))
+                          | if length > 200 then .[0:200] + "…" else . end] | .[0:3][] | "  - `\(.)`"') || notes=""
+              [ -z "$notes" ] || failed="$failed$notes"$'\n'
+            done <<< "$rows"
           done
           {
             echo "<!-- merge-queue-dequeued:v1 -->"
