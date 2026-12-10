@@ -73,3 +73,5 @@ Copyright © 2026 김민준. All rights reserved.
 소스 공개는 제품 출시·판매, 수정·재배포 등 외부 재사용을 허락하는 의미가 아닙니다.
 GitHub 약관에서 허용하는 열람·fork와 적용 법률의 예외는 유지됩니다.
 상세 조건은 [COPYRIGHT](COPYRIGHT.md), 외부 구성 요소의 조건은 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md)를 참조합니다.
+
+Slack #team에 요청하면 팀장이 이슈와 PR을 만듭니다.
