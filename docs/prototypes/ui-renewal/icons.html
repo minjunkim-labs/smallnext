@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smallnext 앱 아이콘·시작 화면 시안</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font-family:-apple-system,"Apple SD Gothic Neo",-apple-system,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;background:#e9eaee;color:#14171f;padding:28px 16px 80px;word-break:keep-all;line-height:1.5}
+.wrap{max-width:1040px;margin:0 auto}
+h1{font-size:22px;margin-bottom:6px}
+h2{font-size:17px;margin:0 0 4px}
+.lead{font-size:14px;color:#555b69;max-width:720px;margin-bottom:22px}
+.cards{display:flex;flex-wrap:wrap;gap:20px}
+.card{background:#fff;border-radius:16px;padding:20px;width:330px}
+.card p{font-size:13px;color:#555b69;margin-bottom:14px;min-height:60px}
+.row{display:flex;align-items:flex-end;gap:10px;margin-bottom:14px}
+.lab{font-size:11.5px;color:#7a8091;text-align:center;margin-top:4px}
+.ios{border-radius:22.37%;overflow:hidden}
+.circle{border-radius:50%;overflow:hidden}
+.squircle{border-radius:34%;overflow:hidden}
+.ico{display:block}
+.splash{width:150px;height:300px;border-radius:20px;border:4px solid #05060a;background:#101828;display:grid;place-items:center;overflow:hidden}
+.notes{margin-top:30px;font-size:13.5px;color:#3b4150;max-width:780px}
+.notes h2{margin-top:18px}
+.notes li{margin:0 0 4px 18px}
+.rec{display:inline-block;background:#ffd84d;color:#101828;font-size:12px;font-weight:700;border-radius:10px;padding:2px 10px;margin-left:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>앱 아이콘·시작 화면 시안</h1>
+<p class="lead">새 A안(먹색 #101828 + 형광 노랑 #FFD84D)에 맞춘 글자 없는 아이콘 세 가지입니다. 같은 모양을 iOS 둥근 사각형, 원형·스쿼클 마스크, 작은 크기로 나란히 놓았습니다. 아래 시작 화면은 먹색 배경에 아이콘 모양만 둔 안입니다.</p>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <defs>
+  <!-- 글리프만(배경 없음). Android 적응형 아이콘의 안전 영역(가운데 약 62%) 안에 둔다 -->
+  <symbol id="g1" viewBox="0 0 1024 1024">
+   <rect x="300" y="340" width="300" height="44" rx="22" fill="#fff" opacity=".28"/>
+   <rect x="300" y="640" width="400" height="44" rx="22" fill="#fff" opacity=".28"/>
+   <rect x="236" y="450" width="552" height="128" rx="26" fill="#ffd84d"/>
+   <rect x="290" y="494" width="420" height="40" rx="20" fill="#101828"/>
+  </symbol>
+  <symbol id="g2" viewBox="0 0 1024 1024">
+   <path d="M330 300 L530 512 L330 724" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="120" stroke-linecap="round" stroke-linejoin="round"/>
+   <path d="M510 270 L730 512 L510 754" fill="none" stroke="#ffd84d" stroke-width="140" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="g3" viewBox="0 0 1024 1024">
+   <circle cx="512" cy="512" r="236" fill="none" stroke="#fff" stroke-width="64"/>
+   <circle cx="676" cy="348" r="86" fill="#ffd84d"/>
+  </symbol>
+ </defs>
+</svg>
+
+<div class="cards" id="cards"></div>
+
+<div class="notes">
+<h2>고른 뒤 구현에 들어가는 것</h2>
+<ul>
+<li><b>iOS</b>: 1024×1024 PNG 한 장 교체. iOS 18의 어두운·틴트 변형은 선택 사항이며, 없으면 시스템이 자동으로 만듭니다.</li>
+<li><b>Android</b>: 적응형 아이콘(배경 레이어 먹색, 전경 레이어 글리프)과 Android 13의 단색 테마 아이콘용 레이어 하나. 지금은 아이콘 설정이 아예 없어 새로 추가하는 작업입니다. 글리프는 마스크에 잘리지 않도록 가운데 약 62% 안에 두었습니다.</li>
+<li><b>시작 화면</b>: iOS는 시작 화면 배경색을 먹색으로 지정하고 아이콘 모양을 올립니다(지금은 빈 화면이 자동 생성됨). Android 12 이상은 시스템 스플래시 API로 배경색과 아이콘을 지정합니다. 밝은·어두운 모드 모두 먹색을 써서 앱 첫 화면(밝은 배경)으로 넘어갈 때 한 번 바뀝니다. 앱 첫 화면과 같은 밝은 배경을 쓰는 안도 가능합니다.</li>
+<li>글자(앱 이름)는 아이콘과 시작 화면에 넣지 않았습니다. 정식 이름과 상표 검토가 끝나지 않았기 때문입니다.</li>
+</ul>
+<h2>한계</h2>
+<ul>
+<li>벡터로 대충 그린 시안입니다. 최종 아이콘은 곡선과 간격을 다듬은 뒤 1024px PNG와 Android 벡터로 만듭니다.</li>
+<li>홈 화면 배경색에 따른 어울림은 보지 못했습니다.</li>
+</ul>
+</div>
+</div>
+<script>
+const data=[
+ ["1 형광 한 줄","글 한 줄에 형광펜을 그은 모습. 앱 안의 핵심 표현(형광펜 + 할 일 한 줄)을 그대로 옮겼습니다.","g1",false],
+ ["2 다음 한 걸음 (확정)","노란 꺾쇠가 앞으로 나아가고 흐린 꺾쇠가 지나온 걸음을 남깁니다. '작은 다음 행동'의 뜻에 가깝습니다.","g2",false],
+ ["3 고리와 점 (기존 계승)","지금 iOS 아이콘의 고리와 점을 유지하고 색만 새 팔레트로 바꿨습니다. 기존 모양과의 연속성이 가장 큽니다.","g3",false]
+];
+const icon=(id,size,cls)=>`<div class="${cls}" style="width:${size}px;height:${size}px"><svg class="ico" width="${size}" height="${size}" viewBox="0 0 1024 1024"><rect width="1024" height="1024" fill="#101828"/><use href="#${id}" width="1024" height="1024"/></svg></div>`;
+document.getElementById('cards').innerHTML=data.map(([t,d,id])=>`
+<div class="card"><h2>${t}</h2><p>${d}</p>
+<div class="row"><div>${icon(id,92,'ios')}<div class="lab">iOS</div></div>
+<div>${icon(id,64,'circle')}<div class="lab">원형</div></div>
+<div>${icon(id,64,'squircle')}<div class="lab">스쿼클</div></div>
+<div>${icon(id,36,'ios')}<div class="lab">40px</div></div></div>
+<div class="row"><div><div class="splash"><svg width="72" height="72" viewBox="0 0 1024 1024"><use href="#${id}" width="1024" height="1024"/></svg></div><div class="lab">시작 화면</div></div></div>
+</div>`).join('');
+</script>
+</body>
+</html>
