@@ -24,7 +24,7 @@ import tempfile
 import time
 from urllib.parse import quote
 
-VERSION = "2.11.0"
+VERSION = "2.11.1"
 START, END = b"<!-- baseline:start -->\n", b"<!-- baseline:end -->\n"
 ENV_IGNORE = (".env", ".env.*", "!.env.example", "*.pem", "*.key", "*.p12")  # the v1 core gitignore had the same
 ENV_SAMPLES = (".env", ".env.local", "a.pem", "a.key", "a.p12")
@@ -2463,7 +2463,7 @@ CROSS_MARK = re.compile(r"<!-- baseline:cross-review head=([0-9a-f]{40}) app=(\w
 # Model families, read only from model names and session links in commit trailers (not the message text, which may
 # name an app it is about, nor email domains or the author, whose names may be a person's). A trailer from a bot,
 # Cursor or Grok Build without a model name leaves the family unknown.
-FAMILY_SIGNS = {"anthropic": re.compile(r"\bclaude(?:-|\s+(?:opus|sonnet|haiku|fable)\b)|claude\.ai/", re.I),
+FAMILY_SIGNS = {"anthropic": re.compile(r"\bclaude(?:-|\s+(?:opus|sonnet|haiku|fable|mythos)\b)|claude\.ai/", re.I),
                 "openai": re.compile(r"\bgpt-|\bcodex\b|chatgpt\.com/codex", re.I),
                 "google": re.compile(r"\bgemini\b", re.I),
                 "xai": re.compile(r"\bgrok[\s-]*\d", re.I)}
