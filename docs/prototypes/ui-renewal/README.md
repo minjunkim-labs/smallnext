@@ -2,7 +2,8 @@
 
 질문: 앱 화면을 어떤 시각 언어로 바꾸면 "행동 하나"가 가장 잘 보이는가?
 
-[디자인 기준](../../DESIGN.md)의 검토 자료입니다. 확정 결정은 [Issue #8](https://github.com/minjunkim-labs/smallnext/issues/8)의 재결정 댓글에 있습니다.
+[디자인 기준](../../DESIGN.md)의 검토 자료입니다. 확정 결정은 [Issue #8의 재결정 댓글](https://github.com/minjunkim-labs/smallnext/issues/8#issuecomment-7570982514)에 있습니다.
+여기서 'A안'은 형광펜 노트 방향이며 Issue #8의 이전 'A: 종이 카드'와 다른 안입니다. 비교한 B·C안은 저장소에 두지 않았습니다.
 검토 자료로 저장소에 보관합니다. 제품 구현, 실제 기기의 모션·접근성, 사용성의 증거로 사용하지 않습니다.
 
 | 파일 | 내용 |
