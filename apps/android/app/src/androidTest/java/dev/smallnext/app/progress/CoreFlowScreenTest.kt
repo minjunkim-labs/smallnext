@@ -1,6 +1,10 @@
 package dev.smallnext.app.progress
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
@@ -8,6 +12,7 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -18,6 +23,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasSetTextAction
@@ -25,6 +31,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -35,6 +42,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import android.view.KeyEvent
 import android.view.View
@@ -45,6 +53,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.smallnext.app.data.AppDatabase
 import dev.smallnext.app.progress.SuggestionCandidate.Action
 import dev.smallnext.app.progress.SuggestionCandidate.GoalSummary
+import dev.smallnext.app.progress.SuggestionCandidate.InsufficientInfo
+import dev.smallnext.app.progress.SuggestionCandidate.NoAction
 import dev.smallnext.app.progress.SuggestionCandidate.Question
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -86,7 +96,8 @@ class CoreFlowScreenTest {
     private val openedLinks = mutableListOf<String>()
     private lateinit var view: View
 
-    private fun show(flow: ProgressFlow, fontScale: Float? = null) = compose.setContent {
+    /** 애니메이터 배율은 기기 설정과 관계없이 [reduceMotion]으로 정한다. */
+    private fun show(flow: ProgressFlow, fontScale: Float? = null, reduceMotion: Boolean = false) = compose.setContent {
         val density = LocalDensity.current
         view = LocalView.current
         val links = object : UriHandler {
@@ -95,7 +106,7 @@ class CoreFlowScreenTest {
             }
         }
         CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale), LocalUriHandler provides links) {
-            SmallnextTheme { CoreFlowScreen(flow) }
+            SmallnextTheme { CoreFlowScreen(flow, reduceMotion) }
         }
     }
 
@@ -134,16 +145,24 @@ class CoreFlowScreenTest {
 
     private fun bounds(text: String) = compose.onNodeWithText(text).getUnclippedBoundsInRoot()
 
+    /** 두 상자가 겹치지 않는다. 맞닿는 것은 겹침이 아니고, 픽셀을 dp로 바꾸는 부동소수 오차는 허용한다. */
+    private fun apart(a: DpRect, b: DpRect): Boolean {
+        val slack = 0.01f
+        return a.right.value <= b.left.value + slack || b.right.value <= a.left.value + slack ||
+            a.bottom.value <= b.top.value + slack || b.bottom.value <= a.top.value + slack
+    }
+
     /**
      * 모든 글자가 줄 수 제한·말줄임 없이 제약 안에 배치됐는지 확인한다.
      * `hasVisualOverflow`는 문단 폭(실수)과 크기(정수)의 반올림 차이만으로도 참이 돼 쓰지 않는다.
      */
-    private fun assertFullyLaidOut(text: String, unmerged: Boolean = false) {
+    private fun assertFullyLaidOut(text: String, unmerged: Boolean = false, singleLine: Boolean = false) {
         val results = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(text, useUnmergedTree = unmerged).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
         val layout = results.single()
         val last = layout.lineCount - 1
         assertFalse(text, layout.didOverflowHeight || layout.isLineEllipsized(last))
+        if (singleLine) assertEquals(text, 1, layout.lineCount)
         assertEquals(text, text.length, layout.getLineEnd(last))
         assertTrue(text, layout.size.width <= layout.layoutInput.constraints.maxWidth)
     }
@@ -188,7 +207,7 @@ class CoreFlowScreenTest {
         waitForText("보고서 초안이 저장돼 있다")
         assertHeading("목표")
         compose.onNodeWithText("분기 업무 보고서 초안 쓰기").assertIsDisplayed()
-        // 시트는 읽기 전용이다. 입력란은 시트 뒤 카드의 결과 입력란뿐이다.
+        // 문구를 고치기 전에는 시트에 입력란이 없다. 입력란은 시트 뒤 카드의 결과 입력란뿐이다.
         assertEquals(0, compose.onAllNodes(hasSetTextAction() and !hasText("행동 결과 입력")).fetchSemanticsNodes().size)
         // 시스템 뒤로 가기는 시트를 먼저 닫고 진행 상태를 바꾸지 않는다. 시트 창이 다 열려 초점을 받은 뒤에 누른다.
         compose.waitForIdle()
@@ -323,9 +342,9 @@ class CoreFlowScreenTest {
         assertEquals(listOf(GoalAnswer(question, "책상 위 서류")), provider.requests[1].context.answers)
     }
 
-    // 큰 글꼴: 머리 영역을 세로로 쌓고 하단 고정 버튼을 본문으로 옮긴다. 최대 배율에서 카드 글자가 잘리지 않는다.
+    // 큰 글꼴: 머리 버튼이 제목과 겹치지 않고 하단 고정 버튼을 본문으로 옮긴다. 최대 배율에서 카드 글자가 잘리지 않는다.
     @Test
-    fun largestFontStacksHeaderAndMovesCompleteIntoBody() {
+    fun largestFontKeepsHeaderApartAndMovesCompleteIntoBody() {
         val provider = ScriptedProvider(Action(first))
         val flow = flow(goalPreparing(provider))
         runBlocking {
@@ -337,12 +356,77 @@ class CoreFlowScreenTest {
         show(flow, fontScale = 2f)
         waitForText(first.task)
         compose.onNodeWithTag(PINNED_COMMANDS).assertDoesNotExist()
-        assertTrue(bounds("목표 보기").top >= bounds("Smallnext").bottom)
+        // 이 화면 폭에서 한 줄이든 쌓든 서로 겹치지 않는지를 본다. 배치 선택은 위의 폭 테스트가 본다.
+        for (label in listOf("목표 목록", "목표 보기")) {
+            val title = bounds("Smallnext")
+            val button = bounds(label)
+            assertTrue(label, apart(title, button))
+        }
         for (text in listOf(first.task, first.doneWhen, "약 3분 · 예상")) {
             assertFullyLaidOut(text)
         }
         compose.onNodeWithText("완료").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         waitForText("다음 행동 대기")
+    }
+
+    // 머리는 한 줄에 들어가면 한 줄로 두고, 모자라면 위에서 아래로 쌓는다(제목, '목표 목록', '목표 보기' 순서).
+    // 폭만 바꿔 두 배치를 모두 본다. 항상 쌓거나 항상 한 줄이 되는 회귀를 잡는다.
+    @Test
+    fun headerStaysInOneRowWhenItFitsAndStacksInOrderWhenItDoesNot() {
+        val flow = flowWithCard(first)
+        val width = mutableStateOf(600.dp)
+        compose.setContent { SmallnextTheme { Box(Modifier.width(width.value)) { CoreFlowScreen(flow, false) } } }
+        waitForText(first.task)
+        val labels = listOf("Smallnext", "목표 목록", "목표 보기")
+        val title = bounds("Smallnext")
+        for (label in labels.drop(1)) {
+            val button = bounds(label)
+            assertTrue("넓으면 한 줄: $label", button.top < title.bottom && title.top < button.bottom)
+        }
+
+        compose.runOnIdle { width.value = 200.dp }
+        compose.waitForIdle()
+        var previous = bounds(labels.first())
+        for (label in labels.drop(1)) {
+            val box = bounds(label)
+            assertTrue("좁으면 쌓는다: $label 위쪽 ${box.top} 앞 항목 아래쪽 ${previous.bottom}", box.top.value >= previous.bottom.value - 0.01f)
+            previous = box
+        }
+    }
+
+    // 머리의 제목·'목표 목록'·'목표 보기'는 320dp 폭에서 글꼴 배율 1.0, 1.15, 1.3, 1.4, 1.49 각각에서 한 줄 글자가 잘리거나 줄바꿈되지 않고 서로 겹치지 않는다.
+    // 한 줄에 모자라면 세로로 쌓는다. 1.5 이상은 위 테스트가 본다.
+    @Test
+    fun headerKeepsTitleAndBothButtonsWholeAt320dpUpToTheLargeFontThreshold() {
+        val flow = flowWithCard(first)
+        val scale = mutableStateOf(1f)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, scale.value)) {
+                SmallnextTheme { Box(Modifier.width(320.dp)) { CoreFlowScreen(flow, false) } }
+            }
+        }
+        waitForText(first.task)
+        val labels = listOf("Smallnext", "목표 목록", "목표 보기")
+        for (value in listOf(1f, 1.15f, 1.3f, 1.4f, 1.49f)) {
+            compose.runOnIdle { scale.value = value }
+            compose.waitForIdle()
+            val name = "글꼴 배율 $value"
+            for (label in labels) {
+                assertFullyLaidOut(label, unmerged = true, singleLine = true)
+                val box = bounds(label)
+                assertTrue("$name: $label 왼쪽 ${box.left}", box.left >= 0.dp)
+                assertTrue("$name: $label 오른쪽 ${box.right}", box.right <= 321.dp)
+            }
+            for (label in labels.drop(1)) compose.onNodeWithText(label).assertHeightIsAtLeast(48.dp)
+            for ((index, a) in labels.withIndex()) {
+                for (b in labels.drop(index + 1)) {
+                    val x = bounds(a)
+                    val y = bounds(b)
+                    assertTrue("$name: $a 와 $b 가 겹친다", apart(x, y))
+                }
+            }
+        }
     }
 
     // 구성 변경(회전 등)으로 화면을 다시 만들어도 대기 요청은 앱 수명의 진행 흐름에서 이어진다.
@@ -386,7 +470,8 @@ class CoreFlowScreenTest {
         waitForText(next.task)
         compose.onNodeWithText("대상: 업무 보고서").assertIsDisplayed()
         compose.onNodeWithText("앞서 남긴 결과").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("확인한 기간: 10월 첫째 주").assertIsDisplayed()
+        // 고정 막대에 더 작게 대기 높이까지 잡혀 있어 작은 화면(CI 320×640)에서는 결과까지 스크롤한다.
+        compose.onNodeWithText("확인한 기간: 10월 첫째 주").performScrollTo().assertIsDisplayed()
 
         // 설명과 자료는 필요할 때만 펼친다. 링크는 기기 브라우저로 연다.
         compose.onNodeWithText("이번 주 업무를 적은 문서").assertDoesNotExist()
@@ -597,5 +682,1192 @@ class CoreFlowScreenTest {
         }
         compose.onNodeWithText("결과 남기기").performScrollTo().assertHeightIsAtLeast(48.dp)
         resultField.performScrollTo().assertHeightIsAtLeast(48.dp)
+    }
+
+    // 더 작게(#353)
+
+    private val small = ProposedAction("메모 제목만 확인하기", "메모 제목을 읽었다", 1)
+
+    /** 첫 행동을 받은 흐름이다. 이후 결과는 [ScriptedProvider.release]로 하나씩 푼다. */
+    private fun gatedFlowWithCard(vararg later: SuggestionCandidate): Pair<ProgressFlow, ScriptedProvider> {
+        val provider = ScriptedProvider(Action(first), *later, gated = true)
+        val flow = flow(goalPreparing(provider))
+        runBlocking {
+            flow.prepareGoal(GoalInput("분기 업무 보고서 초안 쓰기"))
+            flow.awaitSuggestion()
+            flow.confirmGoal("분기 업무 보고서 초안 쓰기")
+            provider.release()
+            flow.awaitSuggestion()
+        }
+        return flow to provider
+    }
+
+    private val ghostIsShown get() = compose.onAllNodes(hasTestTag(SPLIT_GHOST), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    // '완료'는 '더 작게' 위에 있고, 기다리는 동안 움직이지 않으며 '취소'가 그 자리에 오지 않는다(#64).
+    // 분할 장식은 접근성 트리에서 숨기고, 분할·되돌리기를 TalkBack으로 알린다.
+    @Test
+    fun smallerKeepsCompleteInPlaceSplitsWithHiddenMotionAndUndoes() {
+        val (flow, provider) = gatedFlowWithCard(Action(small))
+        show(flow)
+        waitForText(first.task)
+        val complete = bounds("완료")
+        val smaller = bounds("더 작게")
+        assertTrue(complete.bottom <= smaller.top)
+        compose.onNodeWithText("더 작게").assertHeightIsAtLeast(48.dp)
+        // 되돌릴 분할 원본이 없으면 보조 메뉴에는 '나중에'만 있다. 시스템 뒤로 가기로 메뉴를 닫는다.
+        compose.onNode(hasContentDescription("더 보기")).assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("나중에").assertHeightIsAtLeast(48.dp)
+        compose.onAllNodes(hasText("되돌리기")).assertCountEquals(0)
+        compose.waitForIdle()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("나중에")).fetchSemanticsNodes().isEmpty() }
+
+        compose.onNodeWithText("더 작게").performClick()
+        waitForText("더 쉬운 행동을 준비하고 있어요.")
+        assertAnnounced("더 쉬운 행동을 준비하고 있어요.")
+        assertEquals(complete, bounds("완료"))
+        assertTrue(bounds("취소").top >= complete.bottom)
+        compose.onNodeWithText("취소").assertHeightIsAtLeast(48.dp)
+
+        compose.mainClock.autoAdvance = false
+        provider.release()
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            ghostIsShown
+        }
+        compose.onNodeWithTag(SPLIT_GHOST, useUnmergedTree = true).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
+        compose.mainClock.advanceTimeBy(Motion.SPLIT_MILLIS.toLong() + 100)
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(5_000) { !ghostIsShown }
+        waitForText(small.task)
+        assertAnnounced("더 쉬운 행동으로 나눴어요. ‘${first.task}’의 일부예요. 지금 할 행동: ${small.task}")
+        compose.onNodeWithText("‘${first.task}’의 일부예요. 같은 작업의 남은 범위는 그대로 두었어요.").assertIsDisplayed()
+
+        compose.onNode(hasContentDescription("더 보기")).assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("되돌리기").assertHeightIsAtLeast(48.dp).performClick()
+        waitForText(first.task)
+        assertAnnounced("나누기 전 행동으로 되돌렸어요. 작은 행동은 보류에 남겼어요. 지금 할 행동: ${first.task}")
+        compose.onNodeWithText("나눴던 작은 행동은 보류에 남겼어요. 목표 보기에서 재개할 수 있어요.").assertIsDisplayed()
+        assertEquals(1L, count("SELECT COUNT(*) FROM action WHERE status = 'deferred'"))
+    }
+
+    // 애니메이터 배율이 0이면 분할 장식을 그리지 않는다.
+    @Test
+    fun removedAnimationsSkipSplitMotion() {
+        val (flow, provider) = gatedFlowWithCard(Action(small))
+        show(flow, reduceMotion = true)
+        waitForText(first.task)
+        compose.onNodeWithText("더 작게").performClick()
+        waitForText("더 쉬운 행동을 준비하고 있어요.")
+        compose.mainClock.autoAdvance = false
+        provider.release()
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            assertFalse(ghostIsShown)
+            compose.onAllNodes(hasText(small.task)).fetchSemanticsNodes().isNotEmpty()
+        }
+        repeat(30) {
+            compose.mainClock.advanceTimeByFrame()
+            assertFalse(ghostIsShown)
+        }
+        compose.mainClock.autoAdvance = true
+    }
+
+    // 확인 질문(최대 글꼴): 하단 고정을 풀고 질문으로 초점을 옮긴다. 답은 초안으로 저장되고 막힘 원인으로 보낸다.
+    @Test
+    fun smallerQuestionUnpinsCommandsTakesFocusAndSendsAnswer() {
+        val question = "가장 먼저 막히는 지점은 무엇인가요? 자료를 찾는 일인지 글을 시작하는 일인지 알려 주세요."
+        val (flow, provider) = gatedFlowWithCard(Question(question), Action(small))
+        show(flow)
+        waitForText(first.task)
+        compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
+        compose.onNodeWithText("더 작게").performClick()
+        provider.release()
+        waitForText(question)
+        compose.onAllNodes(hasTestTag(PINNED_COMMANDS)).assertCountEquals(0)
+        compose.onNodeWithText(question).assertIsFocused().assertIsDisplayed()
+        assertHeading(question)
+        compose.onNode(hasSetTextAction() and hasText("가장 먼저 막히는 지점")).performTextInput("자료 위치를 모름")
+        compose.waitUntil(5_000) { flow.state.value.suggestionInput?.text == "자료 위치를 모름" }
+        compose.onNodeWithText("답하기").assertHeightIsAtLeast(48.dp).performScrollTo().clickAfterTyping()
+        waitForText("더 쉬운 행동을 준비하고 있어요.")
+        provider.release()
+        waitForText(small.task)
+        assertEquals("자료 위치를 모름", provider.requests.last().blocker)
+    }
+
+    // 최대 글꼴: 더 작게 상태와 질문이 본문에서 잘리지 않고 48dp 이상이다.
+    @Test
+    fun largestFontKeepsSmallerStatesInBody() {
+        val question = "가장 먼저 막히는 지점은 무엇인가요?"
+        val (flow, provider) = gatedFlowWithCard(SuggestionCandidate.Question(question))
+        show(flow, fontScale = 2f)
+        waitForText(first.task)
+        compose.onAllNodes(hasTestTag(PINNED_COMMANDS)).assertCountEquals(0)
+        compose.onNodeWithText("더 작게").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        waitForText("더 쉬운 행동을 준비하고 있어요.")
+        compose.onNodeWithText("더 쉬운 행동을 준비하고 있어요.", useUnmergedTree = true).performScrollTo()
+        assertFullyLaidOut("더 쉬운 행동을 준비하고 있어요.", unmerged = true)
+        provider.release()
+        waitForText(question)
+        assertFullyLaidOut(question)
+        compose.onNodeWithText("답하기").performScrollTo().assertHeightIsAtLeast(48.dp)
+    }
+
+    // '더 작게'와 '되돌리기'도 '완료'처럼 카드를 바꾸기 전에 아직 저장하지 않은 결과 초안을 저장한다.
+    @Test
+    fun smallerAndUndoSaveTheVisibleDraftFirst() {
+        val (flow, provider) = gatedFlowWithCard(Action(small))
+        show(flow)
+        waitForText(first.task)
+        val setText = resultField.fetchSemanticsNode().config[SemanticsActions.SetText].action!!
+        val makeSmaller = compose.onNodeWithText("더 작게").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread {
+            setText(AnnotatedString("원본 초안"))
+            makeSmaller()
+        }
+        provider.release()
+        waitForText(small.task)
+        assertEquals(1L, count("SELECT COUNT(*) FROM action_note WHERE is_draft AND body = '원본 초안'"))
+
+        resultField.performTextInput("작은 초안")
+        // 입력란으로 스크롤돼 머리 영역이 화면 밖에 있을 수 있다. 메뉴 버튼까지 다시 스크롤한다.
+        compose.onNode(hasContentDescription("더 보기")).performScrollTo().clickAfterTyping()
+        val undo = compose.onNodeWithText("되돌리기").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread { undo() }
+        waitForText(first.task)
+        assertEquals(1L, count("SELECT COUNT(*) FROM action_note WHERE is_draft AND body = '작은 초안'"))
+    }
+
+    // 보낼 수 없는 길이의 답은 저장하지 않고 이유를 보이고 읽힌다. 작성 중인 답은 남는다.
+    @Test
+    fun tooLongAnswerShowsGuidanceAndKeepsTheDraft() {
+        val question = "가장 먼저 막히는 지점은 무엇인가요?"
+        val (flow, provider) = gatedFlowWithCard(Question(question))
+        runBlocking { flow.makeSmaller() }
+        provider.release()
+        runBlocking { flow.awaitSuggestion() }
+        show(flow)
+        waitForText(question)
+        val long = "가".repeat(1_000)
+        compose.onNode(hasSetTextAction() and hasText("가장 먼저 막히는 지점")).performTextReplacement(long)
+        compose.onNodeWithText("답하기").performScrollTo().clickAfterTyping()
+        val message = "답을 보내기에는 내용이 너무 길어요. 답을 줄여 주세요. 작성 중인 내용은 유지했어요."
+        assertAnnounced(message)
+        compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+        assertEquals(long, flow.state.value.suggestionInput?.text)
+        assertEquals(SmallerStatus.Question(question), (flow.state.value.screen as ProgressScreen.CurrentAction).smaller)
+    }
+
+    // 나중에·보류 중·재개(#354)
+
+    private fun openMenuAndDefer() {
+        compose.onNode(hasContentDescription("더 보기")).performScrollTo().clickAfterTyping()
+        compose.onNodeWithText("나중에").assertHeightIsAtLeast(48.dp).performClick()
+    }
+
+    // '나중에'로 보류하면 대기 → 보류 중을 알리고, '재개'는 할 일과 함께 읽히며 48dp 이상이다.
+    @Test
+    fun deferShowsOnHoldAndResumeIsReadWithTheTask() {
+        val (flow, provider) = gatedFlowWithCard(NoAction, Action(second))
+        show(flow)
+        waitForText(first.task)
+        openMenuAndDefer()
+        waitForText("다음 행동을 준비하고 있어요.")
+        assertAnnounced("행동을 보류했어요. 다음 행동을 준비하고 있어요.")
+        assertHeading("다음 행동 대기")
+        assertHeading("보류한 행동")
+        assertEquals(0L, count("SELECT COUNT(*) FROM completion"))
+
+        provider.release()
+        waitForText("보류 중")
+        assertAnnounced("보류 중. 지금 할 수 있는 다른 행동이 없어요.")
+        assertHeading("보류 중")
+        compose.onNodeWithText("지금 할 수 있는 다른 행동이 없어요. 보류한 행동을 재개하거나 다른 행동을 다시 찾아요.").assertIsDisplayed()
+        compose.onNodeWithText("완료 조건: ${first.doneWhen}").assertIsDisplayed()
+        compose.onNodeWithText("다른 행동 다시 찾기").assertHeightIsAtLeast(48.dp)
+        val resume = compose.onNode(hasContentDescription("재개: ${first.task}"))
+        resume.assertHeightIsAtLeast(48.dp)
+        // 다른 목표로 자동 이동하지 않는다.
+        assertEquals(1L, count("SELECT COUNT(*) FROM goal"))
+
+        resume.performScrollTo().performClick()
+        waitForText("지금 할 행동")
+        assertAnnounced("보류한 행동을 재개했어요. 지금 할 행동: ${first.task}")
+        assertEquals(0L, count("SELECT COUNT(*) FROM action WHERE status = 'deferred'"))
+    }
+
+    // '목표 보기'에서 재개하면 하던 행동이 보류로 가고, 그 행동의 보이는 초안을 먼저 저장한다.
+    @Test
+    fun goalViewResumesDeferredActionAfterSavingTheVisibleDraft() {
+        val (flow, provider) = gatedFlowWithCard(Action(second))
+        show(flow)
+        waitForText(first.task)
+        openMenuAndDefer()
+        waitForText("다음 행동을 준비하고 있어요.")
+        provider.release()
+        waitForText(second.task)
+        assertAnnounced("지금 할 행동: ${second.task}")
+
+        val setText = resultField.fetchSemanticsNode().config[SemanticsActions.SetText].action!!
+        compose.runOnUiThread { setText(AnnotatedString("대체 행동 초안")) }
+        compose.onNodeWithText("목표 보기").performScrollTo().clickAfterTyping()
+        waitForText("재개하면 하던 행동은 보류로 옮겨요.")
+        assertHeading("보류한 행동")
+        compose.onNode(hasContentDescription("재개: ${first.task}")).assertHeightIsAtLeast(48.dp).performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("재개하면 하던 행동은 보류로 옮겨요.")).fetchSemanticsNodes().isEmpty() }
+        waitForText(first.task)
+        assertAnnounced("보류한 행동을 재개했어요. 하던 행동은 보류로 옮겼어요. 지금 할 행동: ${first.task}")
+        assertEquals(1L, count("SELECT COUNT(*) FROM action_note WHERE is_draft AND body = '대체 행동 초안'"))
+        assertEquals(1L, count("SELECT COUNT(*) FROM action WHERE status = 'deferred' AND task = '${second.task}'"))
+    }
+
+    // 최대 글꼴: 보류 중 화면의 문장이 잘리지 않고 버튼이 48dp 이상이다.
+    @Test
+    fun largestFontKeepsOnHoldReadable() {
+        val (flow, provider) = gatedFlowWithCard(NoAction)
+        runBlocking {
+            flow.deferAction()
+            provider.release()
+            flow.awaitSuggestion()
+        }
+        show(flow, fontScale = 2f)
+        waitForText("보류 중")
+        for (text in listOf("지금 할 수 있는 다른 행동이 없어요. 보류한 행동을 재개하거나 다른 행동을 다시 찾아요.", first.task, "완료 조건: ${first.doneWhen}")) {
+            compose.onNodeWithText(text).performScrollTo()
+            assertFullyLaidOut(text)
+        }
+        compose.onNodeWithText("다른 행동 다시 찾기").performScrollTo().assertHeightIsAtLeast(48.dp)
+        assertFullyLaidOut("다른 행동 다시 찾기", unmerged = true)
+        compose.onNode(hasContentDescription("재개: ${first.task}")).performScrollTo().assertHeightIsAtLeast(48.dp)
+    }
+
+    // 보류 직후 대체 행동이 한 프레임 안에 오면 보류 중 화면을 건너뛴다. 그때도 재개가 아니라 보류를 알린다.
+    @Test
+    fun deferAnnouncedWhenReplacementSkipsOnHold() {
+        val old = ActionCard(1, first.task, first.doneWhen, first.estimatedMinutes)
+        val replacement = ActionCard(2, second.task, second.doneWhen, second.estimatedMinutes)
+        val resources = context.resources
+        assertEquals(
+            "행동을 보류했어요. 지금 할 행동: ${second.task}",
+            announcement(ProgressScreen.CurrentAction(old), ProgressScreen.CurrentAction(replacement), emptyList(), listOf(old), resources),
+        )
+        // 바뀌기 전에도 보류였던 행동이 현재 행동이 되면 재개다.
+        assertEquals(
+            "보류한 행동을 재개했어요. 하던 행동은 보류로 옮겼어요. 지금 할 행동: ${old.task}",
+            announcement(ProgressScreen.CurrentAction(replacement), ProgressScreen.CurrentAction(old), listOf(old), listOf(replacement), resources),
+        )
+    }
+
+    // 여러 목표(#355). iOS 대응: ProgressFlowTests의 목표 전환·수정·중단·삭제 사례. 흐름 규칙은 ProgressFlowTest가 확인한다.
+
+    private val third = ProposedAction("제목 한 줄 정하기", "제목이 적혀 있다", 2)
+    private val isHeading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+    private val firstGoal = "분기 업무 보고서 초안 쓰기"
+    private val secondGoal = "화분 옮기기"
+
+    private fun ProgressFlow.currentCard() = (state.value.screen as ProgressScreen.CurrentAction).card
+
+    /**
+     * 목표 둘을 만든 흐름이다. 첫째 목표는 행동 [first]를 완료해 [second]가 현재 행동이다.
+     * 둘째 목표 '화분 옮기기'는 현재 행동 [third]이고 선택돼 있다.
+     */
+    private fun flowWithTwoGoals(): ProgressFlow {
+        val flow = flow(goalPreparing(ScriptedProvider(Action(first), Action(second), Action(third))))
+        runBlocking {
+            flow.prepareGoal(GoalInput(firstGoal))
+            flow.awaitSuggestion()
+            flow.confirmGoal(firstGoal)
+            flow.awaitSuggestion()
+            flow.complete(flow.currentCard().id)
+            flow.awaitSuggestion()
+            flow.startNewGoal()
+            flow.prepareGoal(GoalInput(secondGoal))
+            flow.awaitSuggestion()
+            flow.confirmGoal(secondGoal)
+            flow.awaitSuggestion()
+        }
+        return flow
+    }
+
+    private fun goalIds(flow: ProgressFlow) = flow.state.value.goals.map { it.id }
+
+    private fun openGoalList() = compose.onNodeWithText("목표 목록").performScrollTo().clickAfterTyping()
+
+    private fun openGoalView() = compose.onNodeWithText("목표 보기").performScrollTo().clickAfterTyping()
+
+    private fun waitForSheetTitleGone(title: String) =
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(title) and isHeading).fetchSemanticsNodes().isEmpty() }
+
+    private fun goalRow(statement: String) = compose.onNode(hasText(statement) and hasClickAction())
+
+    private fun pressBack() {
+        // 창이 다 열려 초점을 받은 뒤에 누른다.
+        compose.waitForIdle()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+    }
+
+    // 목표 목록: 각 목표의 '완료한 행동 N개'·선택 표시·중단 상태가 보이고 읽힌다. 행과 버튼은 48dp 이상이다.
+    @Test
+    fun goalListShowsCompletedCountSelectionAndStoppedState() {
+        val flow = flowWithTwoGoals()
+        val firstId = goalIds(flow).first()
+        runBlocking {
+            flow.selectGoal(firstId)
+            flow.stopGoal()
+            flow.selectGoal(goalIds(flow).last())
+        }
+        show(flow)
+        waitForText(third.task)
+        openGoalList()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록") and isHeading).fetchSemanticsNodes().size == 1 }
+        compose.onAllNodes(hasText("완료한 행동 1개")).assertCountEquals(1)
+        compose.onAllNodes(hasText("완료한 행동 0개")).assertCountEquals(1)
+        compose.onAllNodes(hasText("진행 중")).assertCountEquals(1)
+        compose.onAllNodes(hasText("목표 중단")).assertCountEquals(1)
+        compose.onAllNodes(hasText("선택한 목표")).assertCountEquals(1)
+        goalRow(secondGoal).assertHeightIsAtLeast(48.dp).assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+        goalRow(firstGoal).assertHeightIsAtLeast(48.dp).assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, false))
+        compose.onNodeWithText("새 목표").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("닫기").assertHeightIsAtLeast(48.dp)
+    }
+
+    // 목표가 없으면 안내를 보이고, '새 목표'는 시트를 닫는다.
+    @Test
+    fun goalListWithoutGoalsShowsEmptyMessage() {
+        val flow = flow(UnavailableSuggestionProvider)
+        show(flow)
+        assertEquals(0, compose.onAllNodes(hasText("목표 보기")).fetchSemanticsNodes().size)
+        openGoalList()
+        compose.onNodeWithText("저장한 목표가 없어요.").assertIsDisplayed()
+        compose.onNodeWithText("새 목표").performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+        assertEquals(ProgressScreen.GoalInput, flow.state.value.screen)
+    }
+
+    // 목록에서 고르면 그 목표의 화면으로 바뀌고 시트가 닫힌다. 각 목표의 결과 입력 초안은 그대로 남는다.
+    @Test
+    fun selectingGoalSwitchesScreenAndKeepsEachGoalsDraft() {
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        resultField.performScrollTo().performTextInput("화분 초안")
+        compose.waitUntil(5_000) { flow.currentCard().draft == "화분 초안" }
+        val secondId = goalIds(flow).last()
+
+        openGoalList()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록") and isHeading).fetchSemanticsNodes().size == 1 }
+        goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+        waitForText(second.task)
+        assertAnnounced("지금 할 행동: ${second.task}")
+        assertEquals(goalIds(flow).first(), flow.state.value.goal?.id)
+        assertEquals(0, compose.onAllNodes(hasText("화분 초안") and hasSetTextAction()).fetchSemanticsNodes().size)
+
+        openGoalList()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록") and isHeading).fetchSemanticsNodes().size == 1 }
+        goalRow(secondGoal).performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+        waitForText(third.task)
+        assertEquals(secondId, flow.state.value.goal?.id)
+        compose.onNode(hasText("화분 초안") and hasSetTextAction()).assertExists()
+    }
+
+    // 새 목표 입력은 목표를 옮겨 다녀도 남는다.
+    @Test
+    fun newGoalInputSurvivesSwitchingGoalsInTheScreen() {
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        openGoalList()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록") and isHeading).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("새 목표").performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+        waitForText("목표를 한 문장으로 적어 주세요.")
+        compose.onNode(hasSetTextAction() and hasText("목표 한 문장")).performTextInput("아직 제출하지 않은 목표")
+        compose.waitUntil(5_000) { flow.state.value.goalInput.statement == "아직 제출하지 않은 목표" }
+
+        openGoalList()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록") and isHeading).fetchSemanticsNodes().size == 1 }
+        goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+        waitForText(second.task)
+
+        openGoalList()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록") and isHeading).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("새 목표").performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+        waitForText("목표를 한 문장으로 적어 주세요.")
+        compose.onNode(hasSetTextAction() and hasText("아직 제출하지 않은 목표")).assertExists()
+    }
+
+    // TalkBack: 시트 제목과 '목표'·'완료 조건'은 heading이다.
+    @Test
+    fun goalSheetsMarkTitleAndSectionsAsHeadings() {
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        openGoalList()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록") and isHeading).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("닫기").performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+
+        openGoalView()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 보기") and isHeading).fetchSemanticsNodes().size == 1 }
+        compose.onAllNodes(hasText("목표") and isHeading).assertCountEquals(1)
+        compose.onAllNodes(hasText("완료 조건") and isHeading).assertCountEquals(1)
+        compose.onNodeWithText("목표 중단").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("목표 삭제").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("문구 수정").assertHeightIsAtLeast(48.dp)
+    }
+
+    // 문구만 고친다. 현재 행동·완료 조건·진행은 그대로다. 빈 문구는 저장할 수 없다.
+    @Test
+    fun goalViewEditsOnlyTheStatement() {
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        val before = flow.currentCard()
+        openGoalView()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("문구 수정")).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("문구 수정").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("문구만 고쳐요. 완료 조건과 진행 상태는 유지해요.").assertExists()
+        val field = compose.onNode(hasSetTextAction() and hasText("목표 문구"))
+        field.performTextReplacement("")
+        compose.onNodeWithText("문구 저장").assertIsNotEnabled()
+        field.performTextReplacement("화분을 베란다로 옮기기")
+        compose.onNodeWithText("문구 저장").assertIsEnabled().assertHeightIsAtLeast(48.dp).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) { flow.state.value.goal?.statement == "화분을 베란다로 옮기기" }
+        compose.onNodeWithText("화분을 베란다로 옮기기").assertExists()
+        // 저장하면 수정 모드가 끝나 '문구 수정'이 다시 보인다.
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("문구 수정")).fetchSemanticsNodes().size == 1 }
+        assertEquals(before, flow.currentCard())
+        assertEquals(2L, count("SELECT COUNT(*) FROM goal"))
+        assertEquals(1L, count("SELECT COUNT(*) FROM action WHERE status = 'current' AND task = '${third.task}'"))
+    }
+
+    // 목표 중단: 안내를 읽어 주고 마지막 행동·결과·입력 초안을 보여준다. 더 진행하는 버튼은 없다. 기록은 남는다.
+    @Test
+    fun stoppingGoalShowsArchivedRecordsAndNoFurtherProgress() {
+        val flow = flowWithTwoGoals()
+        runBlocking {
+            flow.recordResult("보관할 결과", flow.currentCard().id)
+            flow.updateDraft("보관할 초안", flow.currentCard().id)
+        }
+        show(flow)
+        waitForText(third.task)
+        openGoalView()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 중단") and hasClickAction()).fetchSemanticsNodes().size == 1 }
+        compose.onNode(hasText("목표 중단") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("진행 상태와 입력·기록을 보관했어요.")
+        waitForSheetTitleGone("목표 보기")
+        assertAnnounced("목표를 중단했어요. 기록은 보관했어요.")
+        assertHeading("목표 중단")
+        compose.onNodeWithText("마지막 행동").assertExists()
+        compose.onNodeWithText(third.task).assertExists()
+        compose.onNodeWithText("보관할 결과").assertExists()
+        compose.onNodeWithText("입력 초안").assertExists()
+        compose.onNodeWithText("보관할 초안").assertExists()
+        for (text in listOf("완료", "더 작게")) compose.onAllNodes(hasText(text) and hasClickAction()).assertCountEquals(0)
+        compose.onAllNodes(hasContentDescription("더 보기")).assertCountEquals(0)
+        assertEquals(1L, count("SELECT COUNT(*) FROM action_note WHERE body = '보관할 결과' AND NOT is_draft"))
+        assertEquals(1L, count("SELECT COUNT(*) FROM action_note WHERE body = '보관할 초안' AND is_draft"))
+        assertEquals(1L, count("SELECT COUNT(*) FROM completion"))
+
+        // 이미 중단했으므로 '목표 보기'에 중단 버튼이 없다.
+        openGoalView()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 보기") and isHeading).fetchSemanticsNodes().size == 1 }
+        compose.onAllNodes(hasText("목표 중단") and hasClickAction()).assertCountEquals(0)
+    }
+
+    // 삭제는 확인 대화상자를 거친다. 취소하면 아무것도 지우지 않는다. 삭제하면 다른 목표와 새 목표 입력이 남는다.
+    @Test
+    fun deletingGoalAsksConfirmationAndKeepsOtherGoalAndNewInput() {
+        val flow = flowWithTwoGoals()
+        runBlocking {
+            val secondId = goalIds(flow).last()
+            flow.startNewGoal()
+            flow.updateGoalInput(GoalInput("아직 제출하지 않은 목표"))
+            flow.selectGoal(secondId)
+        }
+        show(flow)
+        waitForText(third.task)
+        openGoalView()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 삭제")).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("목표 삭제").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표를 삭제할까요?")).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("‘$secondGoal’의 행동·결과·입력·완료 기록을 지워요. 삭제 후에는 복구할 수 없어요.").assertExists()
+        compose.onNodeWithText("삭제").assertHeightIsAtLeast(48.dp)
+        compose.onNode(hasText("취소") and hasClickAction()).assertHeightIsAtLeast(48.dp).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표를 삭제할까요?")).fetchSemanticsNodes().isEmpty() }
+        assertEquals(2L, count("SELECT COUNT(*) FROM goal"))
+        assertEquals(third.task, flow.currentCard().task)
+
+        compose.onNodeWithText("목표 삭제").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표를 삭제할까요?")).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("삭제").performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 보기")
+        waitForText("목표를 한 문장으로 적어 주세요.")
+        assertEquals(1L, count("SELECT COUNT(*) FROM goal"))
+        assertEquals(1, flow.state.value.goals.size)
+        assertEquals(firstGoal, flow.state.value.goals.single().statement)
+        compose.onNode(hasSetTextAction() and hasText("아직 제출하지 않은 목표")).assertExists()
+        // 삭제 뒤 다른 목표를 골라도 '목표 보기'가 저절로 열리지 않는다.
+        openGoalList()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록") and isHeading).fetchSemanticsNodes().size == 1 }
+        goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+        waitForText(second.task)
+        compose.onAllNodes(hasText("목표 보기") and isHeading).assertCountEquals(0)
+    }
+
+    // 시스템 뒤로 가기는 대화상자를 먼저, 그다음 시트를 닫는다. 진행 상태는 바뀌지 않는다. 목표 목록 시트도 같다.
+    @Test
+    fun systemBackClosesDialogThenSheetsWithoutChangingProgress() {
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        val before = flow.state.value
+        val rows = count("SELECT COUNT(*) FROM goal") to count("SELECT COUNT(*) FROM action")
+
+        openGoalList()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록") and isHeading).fetchSemanticsNodes().size == 1 }
+        pressBack()
+        waitForSheetTitleGone("목표 목록")
+        assertEquals(before, flow.state.value)
+
+        openGoalView()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 삭제")).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("목표 삭제").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표를 삭제할까요?")).fetchSemanticsNodes().size == 1 }
+        pressBack()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표를 삭제할까요?")).fetchSemanticsNodes().isEmpty() }
+        // 대화상자만 닫히고 시트는 남는다.
+        compose.onAllNodes(hasText("목표 보기") and isHeading).assertCountEquals(1)
+        assertEquals(before, flow.state.value)
+        pressBack()
+        waitForSheetTitleGone("목표 보기")
+        assertEquals(before, flow.state.value)
+        assertEquals(rows, count("SELECT COUNT(*) FROM goal") to count("SELECT COUNT(*) FROM action"))
+        compose.onNodeWithText(third.task).assertIsDisplayed()
+    }
+
+    // 최대 글꼴: 목록·목표 보기·삭제 확인의 글자가 잘리지 않고 버튼이 48dp 이상이다.
+    @Test
+    fun largestFontKeepsGoalSheetsReadable() {
+        val flow = flowWithTwoGoals()
+        show(flow, fontScale = 2f)
+        waitForText(third.task)
+        openGoalList()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록") and isHeading).fetchSemanticsNodes().size == 1 }
+        for (text in listOf("완료한 행동 1개", "선택한 목표", secondGoal)) {
+            compose.onAllNodes(hasText(text), useUnmergedTree = true).onFirst().performScrollTo()
+            assertFullyLaidOut(text, unmerged = true)
+        }
+        compose.onNodeWithText("새 목표").performScrollTo().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("닫기").performScrollTo().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("닫기").performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+
+        openGoalView()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 삭제")).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("닫기").performScrollTo().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("목표 삭제").performScrollTo().assertHeightIsAtLeast(48.dp).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표를 삭제할까요?")).fetchSemanticsNodes().size == 1 }
+        val message = "‘$secondGoal’의 행동·결과·입력·완료 기록을 지워요. 삭제 후에는 복구할 수 없어요."
+        compose.onNodeWithText(message).assertExists()
+        assertFullyLaidOut(message, unmerged = true)
+        compose.onNodeWithText("삭제").assertHeightIsAtLeast(48.dp)
+    }
+
+    // '목표 보기'의 '닫기'는 iOS 시트와 같다. 48dp 이상이고 누르면 시트만 닫으며 진행 상태를 바꾸지 않는다.
+    @Test
+    fun goalViewHasACloseButtonThatLeavesProgressUnchanged() {
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        val before = flow.state.value
+        openGoalView()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 보기") and isHeading).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("닫기").performScrollTo().assertHeightIsAtLeast(48.dp).performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 보기")
+        assertEquals(before.screen, flow.state.value.screen)
+        assertEquals(before.goal?.id, flow.state.value.goal?.id)
+        assertEquals(2L, count("SELECT COUNT(*) FROM goal"))
+        assertEquals(0L, count("SELECT COUNT(*) FROM goal WHERE status = 'stopped'"))
+    }
+
+    /** 목표를 옮기거나 중단하는 명령(goalCommand)은 보이는 카드의 저장하지 못한 입력을 먼저 저장한다. 둘째 목표의 현재 행동에서 초안 '가'가 저장된 뒤 고친 '가나'가 저장되지 않은 상태로 만든다. [rejecting]이면 저장을 계속 막는다. */
+    private fun leaveUnsavedDraft(rejecting: Boolean) {
+        resultField.performScrollTo().performTextInput("가")
+        compose.waitUntil(5_000) { count("SELECT COUNT(*) FROM action_note WHERE is_draft AND body = '가'") == 1L }
+        sql("CREATE TRIGGER reject_draft_update BEFORE UPDATE ON action_note BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+        resultField.performTextReplacement("가나")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("입력 다시 저장")).fetchSemanticsNodes().isNotEmpty() }
+        if (!rejecting) sql("DROP TRIGGER reject_draft_update")
+    }
+
+    private fun awaitGoalListSheet() =
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록") and isHeading).fetchSemanticsNodes().size == 1 }
+
+    private fun awaitGoalViewSheet() =
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 보기") and isHeading).fetchSemanticsNodes().size == 1 }
+
+    private val savedDraftCount get() = count("SELECT COUNT(*) FROM action_note WHERE is_draft AND body = '가나'")
+
+    @Test
+    fun selectingGoalSavesTheUnsavedDraftFirst() {
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        leaveUnsavedDraft(rejecting = false)
+        assertEquals(0L, savedDraftCount)
+        openGoalList()
+        awaitGoalListSheet()
+        goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+        waitForText(second.task)
+        assertEquals(1L, savedDraftCount)
+    }
+
+    @Test
+    fun startingNewGoalSavesTheUnsavedDraftFirst() {
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        leaveUnsavedDraft(rejecting = false)
+        openGoalList()
+        awaitGoalListSheet()
+        compose.onNodeWithText("새 목표").performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+        waitForText("목표를 한 문장으로 적어 주세요.")
+        assertEquals(1L, savedDraftCount)
+    }
+
+    @Test
+    fun stoppingGoalSavesTheUnsavedDraftFirstAndArchivesIt() {
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        leaveUnsavedDraft(rejecting = false)
+        openGoalView()
+        awaitGoalViewSheet()
+        compose.onNode(hasText("목표 중단") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("진행 상태와 입력·기록을 보관했어요.")
+        waitForSheetTitleGone("목표 보기")
+        assertEquals(1L, savedDraftCount)
+        compose.onNodeWithText("가나").assertExists()
+    }
+
+    /**
+     * 저장 실패로 막힌 명령을 누르고, 그 실패 처리가 끝날 때까지 기다린다. 화면의 명령 잠금과 입출력 코루틴은 흐름의 순서 장벽
+     * (retrySuggestion)이 기다려 주지 않으므로, 명령은 실패 표시를 지우고 시작해 실패하면 안내를 다시 보낸다는 점을 신호로 쓴다.
+     * 같은 문장이 이어지면 보이지 않는 문자가 붙어 값이 바뀐다. 누르기 전 값에서 바뀔 때까지 기다린 뒤 장벽을 지난다.
+     */
+    private fun clickBlockedCommand(flow: ProgressFlow, click: () -> Unit) {
+        val before = announcedText()
+        click()
+        compose.waitUntil(5_000) { announcedText() != before }
+        compose.waitForIdle()
+        runBlocking { flow.retrySuggestion() }
+        compose.waitForIdle()
+    }
+
+    // 저장하지 못하면 명령을 실행하지 않는다. 목표를 옮기지도 중단하지도 않고 마지막에 저장한 초안이 남는다.
+    @Test
+    fun goalCommandsDoNotRunWhenTheUnsavedDraftCannotBeSaved() {
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        val goalId = flow.state.value.goal?.id
+        leaveUnsavedDraft(rejecting = true)
+
+        openGoalList()
+        awaitGoalListSheet()
+        clickBlockedCommand(flow) { goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick) }
+        assertEquals(goalId, flow.state.value.goal?.id)
+        compose.onAllNodes(hasText("목표 목록") and isHeading).assertCountEquals(1)
+        compose.onNodeWithText("닫기").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+
+        openGoalView()
+        awaitGoalViewSheet()
+        clickBlockedCommand(flow) { compose.onNode(hasText("목표 중단") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick) }
+        assertEquals(0L, count("SELECT COUNT(*) FROM goal WHERE status = 'stopped'"))
+        assertEquals(third.task, flow.currentCard().task)
+        assertEquals(0L, savedDraftCount)
+        assertEquals(1L, count("SELECT COUNT(*) FROM action_note WHERE is_draft AND body = '가'"))
+    }
+
+    // '목표 보기'가 보여 준 goal.id를 넘기는 약속(눌리기 전에 선택이 바뀌면 다른 목표를 고치거나 중단하지 않는다)은
+    // ProgressFlowTest의 expectedGoalId 검사가 본다. 화면 쪽 눌림은 의미 동작으로 흉내 낼 수 없다:
+    // clickable 노드는 다시 그릴 때 onClick을 제자리에서 바꿔서, 받아 둔 동작도 최신 목표의 동작을 실행하고 떨어진 노드의 동작은 던진다.
+
+    // 다른 목표의 현재 행동에서 보류·다음 행동 대기 화면으로 옮겨도 '행동을 완료했어요.'를 읽지 않는다. 새 화면만 알린다.
+
+    private fun announcedText() =
+        compose.onNodeWithTag(ANNOUNCEMENT).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("").orEmpty()
+
+    /** 첫째 목표는 [firstGoalOutcomes]로 만든 화면에 있고 둘째 목표는 현재 행동 [third]이다. */
+    private fun flowWithFirstGoalElsewhere(firstGoalOutcomes: List<Result<SuggestionCandidate>>, leave: suspend (ProgressFlow) -> Unit): ProgressFlow {
+        val flow = flow(goalPreparing(ScriptedProvider(firstGoalOutcomes + Result.success(Action(third)))))
+        runBlocking {
+            flow.prepareGoal(GoalInput(firstGoal))
+            flow.awaitSuggestion()
+            flow.confirmGoal(firstGoal)
+            flow.awaitSuggestion()
+            leave(flow)
+            flow.startNewGoal()
+            flow.prepareGoal(GoalInput(secondGoal))
+            flow.awaitSuggestion()
+            flow.confirmGoal(secondGoal)
+            flow.awaitSuggestion()
+        }
+        return flow
+    }
+
+    private fun selectFirstGoalFromList() {
+        openGoalList()
+        awaitGoalListSheet()
+        goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+    }
+
+    @Test
+    fun switchingToAnotherGoalsOnHoldScreenDoesNotAnnounceCompletion() {
+        val flow = flowWithFirstGoalElsewhere(listOf(Result.success(Action(first)), Result.success(NoAction))) {
+            it.deferAction()
+            it.awaitSuggestion()
+        }
+        show(flow)
+        waitForText(third.task)
+        selectFirstGoalFromList()
+        waitForText("보류 중")
+        assertAnnounced("보류 중. 지금 할 수 있는 다른 행동이 없어요.")
+        assertFalse(announcedText(), announcedText().contains("행동을 완료했어요."))
+    }
+
+    @Test
+    fun switchingToAnotherGoalsAwaitingNextActionScreenDoesNotAnnounceCompletion() {
+        val flow = flowWithFirstGoalElsewhere(listOf(Result.success(Action(first)), Result.failure(SuggestionException(SuggestionFailure.FAILED)))) {
+            it.complete(it.currentCard().id)
+            it.awaitSuggestion()
+        }
+        show(flow)
+        waitForText(third.task)
+        selectFirstGoalFromList()
+        waitForText("다음 행동 대기")
+        assertAnnounced("행동을 준비하지 못했어요.")
+        assertFalse(announcedText(), announcedText().contains("행동을 완료했어요."))
+    }
+
+    // 정보 부족 안내와 행동 확인 질문(#356)
+
+    private val noticeTitle = "지금은 새 행동을 제안하기 어려워요"
+    private val goBack = "돌아가기"
+
+    /** 첫 행동 요청부터 [candidates]를 받는 흐름이다. 목표를 확인하고 결과가 적용될 때까지 기다린다. */
+    private fun flowWithFirstResult(vararg candidates: SuggestionCandidate): Pair<ProgressFlow, ScriptedProvider> {
+        val provider = ScriptedProvider(*candidates)
+        val flow = flow(goalPreparing(provider))
+        runBlocking {
+            flow.prepareGoal(GoalInput("분기 업무 보고서 초안 쓰기"))
+            flow.awaitSuggestion()
+            flow.confirmGoal("분기 업무 보고서 초안 쓰기")
+            flow.awaitSuggestion()
+        }
+        return flow to provider
+    }
+
+    /** 누르면 일어날 일을 읽는 클릭 레이블이 iOS 접근성 힌트와 같고, 버튼 자체의 클릭 동작도 남아 있다. */
+    private fun SemanticsNodeInteraction.assertClickLabel(label: String) = assert(
+        SemanticsMatcher("클릭 레이블 '$label'과 클릭 동작") {
+            val click = it.config.getOrNull(SemanticsActions.OnClick)
+            click?.label == label && click.action != null
+        },
+    )
+
+    // 안내 화면: 제목이 heading이고 초점을 받는다. 사유와 돌아가기 버튼은 48dp 이상이고, 돌아가기는 목표 목록을 열며 안내를 보존한다.
+    @Test
+    fun insufficientInfoNoticeTakesFocusAndGoesBackToGoalListKeepingTheNotice() {
+        val (flow, _) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        show(flow)
+        waitForText(noticeTitle)
+        assertHeading(noticeTitle)
+        compose.onNodeWithText(noticeTitle).assertIsFocused()
+        compose.onNodeWithText(InsufficientInfoFixture.REASON).assertIsDisplayed()
+        // 지금 입력에 대한 안내이므로 이전 입력 안내문은 없다. 안내는 실패가 아니므로 다시 시도·취소 버튼도 없다.
+        compose.onAllNodes(hasText("이전 입력에 대한 안내예요.")).assertCountEquals(0)
+        compose.onAllNodes(hasText("다시 시도")).assertCountEquals(0)
+        compose.onNodeWithText(goBack).assertHeightIsAtLeast(48.dp)
+            .assertClickLabel("목표 목록으로 돌아갑니다. 저장한 목표와 안내를 유지합니다.")
+            .performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE `key` LIKE 'supplemental_context:%'"))
+        assertTrue(flow.state.value.screen is ProgressScreen.InsufficientInfo)
+    }
+
+    // 더 작게 요청의 안내는 돌아가기로 보존한 현재 행동으로 간다. 안내는 남아 있어 다시 열면 복구된다.
+    @Test
+    fun smallerNoticeGoBackReturnsToTheCurrentActionAndKeepsTheNotice() {
+        val (flow, provider) = gatedFlowWithCard(InsufficientInfo(InsufficientInfoFixture.REASON))
+        show(flow)
+        waitForText(first.task)
+        compose.onNodeWithText("더 작게").performClick()
+        provider.release()
+        waitForText(noticeTitle)
+        assertHeading(noticeTitle)
+        compose.onNodeWithText(noticeTitle).assertIsFocused()
+        compose.onNodeWithText(goBack).assertHeightIsAtLeast(48.dp)
+            .assertClickLabel("현재 행동으로 돌아갑니다. 저장한 행동과 안내를 유지합니다.")
+            .performScrollTo().performClick()
+        waitForText(first.task)
+        compose.onAllNodes(hasText(noticeTitle)).assertCountEquals(0)
+        assertTrue(flow.state.value.screen is ProgressScreen.CurrentAction)
+        assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE `key` LIKE 'supplemental_context:%'"))
+        assertEquals(1L, count("SELECT COUNT(*) FROM action WHERE task = '${first.task}' AND status = 'current'"))
+    }
+
+    // 안내를 받은 뒤 목표 문구가 바뀌었으면 이전 입력에 대한 안내임을 함께 읽힌다.
+    @Test
+    fun previousInputNoticeIsLabeled() {
+        val (flow, _) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        runBlocking { flow.editGoalStatement("달라진 목표 문구") }
+        show(flow)
+        waitForText(noticeTitle)
+        compose.onNodeWithText("이전 입력에 대한 안내예요.").assertIsDisplayed()
+        compose.onNodeWithText(InsufficientInfoFixture.REASON).assertIsDisplayed()
+    }
+
+    // 행동 확인 질문: 질문이 heading이고 초점을 받는다. 답은 초안으로 저장되고 원래 요청에 붙어 한 번 다시 간다. 돌아가기는 작성 중인 답을 보존한다.
+    @Test
+    fun actionQuestionTakesFocusSavesDraftAndSendsAnswerWithTheOriginalRequest() {
+        val (flow, provider) = flowWithFirstResult(Question(InsufficientInfoFixture.QUESTION), InsufficientInfo(InsufficientInfoFixture.REASON))
+        show(flow)
+        waitForText(InsufficientInfoFixture.QUESTION)
+        assertHeading(InsufficientInfoFixture.QUESTION)
+        compose.onNodeWithText(InsufficientInfoFixture.QUESTION).assertIsFocused()
+        compose.onNode(hasSetTextAction() and hasText("알고 있는 답")).performTextInput(InsufficientInfoFixture.ANSWER)
+        compose.waitUntil(5_000) { flow.state.value.suggestionInput?.text == InsufficientInfoFixture.ANSWER }
+        compose.onNodeWithText(goBack).performScrollTo().assertHeightIsAtLeast(48.dp)
+            .assertClickLabel("목표 목록으로 돌아갑니다. 작성 중인 답은 보존합니다.")
+        compose.onNodeWithText("답하기").assertHeightIsAtLeast(48.dp).performScrollTo().clickAfterTyping()
+        waitForText(noticeTitle)
+        assertHeading(noticeTitle)
+        assertEquals(listOf(SuggestionKind.FIRST_ACTION, SuggestionKind.FIRST_ACTION), provider.requests.map { it.kind })
+        assertEquals(listOf(GoalAnswer(InsufficientInfoFixture.QUESTION, InsufficientInfoFixture.ANSWER)), provider.requests.last().actionAnswers)
+    }
+
+    // 최대 글꼴: 안내 제목·사유·질문이 본문에서 잘리지 않고, 돌아가기·답하기는 48dp 이상이다.
+    @Test
+    fun largestFontKeepsNoticeInBody() {
+        val (notice, _) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        show(notice, fontScale = 2f)
+        waitForText(noticeTitle)
+        compose.onNodeWithText(noticeTitle).performScrollTo()
+        assertFullyLaidOut(noticeTitle)
+        compose.onNodeWithText(InsufficientInfoFixture.REASON).performScrollTo()
+        assertFullyLaidOut(InsufficientInfoFixture.REASON)
+        compose.onNodeWithText(goBack).performScrollTo().assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun largestFontKeepsActionQuestionInBody() {
+        val (flow, _) = flowWithFirstResult(Question(InsufficientInfoFixture.QUESTION))
+        show(flow, fontScale = 2f)
+        waitForText(InsufficientInfoFixture.QUESTION)
+        assertFullyLaidOut(InsufficientInfoFixture.QUESTION)
+        compose.onNodeWithText("답하기").performScrollTo().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText(goBack).performScrollTo().assertHeightIsAtLeast(48.dp)
+    }
+
+    // 보충 입력과 새 정보로 한 번 재요청(#357)
+
+    private val supplementalAdd = "새 정보 추가"
+    private val supplementalConfirm = "확인하고 저장"
+    private val supplementalRequest = "새 정보로 다시 제안"
+    private val supplementalSaved = "보충 내용을 저장했어요."
+    private val supplementalTooLong = "추가 내용은 UTF-8 32KiB까지 저장할 수 있어요. 작성한 내용을 줄여 주세요. 현재 편집 내용은 화면에 남아 있어요."
+    private val supplementalField get() = compose.onNode(hasText("추가로 알려줄 내용") and hasSetTextAction())
+
+    private fun openSupplementalEditor() {
+        compose.onNodeWithText(supplementalAdd).performScrollTo().assertHeightIsAtLeast(48.dp)
+            .assertClickLabel("이 목표에 추가할 내용을 작성합니다. 저장만으로 AI에 보내지 않습니다.").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("추가로 알려줄 내용") and hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    // '새 정보 추가'를 누르면 초점이 입력란으로 옮겨지고, 입력은 초안으로만 자동 저장된다. 확인 전에는 다시 제안 버튼도 요청도 없다.
+    @Test
+    fun supplementalAddFocusesInputAndAutosavesDraftWithoutSending() {
+        val (flow, provider) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON), Action(second))
+        show(flow)
+        waitForText(noticeTitle)
+        compose.onAllNodes(hasText(supplementalRequest)).assertCountEquals(0)
+        openSupplementalEditor()
+        supplementalField.assertIsFocused()
+        supplementalField.performTextInput("직접 고른 자료가 있어요.")
+        compose.waitUntil(5_000) { flow.state.value.supplemental?.draftText == "직접 고른 자료가 있어요." }
+        assertEquals("", flow.state.value.supplemental?.confirmedText)
+        compose.onAllNodes(hasText(supplementalRequest)).assertCountEquals(0)
+        assertEquals(1, provider.requests.size)
+        compose.onNodeWithText("작성 중인 초안과 확인해 저장한 내용은 구분해 보관해요. 저장만으로 AI에 보내지 않아요.").assertExists()
+    }
+
+    // 확인해 저장하면 초점이 결과 문구로 옮겨지고, 그때서야 '새 정보로 다시 제안'이 나타난다. 누르면 확인한 내용만 담아 한 번 보낸다.
+    @Test
+    fun confirmingSavesMovesFocusToTheResultAndRequestsOnlyConfirmedInformation() {
+        val (flow, provider) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON), Action(second))
+        show(flow)
+        waitForText(noticeTitle)
+        openSupplementalEditor()
+        supplementalField.performTextInput("제가 첫 문단을 썼어요.")
+        compose.onNodeWithText(supplementalConfirm).assertHeightIsAtLeast(48.dp).performScrollTo().clickAfterTyping()
+        waitForText(supplementalSaved)
+        compose.onNodeWithText(supplementalSaved).assertIsFocused()
+        assertEquals("제가 첫 문단을 썼어요.", flow.state.value.supplemental?.confirmedText)
+        assertEquals(null, flow.state.value.supplemental?.draftText)
+        compose.onNodeWithText("이 안내 이후 새 정보를 저장했어요. 아직 다시 제안받지 않았어요.").assertExists()
+        compose.onNodeWithText("확인해 저장한 내용만 보내요. 편집 중인 초안은 보내지 않아요.").assertExists()
+        assertEquals(1, provider.requests.size)
+        compose.onNodeWithText(supplementalRequest).assertHeightIsAtLeast(48.dp)
+            .assertClickLabel("확인해 저장한 추가 내용으로 원래 요청을 한 번 이어갑니다. 작성 중인 초안은 보내지 않습니다.")
+            .performScrollTo().performClick()
+        waitForText(second.task)
+        assertEquals(listOf(SuggestionKind.FIRST_ACTION, SuggestionKind.FIRST_ACTION), provider.requests.map { it.kind })
+        assertEquals("제가 첫 문단을 썼어요.", provider.requests.last().supplementalText)
+    }
+
+    // 32 KiB를 넘으면 입력은 그대로 두고 iOS와 같은 문구를 알린다. 확인해도 저장하지 않고 결과 문구로 초점이 옮겨진다.
+    @Test
+    fun oversizedSupplementalInputKeepsTextAnnouncesAndFocusesTheMessage() {
+        val (flow, provider) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        show(flow)
+        waitForText(noticeTitle)
+        openSupplementalEditor()
+        val oversized = "가".repeat(11_000)
+        supplementalField.performTextInput(oversized)
+        assertAnnounced(supplementalTooLong)
+        compose.onNodeWithText(supplementalTooLong).assertExists()
+        supplementalField.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(oversized)))
+        compose.onNodeWithText(supplementalConfirm).performScrollTo().clickAfterTyping()
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText(supplementalTooLong).assertIsFocused() }.isSuccess }
+        assertEquals(null, flow.state.value.supplemental?.draftText)
+        assertEquals("", flow.state.value.supplemental?.confirmedText)
+        assertEquals(1, provider.requests.size)
+        compose.onAllNodes(hasText(supplementalRequest)).assertCountEquals(0)
+    }
+
+    // 화면을 다시 만들어도 저장하지 못한 입력을 잃지 않는다. 다시 만든 화면이 저장한 초안과 다르면 다시 저장한다.
+    @Test
+    fun recreatingTheScreenKeepsTheSupplementalDraft() {
+        val (flow, _) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { SmallnextTheme { CoreFlowScreen(flow) } }
+        waitForText(noticeTitle)
+        openSupplementalEditor()
+        // 첫 자동 저장을 거절해, 입력란에만 있고 저장되지 않은 초안이 회전 뒤에도 남아 다시 저장되는지 확인한다.
+        sql("CREATE TRIGGER reject_draft BEFORE INSERT ON app_metadata WHEN NEW.key LIKE 'supplemental_context:%' BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+        supplementalField.performTextInput("회전 전 초안")
+        compose.waitForIdle()
+        assertEquals(null, flow.state.value.supplemental?.draftText)
+        sql("DROP TRIGGER reject_draft")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("추가로 알려줄 내용") and hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        supplementalField.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("회전 전 초안")))
+        compose.waitUntil(5_000) { flow.state.value.supplemental?.draftText == "회전 전 초안" }
+    }
+
+    // 최대 글꼴: 입력 안내·버튼이 잘리지 않고 버튼은 48dp 이상이다.
+    @Test
+    fun largestFontKeepsSupplementalEditorInBody() {
+        val (flow, _) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        show(flow, fontScale = 2f)
+        waitForText(noticeTitle)
+        openSupplementalEditor()
+        val note = "작성 중인 초안과 확인해 저장한 내용은 구분해 보관해요. 저장만으로 AI에 보내지 않아요."
+        compose.onNodeWithText(note).performScrollTo()
+        assertFullyLaidOut(note)
+        compose.onNodeWithText(supplementalConfirm).performScrollTo().assertHeightIsAtLeast(48.dp)
+    }
+
+    // 저장하지 못한 입력은 목표를 옮기기 전에 다시 저장한다. 저장하지 못하면 옮기지 않고 입력을 둔다(#447, iOS `run(saving:)`).
+
+    private fun rejectInputWrites() = sql(
+        "CREATE TRIGGER reject_input BEFORE INSERT ON app_metadata " +
+            "WHEN NEW.key = 'goal_input' OR NEW.key LIKE 'suggestion_input:%' OR NEW.key LIKE 'supplemental_context:%' " +
+            "BEGIN SELECT RAISE(ABORT, 'test failure'); END",
+    )
+
+    private fun allowInputWrites() = sql("DROP TRIGGER reject_input")
+
+    /** 화면이 보낸 저장과 명령이 차례 대기열에서 모두 끝날 때까지 기다린다. */
+    private fun settle(flow: ProgressFlow) {
+        compose.waitForIdle()
+        runBlocking { flow.canRequestWithNewInformation() }
+        compose.waitForIdle()
+    }
+
+    /** 저장하지 못한 뒤에도 입력란의 글자는 그대로 남는다. */
+    private fun assertFieldText(label: String, text: String) =
+        compose.onNode(hasText(label) and hasSetTextAction())
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(text)))
+
+    private fun waitForGoalList() =
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록") and isHeading).fetchSemanticsNodes().size == 1 }
+
+    /** 목표 목록을 열어 '새 목표'를 누른다. 옮기지 못하면 목록은 열려 있다. */
+    private fun pressNewGoal(flow: ProgressFlow) {
+        openGoalList()
+        waitForGoalList()
+        compose.onNodeWithText("새 목표").performSemanticsAction(SemanticsActions.OnClick)
+        settle(flow)
+    }
+
+    /** 저장하지 못해 열려 있는 목록에서 저장이 돌아온 뒤 '새 목표'를 다시 눌러 옮긴다. */
+    private fun pressNewGoalAgain(flow: ProgressFlow) {
+        compose.onNodeWithText("새 목표").performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+        settle(flow)
+    }
+
+    // iOS testRunDoesNotMoveGoalWhenGoalInputDraftSaveFails
+    @Test
+    fun goalInputIsSavedBeforeSwitchingGoalsAndBlocksTheMoveWhenItCannotBeSaved() {
+        val flow = flowWithTwoGoals()
+        runBlocking { flow.startNewGoal() }
+        show(flow)
+        waitForText("목표를 한 문장으로 적어 주세요.")
+        rejectInputWrites()
+        compose.onNode(hasSetTextAction() and hasText("목표 한 문장")).performTextInput("저장하지 못한 새 목표")
+        settle(flow)
+        openGoalList()
+        waitForGoalList()
+        goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
+        settle(flow)
+        assertEquals(ProgressScreen.GoalInput, flow.state.value.screen)
+        assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key = 'goal_input' AND value LIKE '%저장하지 못한 새 목표%'"))
+        compose.onNode(hasSetTextAction() and hasText("저장하지 못한 새 목표")).assertExists()
+
+        allowInputWrites()
+        goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
+        waitForSheetTitleGone("목표 목록")
+        waitForText(second.task)
+        assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE key = 'goal_input' AND value LIKE '%저장하지 못한 새 목표%'"))
+    }
+
+    // iOS testRunDoesNotMoveGoalWhenGoalQuestionAnswerSaveFails
+    @Test
+    fun goalQuestionAnswerIsSavedBeforeLeavingAndBlocksTheMoveWhenItCannotBeSaved() {
+        val question = "무엇을 정리하려고 하나요?"
+        // 목표 준비 요청의 질문을 보려면 goalPreparing으로 감싸지 않는다. 감싸면 준비 요청이 질문 없이 끝난다.
+        val flow = flow(ScriptedProvider(Question(question), GoalSummary("서류를 정리했다")))
+        runBlocking {
+            flow.prepareGoal(GoalInput("정리하기"))
+            flow.awaitSuggestion()
+        }
+        show(flow)
+        waitForText(question)
+        val before = flow.state.value.screen
+        rejectInputWrites()
+        compose.onNode(hasSetTextAction() and hasText("목표 확인 질문 답")).performScrollTo().performTextInput("책상 위 서류")
+        settle(flow)
+        pressNewGoal(flow)
+        assertEquals(before, flow.state.value.screen)
+        assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '책상 위 서류'"))
+        assertFieldText("목표 확인 질문 답", "책상 위 서류")
+
+        allowInputWrites()
+        pressNewGoalAgain(flow)
+        assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '책상 위 서류'"))
+    }
+
+    // iOS testRunDoesNotMoveGoalWhenCompletionCriteriaSaveFails
+    @Test
+    fun editedCompletionCriteriaIsSavedBeforeLeavingAndBlocksTheMoveWhenItCannotBeSaved() {
+        val flow = flow(goalPreparing(ScriptedProvider(Action(first))))
+        runBlocking {
+            flow.prepareGoal(GoalInput("정리하기"))
+            flow.awaitSuggestion()
+        }
+        show(flow)
+        waitForText("확인하고 시작")
+        val before = flow.state.value.screen
+        rejectInputWrites()
+        compose.onNode(hasSetTextAction() and hasText("이 목표가 끝난 기준")).performScrollTo().performTextReplacement("고쳐 쓴 기준")
+        settle(flow)
+        pressNewGoal(flow)
+        assertEquals(before, flow.state.value.screen)
+        assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '고쳐 쓴 기준'"))
+        assertFieldText("이 목표가 끝난 기준", "고쳐 쓴 기준")
+
+        allowInputWrites()
+        pressNewGoalAgain(flow)
+        assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '고쳐 쓴 기준'"))
+    }
+
+    // iOS testRunDoesNotMoveGoalWhenActionQuestionAnswerSaveFails
+    @Test
+    fun actionQuestionAnswerIsSavedBeforeLeavingAndBlocksTheMoveWhenItCannotBeSaved() {
+        val (flow, _) = flowWithFirstResult(Question(InsufficientInfoFixture.QUESTION))
+        show(flow)
+        waitForText(InsufficientInfoFixture.QUESTION)
+        val before = flow.state.value.screen
+        rejectInputWrites()
+        compose.onNode(hasSetTextAction() and hasText("알고 있는 답")).performScrollTo().performTextInput(InsufficientInfoFixture.ANSWER)
+        settle(flow)
+        pressNewGoal(flow)
+        assertEquals(before, flow.state.value.screen)
+        assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '${InsufficientInfoFixture.ANSWER}'"))
+        assertFieldText("알고 있는 답", "${InsufficientInfoFixture.ANSWER}")
+
+        allowInputWrites()
+        pressNewGoalAgain(flow)
+        assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '${InsufficientInfoFixture.ANSWER}'"))
+    }
+
+    // iOS testRunDoesNotMoveGoalWhenSmallerQuestionAnswerSaveFails
+    @Test
+    fun smallerQuestionAnswerIsSavedBeforeLeavingAndBlocksTheMoveWhenItCannotBeSaved() {
+        val question = "가장 먼저 막히는 지점은 무엇인가요?"
+        val (flow, provider) = gatedFlowWithCard(Question(question))
+        runBlocking { flow.makeSmaller() }
+        provider.release()
+        runBlocking { flow.awaitSuggestion() }
+        show(flow)
+        waitForText(question)
+        val before = flow.state.value.screen
+        rejectInputWrites()
+        compose.onNode(hasSetTextAction() and hasText("가장 먼저 막히는 지점")).performScrollTo().performTextInput("자료 위치를 모름")
+        settle(flow)
+        pressNewGoal(flow)
+        assertEquals(before, flow.state.value.screen)
+        assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '자료 위치를 모름'"))
+        assertFieldText("가장 먼저 막히는 지점", "자료 위치를 모름")
+
+        allowInputWrites()
+        pressNewGoalAgain(flow)
+        assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '자료 위치를 모름'"))
+    }
+
+    // iOS testRunDoesNotMoveGoalWhenSupplementalDraftSaveFails
+    @Test
+    fun supplementalDraftIsSavedBeforeLeavingAndBlocksTheMoveWhenItCannotBeSaved() {
+        val (flow, _) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON))
+        show(flow)
+        waitForText(noticeTitle)
+        openSupplementalEditor()
+        val before = flow.state.value.screen
+        rejectInputWrites()
+        supplementalField.performTextInput("저장하지 못한 보충 글")
+        settle(flow)
+        pressNewGoal(flow)
+        assertEquals(before, flow.state.value.screen)
+        assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'supplemental_context:%' AND value LIKE '%저장하지 못한 보충 글%'"))
+        assertFieldText("추가로 알려줄 내용", "저장하지 못한 보충 글")
+
+        allowInputWrites()
+        pressNewGoalAgain(flow)
+        assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'supplemental_context:%' AND value LIKE '%저장하지 못한 보충 글%'"))
     }
 }

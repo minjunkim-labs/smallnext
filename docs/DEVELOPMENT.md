@@ -7,7 +7,7 @@
 | 대상 | 구성 |
 | --- | --- |
 | iOS | SwiftUI, GRDB 7.11.1, URLSession |
-| Android | Compose, Room 2.8.5, Retrofit 3.0.0, OkHttp 5.5.1 |
+| Android | Compose, Room 2.8.5, Retrofit 3.0.0, OkHttp 5.5.1, supabase-kt Auth 3.9.0, Ktor OkHttp 엔진 3.6.0 |
 | API | Rust 1.100.0, Axum, Tokio, Serde, SQLx, utoipa, tracing |
 | 개발 DB | PostgreSQL 18, Docker Compose |
 | 운영 템플릿 | Caddy, API 컨테이너, 외부 관리형 PostgreSQL |
@@ -31,10 +31,6 @@ Rust 기준은 `rust-toolchain.toml`입니다. 다른 도구의 기준은 `.ci/t
 검사 명령은 다른 Rust·JDK·Xcode 버전을 차단합니다.
 개발 PC와 CI는 같은 Make 명령을 사용합니다.
 개인 PC의 기존 DB, 캐시와 환경 파일은 CI에 전달하지 않습니다.
-
-제품 발견용 스킬 목록은 `skills-lock.json`입니다. 스킬 폴더는 커밋하지 않습니다.
-복원은 `npx skills experimental_install --frozen-lockfile`입니다. 각 항목의 `ref` 커밋 내용이 `computedHash`와 다르면 명령이 실패하고 잠금 파일은 그대로입니다.
-복원은 `.agents/skills/`만 채웁니다. Claude Code용 `.claude/skills/` 링크는 저장소에 만들지 않습니다.
 
 iOS 지원 하한은 우선 17.0, Android 지원 하한은 API 26입니다.
 이 값은 초기 빌드 기준입니다. 출시 지원 범위는 별도로 확인합니다.
@@ -68,8 +64,8 @@ DB는 `127.0.0.1:55432`, API는 `127.0.0.1:8080`을 사용합니다.
 
 ## 개발 전용 AI
 
-[개발 모델 결정](https://github.com/minjunkim-dev/smallnext/issues/17#issuecomment-5993865166)과
-[개발 중 구독 연결 결정](https://github.com/minjunkim-dev/smallnext/issues/17#issuecomment-5994138248)을 따릅니다.
+[개발 모델 결정](https://github.com/minjunkim-labs/smallnext/issues/17#issuecomment-5993865166)과
+[개발 중 구독 연결 결정](https://github.com/minjunkim-labs/smallnext/issues/17#issuecomment-5994138248)을 따릅니다.
 공식 Codex CLI가 기존 ChatGPT OAuth 로그인을 사용합니다. 새 API 키를 만들지 않습니다.
 인증정보는 Codex가 관리합니다. 실행기는 토큰을 읽거나 추출하지 않습니다.
 Codex CLI 0.160.0과 Python 3로 검증합니다. Python 3는 모의 CLI 회귀 테스트에만 사용합니다.
@@ -118,12 +114,12 @@ cargo run --locked --manifest-path services/api/Cargo.toml --bin development-ai 
 
 기본 실행은 모델을 호출하지 않습니다.
 ON은 `--enable-local-ai` 또는 아래 Mac 개발 서버의 `DEVELOPMENT_SUBSCRIPTION_AI=1`로만 허용합니다.
-운영 AI와 실기기 검증은 [#47](https://github.com/minjunkim-dev/smallnext/issues/47)과 [#61](https://github.com/minjunkim-dev/smallnext/issues/61)에서 관리합니다.
+운영 AI와 실기기 검증은 [#47](https://github.com/minjunkim-labs/smallnext/issues/47)과 [#61](https://github.com/minjunkim-labs/smallnext/issues/61)에서 관리합니다.
 운영 API 연결과 자격증명은 개발 완료 후 별도로 준비합니다.
 
 ### Mac 개발 서버와 iOS HTTP 공급자
 
-[#50의 확정 경로](https://github.com/minjunkim-dev/smallnext/issues/50#issuecomment-6006788499)를 사용합니다.
+[#50의 확정 경로](https://github.com/minjunkim-labs/smallnext/issues/50#issuecomment-6006788499)를 사용합니다.
 서버는 Mac에서 직접 실행합니다. Postgres만 Docker에서 실행합니다.
 Codex 로그인 파일을 복사하지 않습니다. 개발자 본인만 이 경로를 사용합니다.
 
@@ -163,7 +159,7 @@ Release는 HTTP 공급자와 설정 코드를 제외합니다. 평문 HTTP 허�
 미완료 분할 원본은 이후 다음 행동 요청과 재실행 뒤에도 `remaining_work`에 유지합니다.
 더 작게 요청은 분할 원본과 현재 행동을 `previous_proposals`로 전달합니다.
 `need_info`는 확인 질문으로, `minimum`은 최소 행동으로 매핑합니다. 이미 답한 질문은 진행 흐름에서 거부합니다.
-`insufficient_info`는 첫·축소·다음·대체 행동에서 정상 안내로 표시하고 목표별 metadata에 마지막 요청 기준과 함께 보존합니다. 재실행·목표 재선택·돌아가기는 AI를 호출하지 않습니다. 축소 안내의 돌아가기는 기존 현재 행동을, 나머지는 목표 목록을 보여 줍니다. 실제 `need_info`의 답은 원래 요청과 연결해 저장하고 같은 종류로 한 번 요청하며, 이미 답한 질문·답은 이후 행동 요청의 맥락으로 보냅니다. 목표 준비 답과 구분하며 축소 질문의 답만 기존처럼 막힘 원인으로 확정합니다. 보충 입력의 작성·확인 저장은 [#275](https://github.com/minjunkim-dev/smallnext/issues/275), 저장한 새 내용의 첫 행동 재요청은 [#276](https://github.com/minjunkim-dev/smallnext/issues/276)에서 연결했습니다. 현재 행동이 없는 확정 목표에서 입력이 마지막 정상 안내와 다를 때만 ‘새 정보로 다시 제안’을 제공하며, 기존 available에 확인 저장값만 사용자 제공·외부 검증 미확인으로 전송합니다. 초안·동일 입력·공백·저장/복구는 호출하지 않습니다. 전체 입력/본문 32KiB와 막힘 2,048바이트를 넘으면 호출하지 않고 입력을 보존합니다. 통신 실패의 수동 재시도와 구분하며, 더 작게·다음·대체의 보충 재요청도 [#277](https://github.com/minjunkim-dev/smallnext/issues/277)에서 연결했습니다. 네 요청 종류의 공유 합성·저장/전송·화면/접근성 검증 근거와 재사용 범위는 [#278 검증 기록](research/insufficient-info-validation.md)에 있습니다.
+`insufficient_info`는 첫·축소·다음·대체 행동에서 정상 안내로 표시하고 목표별 metadata에 마지막 요청 기준과 함께 보존합니다. 재실행·목표 재선택·돌아가기는 AI를 호출하지 않습니다. 축소 안내의 돌아가기는 기존 현재 행동을, 나머지는 목표 목록을 보여 줍니다. 실제 `need_info`의 답은 원래 요청과 연결해 저장하고 같은 종류로 한 번 요청하며, 이미 답한 질문·답은 이후 행동 요청의 맥락으로 보냅니다. 목표 준비 답과 구분하며 축소 질문의 답만 기존처럼 막힘 원인으로 확정합니다. 보충 입력의 작성·확인 저장은 [#275](https://github.com/minjunkim-labs/smallnext/issues/275), 저장한 새 내용의 첫 행동 재요청은 [#276](https://github.com/minjunkim-labs/smallnext/issues/276)에서 연결했습니다. 현재 행동이 없는 확정 목표에서 입력이 마지막 정상 안내와 다를 때만 ‘새 정보로 다시 제안’을 제공하며, 기존 available에 확인 저장값만 사용자 제공·외부 검증 미확인으로 전송합니다. 초안·동일 입력·공백·저장/복구는 호출하지 않습니다. 전체 입력/본문 32KiB와 막힘 2,048바이트를 넘으면 호출하지 않고 입력을 보존합니다. 확인값은 이 재제안, 확인 질문(`need_info`)에 답하는 요청, 그 수동 재시도(통신 실패 뒤 다시 시도)에만 담고 완료·더 작게·바꾸기 같은 일반 요청에는 담지 않습니다. 안내에는 담아 보낸 정규화 확인값을 저장해 ‘새 정보’ 여부를 그 값과 지금 확인값의 같음으로 정하므로, 값을 바꿨다 되돌리거나 목표 문구만 고치면 다시 제안하지 않습니다. 수동 재시도에서 확인값이 커져 본문 상한을 넘으면 그 재제안 요청을 거두고 안내로 돌아가 ‘새 정보 추가’에서 줄이게 합니다. 질문의 답처럼 돌아갈 안내가 없는 요청은 확인값이 상한을 넘으면 확인값 없이 보냅니다. 더 작게·다음·대체의 보충 재요청도 [#277](https://github.com/minjunkim-labs/smallnext/issues/277)에서 연결했습니다. 네 요청 종류의 공유 합성·저장/전송·화면/접근성 검증 근거와 재사용 범위는 [#278 검증 기록](research/insufficient-info-validation.md)에 있습니다.
 `goal_summary`는 사용자 확인 전 완료 조건 초안입니다. `no_action`은 대체 요청에만 허용합니다.
 선택한 가용 시간이 없으면 개발 요청의 임시 한도로 15분을 사용합니다. 사용자 가용 시간을 확인한 값은 아닙니다.
 연결 끊김·시간 초과·거절·판정 불가·예산 한도는 공급자 오류로 매핑합니다.
@@ -195,7 +191,7 @@ swift test --package-path apps/ios/Packages/SmallnextCore
 번들 리소스, Info.plist, Supabase Auth·Keychain·Crashlytics를 쓰는 테스트는 `apps/ios/Tests`의 앱 호스트 테스트에 둡니다.
 
 사용자 iPhone에서 핵심 흐름을 확인할 때는 [실기기 검증 절차](IOS_DEVICE_VALIDATION.md)를 따릅니다.
-설치, 저장 복구, 접근성과 모션 값의 결과는 [#61](https://github.com/minjunkim-dev/smallnext/issues/61)에 기록합니다.
+설치, 저장 복구, 접근성과 모션 값의 결과는 [#61](https://github.com/minjunkim-labs/smallnext/issues/61)에 기록합니다.
 
 CLI 검사에서는 설치한 시뮬레이터 이름을 지정합니다.
 
@@ -251,9 +247,17 @@ make android-device-check
 마지막 명령에는 부팅한 에뮬레이터나 연결한 기기가 필요합니다.
 먼저 Android command-line tools를 `$ANDROID_HOME/cmdline-tools/latest`에 설치하고 SDK 라이선스를 승인합니다.
 `make android-sdk`는 고정 compile SDK와 Build Tools를 설치합니다.
-API 37의 SDK Manager 패키지 이름은 `platforms;android-37.0`입니다. Gradle의 `compileSdk = 37`과 구분합니다.
+compile SDK는 API 37.1입니다. SDK Manager 패키지 이름은 `platforms;android-37.1`이고, Gradle에서는 `compileSdk { version = release(37) { minorApiLevel = 1 } }`로 지정합니다.
 CI 기기 테스트는 `.ci/toolchains.json`의 Android 35 google_apis x86_64 이미지를 사용합니다.
+`make android-avd`는 같은 이미지(ABI만 호스트 CPU에 맞춤)와 CI와 같은 기본 기기(320×640)로 `SmallnextCI` AVD를 만듭니다.
+화면 계측 테스트는 `"$ANDROID_HOME/emulator/emulator" -avd SmallnextCI`를 띄운 뒤 `make android-device-check`로 실행합니다. CI의 작은 화면에서만 가려지는 버튼·글자를 로컬에서 재현합니다.
+API 37 AVD에서는 지금의 Espresso가 `InputManager.getInstance`를 찾지 못해 Compose 화면 테스트가 모두 실패합니다.
 로컬 기기의 OS·CPU가 다르면 같은 명령으로 수행한 추가 플랫폼 검사로 기록합니다.
+Gradle은 받은 아티팩트의 sha256을 `apps/android/gradle/verification-metadata.xml`과 비교하고, 다르거나 목록에 없으면 빌드를 멈춥니다(#365). 저장소나 Gradle 의존성 캐시에서 받은 파일이 바뀐 채 들어오는 일을 막으려는 것이고(Gradle 빌드 캐시의 작업 출력은 확인하지 않습니다), PGP 서명은 소유자 결정으로 확인하지 않습니다.
+의존성·플러그인·Gradle 버전을 바꾸면 이 파일도 같이 고칩니다. Dependabot PR이 이 파일을 고치지 않았으면 그 브랜치를 받아 아래 명령을 실행하고 push합니다. 에뮬레이터를 띄운 뒤 `make android-verification-update`를 실행하고 `git diff`로 바뀐 항목을 확인합니다. 바꾸려던 의존성 말고 다른 항목의 값이 바뀌었다면 이유를 찾기 전에는 커밋하지 않습니다.
+이 명령은 빈 Gradle 홈에서 받습니다. 홈에 이미 받은 파일이 있으면 Gradle이 그 항목을 기록하지 않아서, 캐시 없이 도는 CI(CodeQL)가 실패합니다. 기존 파일에 항목을 더하기만 하므로 오래된 항목을 정리하려면 파일을 지우고 다시 만듭니다.
+새 체크섬은 지금 받은 파일을 그대로 믿고 적은 값입니다. 처음 받는 파일이 이미 변조됐다면 막지 못합니다. 그래서 새 버전의 값은 저장소 밖(예: Maven Central의 같은 파일)과 대조할 수 있으면 대조합니다.
+`aapt2`처럼 OS마다 다른 파일이 있어서, 현재 파일에는 CI와 같은 Linux 값(`aapt2-…-linux.jar`)만 있습니다. macOS나 Windows에서 로컬 빌드가 `aapt2` 항목 때문에 멈추면 그 OS에서 같은 명령을 실행해 추가된 항목만 커밋합니다. 이 값은 그 컴퓨터가 받은 파일의 값입니다.
 Room 테스트는 별도 테스트 DB 파일을 생성하고 삭제합니다.
 앱의 실제 DB 파일을 삭제하지 않습니다.
 에뮬레이터에서 호스트 API에 접근할 주소는 `http://10.0.2.2:8080/`입니다.
@@ -265,11 +269,29 @@ Debug 빌드에서만 실행 인텐트 extra로 로컬 확인용 ON을 지정할
 `android_core_flow`를 켜면 목표 입력 → 완료 조건 확인 → 현재 행동 → 완료 → 다음 행동 경로가 보입니다. OFF는 기존 시작 화면 그대로입니다.
 목표 입력에서 선택 입력(기한·현재 상태·막힌 점·자료 링크·발췌·쓸 수 있는 시간)을 펼쳐 적을 수 있습니다. 목표가 모호하면 확인 질문 하나를 받습니다. 입력과 답은 제출 전에도 자동 저장됩니다.
 현재 행동 카드에서 행동 결과를 남깁니다. 입력 초안은 자동 저장됩니다. 대상·설명과 자료·같은 대상의 앞선 결과도 카드에서 봅니다.
+'더 작게'는 같은 작업의 더 쉬운 행동을 받습니다. 이미 나눈 행동을 다시 나누면 막힘 확인 질문 하나에 답합니다. 보조 메뉴의 '되돌리기'는 나누기 전 행동으로 돌아가고 작은 행동을 보류로 남깁니다.
+보조 메뉴의 '나중에'는 현재 행동을 보류하고 다른 행동을 받습니다. 받을 행동이 없으면 '보류 중'과 보류 목록이 보입니다. 다른 목표로 옮겨 가지 않습니다. 보류한 행동은 보류 중 화면이나 '목표 보기'에서 '재개'합니다.
+머리의 '목표 목록'에서 저장한 목표를 고르거나 '새 목표'를 시작합니다. 목표를 바꿔도 각 목표의 진행·초안과 작성 중인 새 목표 입력은 남고, 이전 목표의 대기 제안은 중단됩니다. '목표 보기'에서 문구만 고치거나 목표를 중단하고(기록 보관, 더 진행 불가), 확인 대화상자를 거쳐 목표 하나를 삭제합니다. 시스템 뒤로 가기는 대화상자와 시트만 닫습니다.
+정보 부족 안내 화면에서 '새 정보 추가'로 보충 내용을 적습니다. 입력은 이 목표의 초안으로 자동 저장하고 AI에 보내지 않습니다. '확인하고 저장'을 눌러야 확인값이 됩니다. 확인값이 안내를 받은 입력과 달라질 때만 '새 정보로 다시 제안'이 나타나며, 누르면 확인해 저장한 내용만 담아 원래 요청 종류를 한 번 이어갑니다. 초안·공백·같은 내용·다른 목표의 안내는 보내지 않습니다. 보충 내용은 UTF-8 32KiB까지이고, 더한 전체 요청 본문이 상한을 넘으면 보내지 않고 저장한 내용·초안·안내를 보존합니다. 문구와 규칙은 iOS와 같습니다. 다른 점은 자동 저장 실패를 알릴 때 초점을 입력란에 두는 것과, 요청이 이미 시작된 뒤 상태가 바뀌면 보내기 전에 막지 않고 취소한다는 것입니다. 확인값을 바꾸면 대기 요청과 답하지 않은 질문은 이전 입력에 대한 것이라 중단합니다. `android_core_flow` OFF에서는 이 화면이 없습니다.
 제안은 Debug 고정 공급자(`src/debug`)가 만듭니다. Release에는 이 공급자가 없고 제안은 `사용 불가`입니다.
-사용자 서버 `POST /v1/suggestions` 공급자(`ServerSuggestionProvider`)는 iOS와 같은 계약으로 있지만 앱에는 아직 연결하지 않았습니다. `android_server_ai`를 켜도 지금은 동작이 바뀌지 않습니다.
+`android_server_ai`를 켜고 로컬 설정이 유효하면 사용자 서버 `POST /v1/suggestions` 공급자(`ServerSuggestionProvider`)를 씁니다. 토큰은 Supabase 익명 계정의 access token입니다.
+설정이 없거나 잘못되면 익명 계정을 만들지 않고 제안은 `사용 불가`입니다. CAPTCHA 설정이 하나라도 있어도 같습니다. Android에는 CAPTCHA 화면이 없습니다.
+`android_server_ai`가 OFF이면 Debug는 고정 공급자, Release는 `사용 불가`입니다. iOS `user_server_ai` 값과는 무관합니다.
+`android_server_ai`가 ON이고 AI 전송 동의가 없으면 첫 화면 전에 'AI 제안 전송 동의' 화면만 나옵니다. 문구는 iOS와 같습니다. 동의는 앱 전용 설정(`smallnext_consent`)에 저장하고 자동 백업과 기기 간 이전에서 제외합니다. 서버 공급자는 요청마다 동의를 다시 확인해 없으면 `사용 불가`로 끝내고 아무것도 보내지 않습니다.
+목표 목록의 'AI 전송 동의 철회'는 동의 화면으로 돌아갑니다. 기록은 지우지 않습니다. 기기에 목표나 작성 중인 새 목표 입력이 있으면 동의 화면의 '이 기기의 목표와 기록 삭제'로 동의 없이 확인 대화상자를 거쳐 모두 지웁니다. 이 기기에 익명 세션이 있으면 같은 버튼이 '목표·기록과 익명 계정 삭제'가 되어 기기 기록을 먼저 지운 뒤 `DELETE /v1/account`를 보냅니다(204만 성공, 401은 거절, 리다이렉트를 따르지 않고 시간 제한 40초). 서버 삭제가 성공한 뒤에만 기기의 세션을 지우고, 실패하면 버튼이 남습니다. 204를 잃은 뒤 401을 받으면 Auth가 `user_not_found`로 확인할 때만 삭제된 것으로 봅니다. 세션 저장소를 읽지 못하면 세션이 있다고 보고 삭제를 성공으로 표시하지 않습니다. 세션이 없으면 계정을 만들지 않습니다. 동의를 철회한 뒤에도 지울 수 있습니다. 삭제와 철회의 진행 상태·결과 문구·계정 삭제 표시는 화면이 아니라 Activity의 `ConsentViewModel`이 갖습니다. 서버 응답을 기다리는 동안 화면이 다시 만들어져도(회전 등) '삭제하는 중'과 결과 문구가 이어지고, 그동안 동의·삭제·철회 버튼은 눌리지 않아 요청이 겹치지 않습니다. 결과 문구와 계정 삭제 표시는 프로세스가 죽은 뒤에도 되살리고, 진행 중이던 삭제는 이어지지 않습니다. 처리방침 링크는 사용자 정보 없는 https 주소일 때만 보이고 기기 브라우저로 엽니다. `android_server_ai`가 OFF이면 동의 화면·철회 버튼·처리방침 링크는 없습니다.
+익명 세션은 Android Keystore 키로 암호화한 `files/auth/session`에 둡니다. 자동 백업과 기기 간 이전에서 제외합니다. 키나 파일을 읽지 못하면 새 계정을 만들지 않고 `사용 불가`입니다.
+로컬 설정은 Git 밖 `~/.gradle/gradle.properties`(또는 `-P`)에 둡니다. 이름과 형식은 [사용자 서버 AI](SERVER_AI.md)의 iOS 설정 표와 같습니다. 설정이 없어도 Debug·Release·CI 빌드는 성공합니다.
+
+```properties
+SMALLNEXT_API_BASE_URL=
+SMALLNEXT_SUPABASE_URL=
+SMALLNEXT_SUPABASE_PUBLISHABLE_KEY=
+SMALLNEXT_PRIVACY_POLICY_URL=
+```
 
 ```sh
 adb shell am start -n dev.smallnext.app/.MainActivity --ez android_core_flow true
+adb shell am start -n dev.smallnext.app/.MainActivity --ez android_core_flow true --ez android_server_ai true
 ```
 
 ## 검사와 계약

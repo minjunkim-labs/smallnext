@@ -34,7 +34,7 @@ Smallnext는 '작은 다음 행동'을 나타내는 작업 이름입니다.
 
 1. [공통 작업 지침](AGENTS.md)을 읽습니다. Claude Code와 Cursor는 모두 `AGENTS.md`를 직접 읽습니다.
 2. [개발 환경과 실행](docs/DEVELOPMENT.md)에 따라 필요한 프로젝트를 실행합니다.
-3. [결정 지도 #2](https://github.com/minjunkim-dev/smallnext/issues/2)에서 확정 답과 다음 질문을 확인합니다.
+3. [결정 지도 #2](https://github.com/minjunkim-labs/smallnext/issues/2)에서 확정 답과 다음 질문을 확인합니다.
 4. [협업 규칙](docs/WORKFLOW.md)에 따라 짧은 브랜치와 작은 PR을 사용합니다.
 
 기본 검사는 Python 3 표준 라이브러리만 사용합니다.
@@ -58,6 +58,7 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 | [REPOSITORY_SETUP](docs/REPOSITORY_SETUP.md) | 자동화, 계정 연결, 현재 제한과 실행 증거 |
 | [CONTEXT](CONTEXT.md) | 진행 상태, 입력 초안, 완료·보류·중단·삭제의 용어 |
 | [PRODUCT](docs/PRODUCT.md) · [DECISIONS](docs/DECISIONS.md) | 제품 가설과 미결정 항목. 확정 답은 해당 Issue |
+| [DESIGN](docs/DESIGN.md) | 화면의 색·글꼴·구성·문구·모션·아이콘 기준 |
 | [AI 연결 연구](docs/research/ai-connections.md) · [모바일 모션 연구](docs/research/mobile-motion.md) | 2026-10-03의 조사 기록과 출처. 현재 설정과 확정 결정은 각 문서가 연결한 기준 문서와 Issue |
 | [SECURITY](SECURITY.md) | 비밀정보 처리와 비공개 문제 보고 |
 | [CONTRIBUTING](CONTRIBUTING.md) | 기여를 시작할 때 확인할 기준 문서 |

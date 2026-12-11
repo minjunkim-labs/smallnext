@@ -166,12 +166,14 @@ public struct HTTPActionSuggestionProvider: ActionSuggestionProvider {
         return bytes
     }
 
+    /// 줄바꿈을 `\n`으로 맞추고 바깥 공백을 지운다. 지문과 보충 입력의 같음 비교가 같은 규칙을 쓴다.
+    static func normalizedText(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// 송신할 실제 입력만 정규화한다. 원문·배열 순서는 보존하고 진단/인증/요청 키는 제외한다.
     static func inputFingerprint(_ request: SuggestionRequest) throws -> String {
-        func normalizedText(_ text: String) -> String {
-            text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-        }
         func normalized(_ value: Any) -> Any {
             if let text = value as? String {
                 return normalizedText(text)

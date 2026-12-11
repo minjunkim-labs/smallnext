@@ -4,13 +4,16 @@ unexport RUSTUP_TOOLCHAIN
 API_MANIFEST := services/api/Cargo.toml
 COMPOSE := docker compose --env-file .env -f infra/dev/compose.yaml
 
-.PHONY: dev-db dev-db-stop api api-check api-test-db api-spec api-spec-check ios-check android-check android-device-check android-sdk api-setup repository-check api-image-build api-image-check api-production-check check
+.PHONY: dev-db dev-db-stop api api-check api-test-db api-spec api-spec-check ios-check android-check android-device-build android-device-check android-verification-update android-sdk android-avd api-setup repository-check api-image-build api-image-check api-production-check check
 
 api-setup:
 	python3 scripts/environment.py rust-install
 
 android-sdk:
 	python3 scripts/environment.py android-install
+
+android-avd:
+	python3 scripts/environment.py android-avd
 
 dev-db:
 	$(COMPOSE) up -d --wait
@@ -47,9 +50,21 @@ android-check:
 	python3 scripts/environment.py android
 	cd apps/android && ./gradlew --no-daemon --parallel --build-cache assembleDebug assembleDebugAndroidTest lintDebug testDebugUnitTest
 
+android-device-build:
+	python3 scripts/environment.py android
+	cd apps/android && ./gradlew --no-daemon --parallel --build-cache assembleDebugAndroidTest
+
 android-device-check:
 	python3 scripts/environment.py android
 	cd apps/android && ./gradlew --no-daemon --parallel --build-cache connectedDebugAndroidTest
+
+# 의존성을 바꾼 뒤 gradle/verification-metadata.xml을 다시 만든다.
+# 빈 Gradle 홈(-g)에서 돌려야 한다. 홈에 이미 받은 파일이 있으면 Gradle이 그 항목을 기록하지 않아서 캐시 없는 CI(CodeQL)가 실패한다(#365).
+# CI가 해석하는 작업을 모두 돌려야 빠지는 항목이 없다(기기 테스트 의존성 포함이라 에뮬레이터가 필요하다).
+android-verification-update:
+	python3 scripts/environment.py android
+	set -eu; home="$$(mktemp -d)"; trap 'rm -rf "$$home"' EXIT; \
+	cd apps/android && ./gradlew -g "$$home" --no-daemon --no-build-cache --rerun-tasks --continue --write-verification-metadata sha256 assembleDebug assembleDebugAndroidTest lintDebug testDebugUnitTest connectedDebugAndroidTest
 
 api-image-build:
 	docker buildx build --load --progress plain --file services/api/Dockerfile --tag smallnext-api:ci $(IMAGE_BUILD_ARGS) .

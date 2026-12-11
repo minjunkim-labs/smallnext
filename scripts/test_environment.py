@@ -58,7 +58,10 @@ class EnvironmentTests(unittest.TestCase):
     def test_repository_declarations_match_the_pins(self):
         pins = environment.config()
         app = (ROOT / "apps/android/app/build.gradle.kts").read_text()
-        self.assertIn(f'compileSdk = {pins["android_compile_sdk"]}', app)
+        major, minor = pins["android_platform"].split(".")
+        self.assertEqual(major, pins["android_compile_sdk"])
+        # minorApiLevel = 1이 10 같은 다른 값이나 다른 블록·주석의 글자와 섞이지 않게 한 블록 안에서 숫자 전체를 비교한다.
+        self.assertRegex(app, rf'(?m)^\s*version = release\({major}\) \{{[^}}]*^\s*minorApiLevel = {minor}$')
         self.assertIn(f'buildToolsVersion = "{pins["android_build_tools"]}"', app)
         dockerfile = (ROOT / "services/api/Dockerfile").read_text()
         self.assertIn(f'FROM rust:{environment.rust_version()}-bookworm@sha256:', dockerfile)
@@ -66,6 +69,16 @@ class EnvironmentTests(unittest.TestCase):
         ci = (ROOT / ".github/workflows/api-checks.yml").read_text()
         image = next(line.strip() for line in dev.splitlines() if "image: postgres:" in line)
         self.assertIn(image, ci)
+        # mise로 받은 JDK가 `make android-check`의 Java 런타임 검사를 통과해야 한다.
+        mise = (ROOT / ".mise.toml").read_text()
+        self.assertIn(f'java = "temurin-{pins["java_runtime"]}"', mise)
+
+    def test_android_avd_image_matches_the_ci_image_except_for_abi(self):
+        pins = environment.config()
+        for machine, abi in (("x86_64", "x86_64"), ("arm64", "arm64-v8a"), ("aarch64", "arm64-v8a")):
+            with patch.object(environment.platform, "machine", return_value=machine):
+                image = environment.android_avd_image()
+            self.assertEqual(image.rsplit(";", 1), [pins["android_system_image"].rsplit(";", 1)[0], abi])
 
 
 class SimulatorTests(unittest.TestCase):

@@ -3,6 +3,8 @@ name: Project checks
 on:
   pull_request:
     branches: [main]
+  # The merge queue tests the queued result here; without it a queued PR never merges.
+  merge_group:
   push:
     branches: [main]
   workflow_dispatch:
@@ -36,7 +38,7 @@ jobs:
           persist-credentials: false
       - id: scope
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] &&
              [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
@@ -79,6 +81,24 @@ jobs:
     with:
       use-cache: ${{ github.event_name != 'workflow_dispatch' || inputs.use-cache }}
 
+  # Repository hygiene again, inside this run, so the ci gate can need it.
+  repository:
+    uses: ./.github/workflows/repository-checks.yml
+
+  # The single required check: passes only when both gates succeeded.
+  # Kept before project-checks; test_ci_gate expects that job last.
+  ci:
+    name: ci
+    if: always()
+    needs: [repository, project-checks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: for r in $RESULTS; do [ "$r" = success ] || { echo "a job ended with $r"; exit 1; }; done
+
   project-checks:
     name: Project checks
     if: always()
@@ -93,7 +113,7 @@ jobs:
       - name: Check selected job results
         id: check-selected-jobs
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || github.sha }}
           CURRENT_SHA: ${{ github.sha }}
           EVENT_NAME: ${{ github.event_name }}
           NEEDS_JSON: ${{ toJSON(needs) }}
@@ -101,8 +121,8 @@ jobs:
           git cat-file -e "$BASE_SHA^{commit}"
           gate_ref="$BASE_SHA"
           if ! git cat-file -e "$gate_ref:scripts/ci_gate.py"; then
-            if [ "$EVENT_NAME" = pull_request ]; then
-              # First PR uses this reviewed, immutable ancestor commit.
+            if [ "$EVENT_NAME" = pull_request ] || [ "$EVENT_NAME" = merge_group ]; then
+              # First PR or queue run uses this reviewed, immutable ancestor commit, never the PR code.
               gate_ref=547fdc9bf908ed36d155259a83052102d7c139c3
             else
               # First main push uses the reviewed squash commit, after branch deletion.

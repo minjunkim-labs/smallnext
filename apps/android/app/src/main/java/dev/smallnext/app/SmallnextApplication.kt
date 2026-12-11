@@ -1,9 +1,18 @@
 package dev.smallnext.app
 
 import android.app.Application
+import dev.smallnext.app.auth.KeystoreSessionStore
+import dev.smallnext.app.auth.SupabaseAnonymousIdentity
 import dev.smallnext.app.data.AppDatabase
+import dev.smallnext.app.progress.AIConsent
+import dev.smallnext.app.progress.AccountDeletion
+import dev.smallnext.app.progress.AnonymousAccount
 import dev.smallnext.app.progress.ProgressFlow
+import dev.smallnext.app.progress.ServerAI
+import dev.smallnext.app.progress.ServerAISettings
+import dev.smallnext.app.progress.SharedPreferencesConsentStore
 import dev.smallnext.app.progress.defaultSuggestionProvider
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -13,10 +22,33 @@ import kotlinx.coroutines.async
 class SmallnextApplication : Application() {
     val database: AppDatabase by lazy { AppDatabase.open(this) }
 
+    /** AI 전송 동의다. 화면 게이트와 서버 공급자가 같은 값을 쓴다. */
+    val consent: AIConsent by lazy { AIConsent(SharedPreferencesConsentStore(this)) }
+
+    /**
+     * 서버 익명 계정이다. `android_server_ai`가 켜져 있고 설정이 유효해 공급자가 만들어졌을 때만 있다.
+     * [progressFlow]가 끝난 뒤에 읽는다. 동의를 철회한 뒤에도 계정을 지울 수 있게 앱 수명에 묶는다.
+     */
+    @Volatile
+    var account: AccountDeletion? = null
+        private set
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** `android_core_flow` 경로에서만 연다. 진행 흐름과 대기 요청은 Activity가 아니라 앱 수명에 묶는다. */
-    val progressFlow: Deferred<ProgressFlow> by lazy {
-        appScope.async { ProgressFlow.open(database, defaultSuggestionProvider(), appScope) }
-    }
+    private var openedFlow: Deferred<ProgressFlow>? = null
+
+    /**
+     * `android_core_flow` 경로에서만 연다. 진행 흐름과 대기 요청은 Activity가 아니라 앱 수명에 묶는다.
+     * 처음 연 실행의 `android_server_ai`로 공급자를 고른다. 메인 스레드에서만 부른다.
+     */
+    fun progressFlow(flags: FeatureFlags): Deferred<ProgressFlow> = openedFlow ?: appScope.async {
+        val settings = ServerAISettings.fromBuildConfig()
+        val server = ServerAI.provider(flags.serverAI, settings, consent) { url, key ->
+            val file = File(File(filesDir, KeystoreSessionStore.DIRECTORY), "session")
+            SupabaseAnonymousIdentity.create(url, key, KeystoreSessionStore(file)).also {
+                account = AnonymousAccount(settings.apiBaseUrl, it)
+            }
+        }
+        ProgressFlow.open(database, server ?: defaultSuggestionProvider(), appScope)
+    }.also { openedFlow = it }
 }

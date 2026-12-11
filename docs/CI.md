@@ -1,9 +1,9 @@
 # CI 구성과 캐시
 
 Project checks는 PR 전체 변경 범위를 기준으로 검사할 프로젝트를 선택합니다.
-main push와 수동 실행도 지원합니다.
+머지 큐의 `merge_group` 실행, main push와 수동 실행도 지원합니다.
 변경 이력을 확인할 수 없으면 모든 프로젝트를 검사합니다.
-검사 선택기는 PR 기준 SHA 또는 main push의 before SHA에서 가져옵니다. PR이 수정한 선택기로 자신의 검사를 생략하지 않습니다.
+검사 선택기는 PR 기준 SHA, 머지 큐의 `merge_group.base_sha` 또는 main push의 before SHA에서 가져옵니다. PR이 수정한 선택기로 자신의 검사를 생략하지 않습니다.
 기준 선택기가 없거나 수동 실행이면 모든 프로젝트를 검사합니다. 선택기 변경의 새 규칙은 main 반영 뒤 후속 변경부터 사용합니다.
 문서만 바뀌면 Repository hygiene를 실행합니다.
 기존 리뷰·PR 정책 워크플로와 해당 Python 검사만 바뀌어도 앱·API 빌드를 선택하지 않습니다.
@@ -27,17 +27,28 @@ flowchart LR
     ios --> gate
     build --> gate
     device --> gate
+    hygiene[Repository hygiene] --> ci[ci]
+    gate --> ci
 ```
 
 API 검사와 이미지 빌드는 서로 기다리지 않습니다.
 Android의 빌드·lint와 기기 테스트도 별도 실행기에서 수행합니다.
 첫 실행에는 Android 컴파일 일부가 중복됩니다.
 반복 실행에는 Gradle 작업 캐시가 이 비용을 줄입니다.
+Gradle 캐시가 없는 실행(머지 큐의 첫 실행 등)에서 Maven Central이 `429`를 돌려주면 Gradle이 그 저장소를 끄고 "플러그인을 찾지 못했다"고만 보고합니다.
+재시도 횟수와 대기는 `apps/android/gradle.properties`에서 늘렸습니다. 증상과 추적은 #437입니다.
+`scripts/gradle_retry.sh`는 Gradle 출력에 다운로드 실패 문구(`status code 429`, `Could not GET/HEAD/resolve`, 플러그인을 찾지 못함)가 있을 때만 같은 명령을 다시 실행합니다. 같은 출력에 테스트·컴파일 실패 표시(`There were failing tests`, `Tests on … failed`, `Compilation error`, `e: `)가 있으면 다운로드 문구가 함께 있어도 다시 실행하지 않습니다. `android / build`는 3번, 기기 테스트의 의존성 준비는 3번, 기기 테스트 실행은 2번까지 시도합니다.
+기기 테스트 job은 에뮬레이터를 켜기 전에 `make android-device-build`로 테스트 APK(`assembleDebugAndroidTest`)를 먼저 만듭니다. 플러그인·컴파일 의존성을 받지 못하는 실패를 에뮬레이터 부팅(약 70초) 전에 알기 위해서입니다. 앱 APK 패키징과 연결 테스트용 의존성(UTP)은 에뮬레이터를 켠 뒤 실행 단계에서 받습니다. 이 단계가 앱 runtime classpath까지 앞당기는지는 확인하지 않았습니다.
+기기 테스트 job은 빌드 job과 Gradle 캐시 키를 나눕니다. 키를 공유하면 빌드 job이 먼저 저장한 캐시에 기기 테스트용 의존성이 없어서, `connectedDebugAndroidTest`가 매번 Maven에서 의존성을 받아 왔고, `429`가 오면 테스트 시작 전에 실패했습니다.
+`android-checks.yml`을 고치면 기기 테스트 캐시 키가 바뀝니다. 그 변경의 첫 PR·머지 큐·`main` 실행에서는 캐시 없이 돕니다. 실패한 실행은 캐시를 저장하지 않아서 처음 성공할 때까지 캐시 없이 돌고, 성공한 뒤부터 다시 쌓입니다.
+Android 빌드·기기 테스트·CodeQL은 Gradle 의존성 검증(#365)을 거칩니다. 갱신 절차와 한계는 [개발 환경](DEVELOPMENT.md)에 있습니다.
 기기 테스트 안에서는 에뮬레이터 부팅과 APK 준비가 끝난 후 테스트를 수행합니다.
-마지막 Project checks는 선택한 모든 검사 결과를 확인합니다.
+Project checks는 선택한 모든 검사 결과를 확인합니다.
 scope가 성공하고 네 프로젝트의 선택 출력이 모두 `true` 또는 `false`여야 합니다.
 선택한 검사는 `success`, 선택하지 않은 검사는 `skipped`여야 통과합니다.
 선택한 검사의 `skipped`, 결과 누락, 실패, 취소는 통과로 처리하지 않습니다.
+`repository-checks.yml`은 `pull_request`·`merge_group`에서 따로 실행하지 않습니다. Project checks가 같은 run에서 호출하는 `repository / Repository hygiene`가 같은 검사를 하므로 단독 실행은 같은 일을 약 2분 더 반복할 뿐이었습니다. main push와 수동 실행은 남깁니다. 초안 릴리스가 main push의 이 실행을 CI 증거로 읽기 때문입니다(`scripts/draft_release.py`).
+마지막 `ci`는 유일한 필수 검사입니다. 같은 run에서 다시 호출한 Repository hygiene(`repository / Repository hygiene`)와 Project checks가 모두 `success`여야 통과합니다.
 집계 스크립트도 기준 SHA에서 가져옵니다. PR 작업 트리의 집계 스크립트는 실행하지 않습니다.
 기준 SHA에 스크립트가 없는 첫 PR은 workflow에 고정한 검토 커밋을 사용합니다.
 첫 main push는 검토 후 병합된 현재 main SHA를 사용합니다. 삭제한 PR 브랜치의 객체는 필요하지 않습니다.
@@ -54,12 +65,12 @@ checkout은 집계 실행의 `github.sha`로 고정합니다. PR 코드와 artif
 
 `scripts/trusted_ci.py`는 GitHub API로 workflow ID/path, run ID, repository, event, head, 최신 attempt를 확인합니다.
 열린 같은 저장소의 `main` PR 하나와 head SHA·브랜치를 연결합니다.
-run의 `referenced_workflows` 네 개가 같은 PR merge ref와 같은 SHA를 사용해야 합니다.
+run의 `referenced_workflows` 다섯 개(플랫폼 네 개와 `repository-checks.yml`)가 같은 PR merge ref와 같은 SHA를 사용해야 합니다.
 Git commit API에서 해당 merge SHA의 두 부모가 현재 base·PR head인지 확인합니다.
 참조가 없거나 서로 다르거나 이전 base를 검사했으면 거부합니다. 이전 실행의 전체 재실행은 새 base 검사의 증거가 아닙니다.
 PR 변경 파일의 전체 목록에 기준 브랜치의 `ci_scope.select` 정책을 적용합니다.
 이동한 파일의 이전 경로도 포함합니다. PR의 scope 출력과 `NEEDS_JSON`은 사용하지 않습니다.
-최신 attempt의 `scope`, `Project checks`와 선택한 플랫폼 job을 모두 확인합니다.
+최신 attempt의 `scope`, `repository / Repository hygiene`, `Project checks`, `ci`와 선택한 플랫폼 job을 모두 확인합니다.
 선택하지 않은 플랫폼의 실제 job은 `skipped`여야 합니다.
 Android를 선택하면 `android / build`와 `android / device-tests`가 모두 성공해야 합니다.
 job 이름의 중복·누락·예상 밖 변경, 불완전한 API 목록과 API 오류를 거부합니다.
@@ -69,18 +80,31 @@ GitHub는 이전 성공 결과를 새 job ID·attempt로 복사할 수 있습니
 수집 후 run attempt, PR head·base와 현재 `main`을 다시 확인합니다.
 
 집계 실행의 Summary에는 판정과 대상 run ID·attempt, workflow ID/path, PR head·base·merge SHA, 정책 SHA, job ID를 기록합니다.
-`accepted`만 병합 근거입니다. `rejected`는 실패로 끝납니다.
-push·수동 실행·fork·닫힌 PR과 삭제한 브랜치는 `out_of_scope`로 기록합니다.
+`accepted`만 병합 근거입니다. 예외는 이 절 끝의, 집계가 기대하는 목록을 바꾸는 PR의 규칙 하나입니다. `rejected`는 실패로 끝납니다.
+push·수동 실행·머지 큐(`merge_group`)·fork·닫힌 PR과 삭제한 브랜치는 `out_of_scope`로 기록합니다.
 `out_of_scope` 실행의 초록색 상태는 PR 집계 통과를 뜻하지 않습니다.
 검사 이름만 확인하지 마십시오. 대상 run과 연결된 실제 집계 실행 ID를 확인하십시오.
-집계 완료 후 head·base·attempt가 바뀌면 새 전체 검사와 집계가 필요합니다.
+집계 완료 후 head·attempt가 바뀌면 새 전체 검사와 집계가 필요합니다. base만 바뀌면 머지 큐의 `merge_group` 실행이 합친 결과를 필수 검사로 확인합니다([병합 조건](WORKFLOW.md#병합-조건)).
 
 첫 구현 PR에는 기본 브랜치의 집계 실행이 없습니다.
 기존 필수 검사와 최신 SHA의 리뷰로 bootstrap PR을 검증합니다.
 병합 후 별도 PR에서 실제 집계를 확인한 뒤 병합 절차에 적용합니다.
+
 합성 테스트는 실제 도입 증거를 대신하지 않습니다.
 실제 도입 검증 근거는 [자동화 설정](REPOSITORY_SETUP.md#현재-제한)에서 확인합니다.
 확정 범위와 신뢰 한계는 [ADR-0001](adr/0001-trusted-ci-aggregation.md)을 따릅니다.
+
+집계가 기대하는 job·workflow 목록(`scripts/trusted_ci.py`의 `ALWAYS_JOBS`·`PROJECT_JOBS`·`PROJECT_WORKFLOWS`)을 바꾸는 PR도 기준 브랜치의 집계가 거부합니다. 집계는 기준 브랜치의 옛 목록으로 판정하기 때문입니다.
+이런 PR은 다음을 모두 갖추면 `accepted` 없이 큐에 넣을 수 있습니다.
+- 최신 head의 집계가 이 PR이 바꾼 목록과의 불일치로 멈췄습니다(`Cannot prove source merge: missing or unexpected workflow references` 또는 `Unexpected job inventory; review workflow definitions`).
+- 필수 검사 `ci`가 최신 head에서 통과했습니다.
+- 소유자가 diff를 읽고 승인합니다.
+
+집계는 처음 실패한 검사에서 멈춥니다. 그래서 그 뒤의 검사는 이 PR에서 돌지 않습니다. workflow 참조가 어긋나면 merge ref와 부모 SHA부터, job 목록이 어긋나면 job 결과부터 복사된 attempt와 더 새 run까지입니다.
+그 몫은 필수 검사 `ci`(같은 run의 모든 job 결과)와 머지 큐의 `merge_group` 실행(현재 `main`과 합친 결과)이 대신합니다.
+job을 지우거나 이름을 바꾸는 PR은 이 규칙의 범위 밖입니다(소유자 판정, 2026-11-16). 집계가 `Required jobs missing from latest attempt`로 먼저 거부하고, 이 이유는 덜 끝난 attempt에서도 나오기 때문입니다. 그런 PR이 생기면 소유자가 최신 attempt 전체를 확인한다는 조건과 함께 규칙을 넓힙니다.
+
+PR 본문 Evidence에 거부된 집계 run 링크와 거부 이유를 적고, 이 예외를 쓴다고 밝힙니다. 병합 뒤 다음 PR의 집계가 `accepted`인지 확인합니다.
 
 ## 도구와 공통 명령
 
@@ -113,8 +137,10 @@ GitHub runner의 미리 설치한 SDK, OS 업데이트와 외부 패키지 저�
 | iOS 패키지 | SwiftPM 소스 | OS·CPU·Xcode·SDK·Package.resolved |
 | iOS 로직 패키지 | SmallnextCore의 SwiftPM 빌드 디렉터리 | OS·CPU·Xcode·SDK·패키지 manifest와 잠금 파일이 같으면 소스 변경 전 출력도 복원 |
 | iOS 컴파일 | DerivedData의 Build·ModuleCache.noindex·SDKStatCaches.noindex·SDKExplicitPrecompiledModules | OS·CPU·Xcode·SDK·잠금 파일·프로젝트·빌드 스크립트·워크플로가 같으면 소스 변경 전 출력도 복원. Xcode가 변경 입력을 다시 빌드 |
-| Android | Gradle 의존성·작업 출력 | OS·CPU·Gradle Wrapper·빌드 설정·버전 목록; 작업 입력은 Gradle이 확인 |
+| Android 빌드 | Gradle 의존성·작업 출력 | OS·CPU·Gradle Wrapper·빌드 설정·버전 목록; 작업 입력은 Gradle이 확인 |
+| Android 기기 테스트 | Gradle 의존성·작업 출력(기기 테스트용 Unified Test Platform 의존성 포함) | Android 빌드 키에 `android-checks.yml`을 더한 값. 빌드 job과 키를 나눠야 기기 테스트용 의존성이 든 캐시가 저장된다 |
 
+Android 기기 테스트 캐시 항목은 약 520MB이고, Android 캐시 항목이 키마다 둘이 됩니다.
 iOS 컴파일 캐시 항목은 약 250MB입니다. 이 중 SDK 명시적 모듈이 약 98MB입니다.
 저장소 캐시 합계가 10GB를 넘으면 GitHub가 오래 쓰지 않은 항목부터 삭제합니다.
 캐시 명중 여부로 빌드나 테스트를 생략하지 않습니다.
@@ -139,6 +165,7 @@ PR은 이어서 시뮬레이터 부팅 없이 `build-for-testing`만 수행합�
 | 이벤트 | 시뮬레이터 테스트 |
 | --- | --- |
 | PR | 실행하지 않음 |
+| 머지 큐(`merge_group`) | 실행하지 않음 |
 | main push | 앱 껍데기 입력이 바뀐 경우만: `apps/ios`의 Sources·Tests·Config·scripts·Xcode 프로젝트·`project.yml`, `config/feature-flags.json`, `.ci/toolchains.json`, iOS 검사 스크립트·workflow. 판정할 수 없는 이력이면 실행 |
 | 수동 실행 | 항상 실행 |
 | 로컬 `make ios-check` | 항상 실행 |
@@ -197,10 +224,12 @@ CPU 표본을 기록한 진단 실행 1회에서 실행기는 3 vCPU와 7GB 메�
 
 Repository hygiene에서 actionlint 1.7.12와 ShellCheck로 워크플로를 검사합니다.
 다운로드한 actionlint 파일은 고정 SHA-256으로 확인합니다.
+인증 백업 암호화 테스트에 쓰는 age 1.2.1도 apt 대신 릴리스 파일을 받아 고정 SHA-256으로 확인합니다.
+apt 저장소 응답이 멈추면 job 제한(5분)까지 기다려 머지 큐에서 빠진 적이 있어서(#450), 이 단계에는 3분 제한을 따로 둡니다.
 GitHub Action도 전체 커밋 SHA에 고정했습니다.
 PR의 이전 CI는 같은 PR의 새 커밋이 올라오면 취소합니다.
 main push 실행은 후속 push로 취소하지 않습니다. 후속 문서 변경이 앞선 기능 검사를 가리지 않습니다.
-PR은 같은 ref의 오래된 실행을 취소합니다. main과 수동 실행은 실행 ID별 concurrency 그룹을 사용합니다. 대기 중인 기능 검사도 후속 문서 push로 대체하지 않습니다.
+PR은 같은 ref의 오래된 실행을 취소합니다. 머지 큐, main과 수동 실행은 실행 ID별 concurrency 그룹을 사용하고 취소하지 않습니다. 대기 중인 기능 검사도 후속 문서 push로 대체하지 않습니다.
 실패한 iOS·Android 보고서와 에뮬레이터 로그는 7일 동안 보관합니다.
 
 ## 배포 자동화
@@ -222,4 +251,4 @@ API 배포를 켜기 전에 운영 도메인·VM·관리형 DB·비밀정보 제
 
 ## 공통 기준 복사본 검사
 
-Repository hygiene는 `python3 scripts/check_repository.py`(파일·링크·action pin·피처 플래그·CodeQL action commit 일치)와 전체 scripts 테스트를 실행한다. repo-baseline 해시 복사본 검사는 2026-11-08에 제거했다. 자체 리뷰의 자료 선택과 사용자 요청 회고는 `docs/agents/review.md`를 따른다.
+Repository hygiene는 먼저 `python3 -I .baseline/baseline.py check`(repo-baseline v2 관리 파일·`commands.json`·ops 프로필)와 `budget`을 실행한다. 그 뒤 `python3 scripts/check_repository.py`(파일·링크·action pin·피처 플래그·CodeQL action commit 일치)와 전체 scripts 테스트를 실행한다. v1 해시 복사본 manifest(`.github/repo-baseline.json`)는 v2로 옮기며 지웠다. 자체 리뷰의 자료 선택과 사용자 요청 회고는 `docs/agents/review.md`를 따른다.
