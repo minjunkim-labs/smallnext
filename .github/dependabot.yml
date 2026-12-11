@@ -60,6 +60,10 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    # CodeQL's Kotlin extractor rejects Kotlin 2.4.30 and newer (#479). Remove this once CodeQL supports it.
+    ignore:
+      - dependency-name: "org.jetbrains.kotlin*"
+        versions: [">=2.4.30"]
     groups:
       # One weekly PR for minor and patch updates; each major update still gets its own PR.
       minor-and-patch:
