@@ -36,7 +36,7 @@ import org.junit.Test
 
 /**
  * 서버 경로 계약을 OkHttp 인터셉터 가짜 전송으로 확인한다. 이름은 iOS `ServerSuggestionProviderTests`·`DevelopmentAITests`와 같다.
- * iOS에만 있는 계정 삭제(#360)와 `SuggestionTiming` 사례는 옮기지 않는다. 개발 경로 사례는 서버 공급자로 확인한다.
+ * iOS에만 있는 `SuggestionTiming` 사례는 옮기지 않는다. 계정 삭제는 [AnonymousAccountTest]가 확인한다. 개발 경로 사례는 서버 공급자로 확인한다.
  */
 class ServerSuggestionProviderTest {
     private class Sent(val request: Request, val body: ByteArray) {

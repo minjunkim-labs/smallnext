@@ -45,20 +45,7 @@ class ServerSuggestionProvider private constructor(
     private val token: suspend () -> String,
     client: OkHttpClient,
 ) : ActionSuggestionProvider {
-    internal val client = client.newBuilder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .retryOnConnectionFailure(false)
-        .callTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .readTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .authenticator(Authenticator.NONE)
-        .proxyAuthenticator(Authenticator.NONE)
-        // OkHttp는 503 `Retry-After: 0`·421에도 같은 요청을 다시 보낸다. AI 요청은 호출마다 한 번만 보낸다.
-        .addNetworkInterceptor { chain ->
-            if (chain.request().tag(AtomicBoolean::class.java)?.getAndSet(true) == true) throw IOException("resend blocked")
-            chain.proceed(chain.request())
-        }
-        .build()
+    internal val client = hardened(client, TIMEOUT_SECONDS)
 
     override suspend fun suggest(request: SuggestionRequest): SuggestionCandidate {
         currentCoroutineContext().ensureActive()
@@ -158,6 +145,24 @@ class ServerSuggestionProvider private constructor(
         private val JSON = "application/json".toMediaType()
         private val gson = GsonBuilder().disableHtmlEscaping().create()
 
+        /**
+         * 리다이렉트·연결 실패 재시도·자동 재인증을 끄고 호출 시간 제한을 둔 클라이언트다. 서버로 가는 모든 요청이 같은 규칙을 쓴다.
+         * OkHttp는 503 `Retry-After: 0`·421에도 같은 요청을 다시 보낸다. 요청은 호출마다 한 번만 보낸다.
+         */
+        internal fun hardened(client: OkHttpClient, seconds: Long): OkHttpClient = client.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .callTimeout(seconds, TimeUnit.SECONDS)
+            .readTimeout(seconds, TimeUnit.SECONDS)
+            .authenticator(Authenticator.NONE)
+            .proxyAuthenticator(Authenticator.NONE)
+            .addNetworkInterceptor { chain ->
+                if (chain.request().tag(AtomicBoolean::class.java)?.getAndSet(true) == true) throw IOException("resend blocked")
+                chain.proceed(chain.request())
+            }
+            .build()
+
         /** https 서버 주소만 받는다. 주소가 맞지 않으면 [token]을 부르지 않는 공급자를 돌려준다. */
         fun create(baseUrl: String, token: suspend () -> String, client: OkHttpClient = OkHttpClient()): ActionSuggestionProvider {
             val url = baseUrl.takeIf(::endpoint)?.toHttpUrlOrNull()?.resolve("v1/suggestions") ?: return UnavailableSuggestionProvider
@@ -174,7 +179,7 @@ class ServerSuggestionProvider private constructor(
         }
 
         /** iOS는 공백만 막는다. OkHttp 헤더는 출력 가능한 ASCII만 받으므로 그 밖의 문자도 전송 전에 거절한다. */
-        private fun validToken(value: String) =
+        internal fun validToken(value: String) =
             value.isNotEmpty() && value.length <= TOKEN_LIMIT && value.all { it in '!'..'~' }
 
         /** 답을 확정하기 전에도 실제 송신할 본문과 같은 상한을 검사한다. */
@@ -187,9 +192,11 @@ class ServerSuggestionProvider private constructor(
             return bytes
         }
 
+        /** 줄바꿈을 `\n`으로 맞추고 바깥 공백을 지운다. 지문과 보충 입력의 같음 비교가 같은 규칙을 쓴다. */
+        internal fun normalizedText(text: String) = text.replace("\r\n", "\n").replace("\r", "\n").trim()
+
         /** 송신할 실제 입력만 정규화한다. 원문·배열 순서는 보존하고 요청 키는 제외한다. iOS `inputFingerprint`와 같은 규칙이다. */
         internal fun inputFingerprint(request: SuggestionRequest): String {
-            fun normalizedText(text: String) = text.replace("\r\n", "\n").replace("\r", "\n").trim()
             fun normalized(value: JsonElement): JsonElement = when {
                 value is JsonPrimitive && value.isString -> JsonPrimitive(normalizedText(value.asString))
                 value is JsonArray -> JsonArray().apply { value.forEach { add(normalized(it)) } }

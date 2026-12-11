@@ -25,6 +25,11 @@ LINK_PATTERN = re.compile(r"!?\[[^\]]*\]\(([^\s)]+)(?:\s+[^)]*)?\)")
 ACTION_PATTERN = re.compile(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)", re.MULTILINE)
 
 
+def trailing_whitespace_lines(text):
+    # Split on "\n" only, like git and editors: str.splitlines() also cuts at U+2028, \v, \f.
+    return [n for n, line in enumerate(text.split("\n"), 1) if line.rstrip(" \t") != line]
+
+
 def crlf_paths(root):
     """Return files whose index or working copy has CRLF, whatever their suffix."""
     listing = subprocess.run(
@@ -125,11 +130,12 @@ def main():
             errors.append(f"{name}: missing final newline")
         if b"\r" in raw and name not in crlf:
             errors.append(f"{name}: use LF line endings")
-        for number, line in enumerate(text.splitlines(), 1):
-            if line.rstrip(" \t") != line:
-                errors.append(f"{name}:{number}: trailing whitespace")
+        for number in trailing_whitespace_lines(text):
+            errors.append(f"{name}:{number}: trailing whitespace")
 
-        if path.suffix == ".md":
+        # .claude/skills/ holds upstream bytes that `baseline check` pins; a link to a skill
+        # the baseline deliberately leaves out (statechart) is not ours to fix here.
+        if path.suffix == ".md" and not name.startswith(".claude/skills/"):
             without_fences = re.sub(r"```[^\n]*\n.*?```", "", text, flags=re.DOTALL)
             for target in LINK_PATTERN.findall(without_fences):
                 parts = urlsplit(target)

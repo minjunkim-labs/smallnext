@@ -35,7 +35,7 @@ jobs:
       - name: Install pinned Android SDK packages
         run: make android-sdk
       - name: Build APKs, lint and run unit tests
-        run: make android-check
+        run: bash scripts/gradle_retry.sh 3 make android-check
       - name: Preserve failing build reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -70,13 +70,21 @@ jobs:
           distribution: temurin
           java-version: ${{ steps.tools.outputs.java }}
           cache: ${{ inputs.use-cache && 'gradle' || '' }}
+          # build job과 같은 키를 쓰면 build job이 먼저 캐시를 저장해서, 기기 테스트용 의존성(UTP)이 빠진 캐시를 복원한다.
+          # 그러면 connectedDebugAndroidTest가 매번 Maven에서 받아 오고, 429가 오면 테스트 시작 전에 실패한다.
+          # 이 파일을 키에 넣어 device-tests가 자기 캐시를 따로 저장하게 한다.
           cache-dependency-path: |
             apps/android/**/*.gradle.kts
             apps/android/gradle.properties
             apps/android/gradle/libs.versions.toml
             apps/android/gradle/wrapper/gradle-wrapper.properties
+            .github/workflows/android-checks.yml
       - name: Install pinned Android SDK packages
         run: make android-sdk
+      # 에뮬레이터를 켜기 전에 테스트 APK를 만든다. Maven 429로 플러그인·의존성을 못 찾으면
+      # 70초짜리 부팅을 하기 전에 알 수 있고, 다운로드 실패는 이 단계에서 다시 시도한다(#437).
+      - name: Build test APKs before the emulator
+        run: bash scripts/gradle_retry.sh 3 make android-device-build
       - name: Start emulator
         env:
           ANDROID_USER_HOME: ${{ runner.temp }}/android-user
@@ -116,7 +124,7 @@ jobs:
           cat "$RUNNER_TEMP/emulator.log"
           exit 1
       - name: Test Room persistence
-        run: make android-device-check
+        run: bash scripts/gradle_retry.sh 2 make android-device-check
       - name: Preserve failing device test reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

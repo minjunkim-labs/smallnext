@@ -1,45 +1,58 @@
 {
-  "extraKnownMarketplaces": {
-    "mattpocock": {
-      "source": {
-        "source": "github",
-        "repo": "mattpocock/skills",
-        "ref": "v1.3.2"
-      }
-    }
-  },
   "enabledPlugins": {
     "mattpocock-skills@mattpocock": true
   },
-  "permissions": {
-    "deny": [
-      "Read(.env*)",
-      "Read(./.env)",
-      "Read(./.env.*)",
-      "Read(**/.env)",
-      "Read(**/.env.*)",
-      "Read(!.env.example)",
-      "Bash(gh pr merge *)",
-      "Bash(git push * main)",
-      "Bash(git push * *:main)",
-      "Bash(git push * +main)",
-      "Bash(git push *refs/heads/main*)",
-      "Bash(gh api *protection*)",
-      "Bash(gh api *rulesets*)",
-      "Bash(gh repo edit *)",
-      "Bash(gh pr merge)",
-      "Bash(git push)"
+  "extraKnownMarketplaces": {
+    "mattpocock": {
+      "source": {
+        "ref": "v1.3.2",
+        "repo": "mattpocock/skills",
+        "source": "github"
+      }
+    }
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "args": [
+              "-I",
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/allow_enqueue.py",
+              "--sha256",
+              "7f2b1f5299bea6781a9ec746b7f3db85db36c94025241d37d83cb392dc7f4eb3",
+              "--repo",
+              "minjunkim-labs/smallnext"
+            ],
+            "command": "python3",
+            "timeout": 15,
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash"
+      }
     ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "args": [
+              "-I",
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/check.py"
+            ],
+            "command": "python3",
+            "timeout": 120,
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [],
     "ask": [
-      "Bash(gh api *enqueuePullRequest*)",
-      "Bash(gh api *mergePullRequest*)",
       "Bash(gh api *PullRequestAutoMerge*)",
       "Bash(gh api */merge*)",
-      "Bash(gh api *-X*)",
-      "Bash(gh api *--method*)",
-      "Bash(gh api *iX*)",
-      "Bash(gh api *=@*)",
-      "Bash(gh api *--input*)",
       "Bash(gh api */secrets*)",
       "Bash(gh api */variables*)",
       "Bash(gh api */hooks*)",
@@ -54,6 +67,74 @@
       "Bash(gh api *Ruleset*)",
       "Bash(gh api *mergeBranch*)",
       "Bash(gh api *Environment*)"
+    ],
+    "deny": [
+      "Read(**/.env*)",
+      "Read(**/.env*/**)",
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Bash(git push * main)",
+      "Bash(git push * main *)",
+      "Bash(git push *:main)",
+      "Bash(git push *:main *)",
+      "Bash(git push *refs/heads/main*)",
+      "Bash(git push *--force*)",
+      "Bash(git push *-f)",
+      "Bash(git push *-f *)",
+      "Bash(git push * +*)",
+      "Bash(git push *--mirror*)",
+      "Bash(git push *--all*)",
+      "Bash(git reset *--hard*)",
+      "Bash(git clean *)",
+      "Bash(gh api *protection*)",
+      "Bash(gh api *rulesets*)",
+      "Bash(gh api *hooks*)",
+      "Bash(gh api *collaborators*)",
+      "Bash(gh api *secrets*)",
+      "Bash(gh api *allow_*merge*)",
+      "Bash(gh api *-X DELETE*)",
+      "Bash(gh api *-XDELETE*)",
+      "Bash(gh api *--method DELETE*)",
+      "Bash(gh api *--method=DELETE*)",
+      "Bash(gh secret *)",
+      "Bash(gh repo edit *)",
+      "Bash(gh repo delete *)",
+      "Bash(gh pr merge *)",
+      "Bash(gh api *pulls/*/merge*)",
+      "Bash(gh api *mergePullRequest*)",
+      "Bash(gh api *enqueuePullRequest*)",
+      "Bash(gh api *enablePullRequestAutoMerge*)",
+      "Bash(*baseline.py*github*apply*)",
+      "Read(.env*)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(!.env.example)",
+      "Bash(git push * *:main)",
+      "Bash(git push * +main)",
+      "Bash(gh pr merge)",
+      "Bash(git push)",
+      "Bash(gh api *=@*.env*)",
+      "Bash(gh api *=@*.pem*)",
+      "Bash(gh api *=@*.key*)",
+      "Bash(gh api *=@*.p12*)",
+      "Bash(gh api *=@*.ssh/*)",
+      "Bash(gh api *--input*.env*)",
+      "Bash(gh api *--input*.pem*)",
+      "Bash(gh api *--input*.key*)",
+      "Bash(gh api *--input*.p12*)",
+      "Bash(gh api *--input*.ssh/*)",
+      "Bash(gh api *=@*.aws/*)",
+      "Bash(gh api *--input*.aws/*)",
+      "Bash(gh api *X DELETE*)",
+      "Bash(gh api *XDELETE*)",
+      "Bash(gh api *X=DELETE*)",
+      "Bash(gh api *X delete*)",
+      "Bash(gh api *Xdelete*)",
+      "Bash(gh api *X=delete*)",
+      "Bash(gh api *--method delete*)",
+      "Bash(gh api *--method=delete*)"
     ]
   }
 }

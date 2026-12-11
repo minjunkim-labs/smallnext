@@ -1,0 +1,140 @@
+# repo-baseline v2 claude-review workflow (github/README.md). Copy to .github/workflows/claude-review.yml.
+# `baseline.py cross-review --app claude` comments `@claude review` on a hard PR head (POLICY §3). This workflow runs the
+# official Claude Code action on that comment and then writes a state comment for the head, which `cross-review` and
+# `review-status` read (completed, or failed so the next app in priority may be asked on the same head).
+# This file changes workflow permissions, so the PR that adds it is hard (POLICY §3) and the owner merges it.
+# Docs checked 2026-12-03: https://github.com/anthropics/claude-code-action/blob/main/docs/setup.md and docs/faq.md
+# (id-token: write for the Claude GitHub app's OIDC login, claude_code_oauth_token from `claude setup-token`,
+# only users with write access can trigger it, comments appear as claude[bot]).
+# An issue_comment run uses the workflow file on the default branch, so a PR cannot change what reviews it.
+# Permission mode and settings checked 2026-12-04 (see the Claude review step for the sources).
+name: claude-review
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  review:
+    # Only a PR comment that starts with the trigger, from the owner, an organization member or a collaborator
+    # (the same rule enqueue.yml applies). Without the author check anyone can start a run by commenting.
+    # MEMBER and COLLABORATOR do not guarantee write access, so the first step checks it again.
+    if: >-
+      ${{ github.event.issue.pull_request
+      && startsWith(github.event.comment.body, '@claude review')
+      && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) }}
+    concurrency:
+      group: claude-review-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      id-token: write       # the action's OIDC login to the Claude GitHub app
+    steps:
+      # The action itself refuses a commenter without write access, but then the always() state comment below would still
+      # write `failed` for the head and `cross-review` would count Claude as failed. Same lookup as `baseline.py enqueue-comment`
+      # (collaborators/<login>/permission, admin or write; maintain reports as write, triage as read).
+      # Docs checked 2026-12-04: https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user
+      # and https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps (Metadata: read, installation
+      # tokens allowed; GITHUB_TOKEN is one). The permissions block has no metadata key, and the docs do not say this job's
+      # token holds Metadata: read; not run in a real repository yet. A failed lookup counts as no write access (nothing runs).
+      - name: Commenter has write access
+        id: access
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.event.comment.user.login }}
+        run: |
+          perm=$(gh api "repos/$REPO/collaborators/$ACTOR/permission" --jq .permission) || perm=none
+          case "$perm" in admin|write) echo "write=true" >> "$GITHUB_OUTPUT" ;; *) echo "write=false" >> "$GITHUB_OUTPUT" ;; esac
+      # The head is the one `cross-review` wrote in the marker (head=) of the trigger comment, not the PR head at run time.
+      - name: Head from the trigger comment
+        id: head
+        env:
+          BODY: ${{ github.event.comment.body }}
+        run: |
+          sha=$(printf '%s' "$BODY" | sed -n 's/.*<!-- baseline:cross-review head=\([0-9a-f]\{40\}\) .*/\1/p' | head -n 1)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      # A push after the request would make the action review the new head under the old head's marker: skip it then (state: failed).
+      - name: PR head still the marker's
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+          SHA: ${{ steps.head.outputs.sha }}
+        run: |
+          now=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
+          [ -n "$SHA" ] && [ "$now" = "$SHA" ] && echo "same=true" >> "$GITHUB_OUTPUT" || echo "same=false" >> "$GITHUB_OUTPUT"
+      - name: Claude review
+        id: claude
+        if: ${{ steps.access.outputs.write == 'true' && steps.current.outputs.same == 'true' }}
+        # No CLAUDE_CODE_SUBPROCESS_ENV_SCRUB here. With it, Claude Code 2.1.335 (the version the pinned action installs,
+        # src/entrypoints/run.ts) refuses to start without bubblewrap, which the ubuntu-24.04 image does not have (the action
+        # installs it only with allowed_non_write_users), and it forces the permission mode to default over dontAsk.
+        # Under dontAsk, `env`, `printenv` and reads of /proc/self/environ or /proc/<pid> are denied, and Read and Grep refuse
+        # /proc files (tried 2026-12-04 on Claude Code 2.1.336, not on a runner). The OAuth token and the app token
+        # (contents: write, src/github/token.ts) stay in Claude's environment; that is the remaining risk.
+        uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Only the verified commenter's comments, reviews and inline review comments go into the prompt, so another user's
+          # public comment cannot inject instructions (src/github/data/fetcher.ts; the PR body and diff are not filtered, and on a
+          # same-repo PR only a user with write access wrote them, as the action refuses fork PRs). action.yml input
+          # include_comments_by_actor: "Comma-separated list of actor usernames to INCLUDE in comments";
+          # docs/security.md: "On public repos, you can also use `include_comments_by_actor` to allowlist which users' comments are
+          # passed to Claude". Docs checked 2026-12-04, pinned SHA 79726e0.
+          include_comments_by_actor: ${{ github.event.comment.user.login }}
+          # --permission-mode dontAsk: a review needs only reads and the action's allowed comment tool, so every call that would
+          # need approval is denied. Without it the action starts in auto mode, where a safety review (not a rule) decides calls the
+          # deny list misses (action docs/usage.md "Permission Mode", src/modes/permission-mode.ts and src/modes/tag/index.ts at
+          # the pinned SHA: the action puts its mode first and the last --permission-mode in claude_args wins). dontAsk still runs
+          # the action's --allowedTools (Read, Grep, Glob, LS, the comment and CI MCP tools) and read-only Bash such as git diff.
+          # Docs checked 2026-12-04: https://code.claude.com/docs/en/permission-modes (dontAsk).
+          # --settings turns off project hooks. On a PR the action restores .claude/ from the base branch, but the base's hooks (the
+          # Stop hook runs .baseline/baseline.py) still run PR code from the checkout with the token and the writable app token.
+          # The `settings` input would be written to the user settings, which project and local settings override (a
+          # `"disableAllHooks": false` there wins); --settings sits above user, project and local settings and below managed ones.
+          # Docs checked 2026-12-04: https://code.claude.com/docs/en/settings (Settings precedence, Change a setting for one session);
+          # action src/github/operations/restore-config.ts at the pinned SHA.
+          # Review only: the Claude GitHub app can write, so deny editing and committing (docs/security.md, 2026-12-03).
+          # The action leaves the app token in .git/config (origin URL) unless allowed_non_write_users or allowed_bots is set, and
+          # neither can be used here (the first turns the subprocess scrub on, see above; use_commit_signing does not avoid it:
+          # src/github/operations/git-config.ts replaceCheckoutCredentials at the pinned SHA). Tag mode allows Read, Grep and Glob
+          # (src/modes/tag/index.ts), so deny them on .git and deny the Bash forms that print the file or the URL. Read deny rules
+          # also cover Grep and Glob (best effort) and cat/head/tail/sed in Bash; a Grep(...) or Glob(...) rule would match nothing.
+          # `git -C`/`git -c` are denied because a Bash rule does not match those forms of `git config`. Tried 2026-12-04 on Claude Code
+          # 2.1.336 with a fake token in .git/config: Read, Grep, cat, sed, awk, grep -r, git remote -v and git config were refused.
+          # dontAsk's built-in read-only list still ran `git ls-remote --get-url`, so `git ls-remote` is denied too; git with global
+          # options (`git --no-pager ...`) and other .git readers (less, od, base64, diff, find -exec) were already refused, and
+          # `git diff`, `git log`, `git status`, `git show` still run (same day and version).
+          # Docs checked 2026-12-04: https://code.claude.com/docs/en/permissions (Read and Edit, What a Bash rule doesn't match).
+          claude_args: >-
+            --permission-mode dontAsk
+            --settings '{"disableAllHooks": true}'
+            --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,mcp__github_file_ops,Bash(git add:*),Bash(git rm:*),Bash(git commit:*),Bash(git push:*),Read(**/.git/**),Read(//**/.git/**),Bash(git config:*),Bash(git remote:*),Bash(git ls-remote:*),Bash(git -C:*),Bash(git -c:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(egrep:*),Bash(fgrep:*),Bash(rg:*)"
+      # always(): written even when checkout or the action failed. The action can exit 0 without running Claude (fork
+      # PRs, workflow validation mismatch), so only its `conclusion` output `success` counts as completed.
+      - name: State comment for the head
+        if: ${{ always() && steps.access.outputs.write == 'true' && steps.head.outputs.sha != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+          SHA: ${{ steps.head.outputs.sha }}
+          CONCLUSION: ${{ steps.claude.outputs.conclusion }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          status=failed
+          [ "$CONCLUSION" = success ] && status=completed
+          gh api "repos/$REPO/issues/$PR/comments" -f body="<!-- claude-review-state:v1 {\"code_review\":{\"commit_sha\":\"$SHA\",\"status\":\"$status\"}} -->
+          Claude 리뷰가 head ${SHA}에서 ${status}로 끝났다."
