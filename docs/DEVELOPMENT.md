@@ -8,7 +8,7 @@
 | --- | --- |
 | iOS | SwiftUI, GRDB 7.11.1, URLSession |
 | Android | Compose, Room 2.8.5, Retrofit 3.0.0, OkHttp 5.5.1, supabase-kt Auth 3.9.0, Ktor OkHttp 엔진 3.6.0 |
-| API | Rust 1.99.1, Axum, Tokio, Serde, SQLx, utoipa, tracing |
+| API | Rust 1.100.0, Axum, Tokio, Serde, SQLx, utoipa, tracing |
 | 개발 DB | PostgreSQL 18, Docker Compose |
 | 운영 템플릿 | Caddy, API 컨테이너, 외부 관리형 PostgreSQL |
 
@@ -24,7 +24,7 @@ Supabase DB·인증의 로컬 연결은 확인했습니다. 실제 앱·서버 �
 
 - iOS: Xcode 27.1 (27A9275), simulator SDK 27.1, iOS runtime 27.2.
 - Android: Temurin JDK (설치 선택값 17.0.20+101, 실제 runtime 17.0.20.1+1), Android SDK 37, Build Tools 36.0.0, 에뮬레이터.
-- API: rustup, Rust 1.99.1, Docker Compose v2, Python 3, make.
+- API: rustup, Rust 1.100.0, Docker Compose v2, Python 3, make.
 
 Rust 기준은 `rust-toolchain.toml`입니다. 다른 도구의 기준은 `.ci/toolchains.json`입니다.
 `make api-setup`은 고정 Rust와 rustfmt·clippy를 설치합니다.
