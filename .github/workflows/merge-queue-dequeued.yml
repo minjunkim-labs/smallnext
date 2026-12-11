@@ -83,8 +83,10 @@ jobs:
               # The cause is in the job's failure annotations (`::error::` lines and step errors). The PR author controls
               # them, so each is one line without backticks or control characters, at most 200 characters, inside a code
               # span: no Markdown, HTML, links or @mentions. The generic exit-code line says nothing, so it is left out.
-              notes=$(gh api "repos/$REPO/check-runs/$check/annotations?per_page=50" 2>/dev/null \
-                | jq -r '[.[] | select(.annotation_level == "failure") | .message // ""
+              # All pages are read (warnings can fill the first one) and jq keeps the first 3 lines over the whole job. Not
+              # `head`: it closes the pipe early, and if `pipefail` is on, jq's SIGPIPE would drop every line.
+              notes=$(gh api "repos/$REPO/check-runs/$check/annotations?per_page=100" --paginate 2>/dev/null \
+                | jq -rn '[inputs[] | select(.annotation_level == "failure") | .message // ""
                           | gsub("[`[:cntrl:]]+"; " ") | gsub("^ +| +$"; "") | gsub("  +"; " ")
                           | select(length > 0 and (test("^Process completed with exit code [0-9]+\\.?$") | not))
                           | if length > 200 then .[0:200] + "…" else . end] | .[0:3][] | "  - `\(.)`"') || notes=""
