@@ -54,6 +54,7 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ steps.tools.outputs.java }}
+          problem-matcher: true
       - name: Install pinned Android SDK packages
         if: matrix.language == 'java-kotlin'
         run: make android-sdk
