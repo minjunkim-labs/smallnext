@@ -676,29 +676,29 @@
       "sha256": "4412728e802ba79206836f74111ad2832fc6cbfddac4322375cf1cbd64eddca2"
     },
     "AGENTS.md": {
-      "block_sha256": "35d8ff2027b56d258801420ace1948e7a551d8646afcf735474ee0b7e96787f6"
+      "block_sha256": "09b5234ea1ed66f8190fad6dc1303fb3c4fc5a357e03c5b97bad11c613dbb470"
     },
     "CLAUDE.md": {
       "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"
     },
     "REVIEW.md": {
-      "block_sha256": "ce598e97545d52befe3005a92f5136c207b461460dcc2ebc35771b541910986b"
+      "block_sha256": "3604385a7a3891473bfd660fe048327b6da7c754e0f71bd91338df4ff031348d"
     },
     "docs/agents/LICENSE": {
       "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     },
     "docs/agents/domain.md": {
-      "seed_sha256": "593a7042218689f1d24df89df14eaf0a20e19e0d0a7d479a01947ac78f0784b9"
+      "seed_sha256": "0d1898179f817883b9956224333fb8dd5a519d6292875e95872e1c38de1233fc"
     },
     "docs/agents/issue-tracker.md": {
       "seed_sha256": "6fdb3e9b00b7b0b115ecac3b1c00e3790f637f190abf598815368722c0a94692"
     },
     "docs/agents/triage-labels.md": {
-      "seed_sha256": "ae512af838c78b8750471c42cd2b20fa32319553e61d84c9a23d171b40ce14aa"
+      "seed_sha256": "1ce374f0b8df7e8e9d665f598383d3b83ca0dc6180f9fc3f9fda89bbaed1d95b"
     }
   },
   "profiles": [
     "ops"
   ],
-  "version": "2.11.1"
+  "version": "2.12.0"
 }

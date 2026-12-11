@@ -24,7 +24,7 @@ import tempfile
 import time
 from urllib.parse import quote
 
-VERSION = "2.11.1"
+VERSION = "2.12.0"
 START, END = b"<!-- baseline:start -->\n", b"<!-- baseline:end -->\n"
 ENV_IGNORE = (".env", ".env.*", "!.env.example", "*.pem", "*.key", "*.p12")  # the v1 core gitignore had the same
 ENV_SAMPLES = (".env", ".env.local", "a.pem", "a.key", "a.p12")
@@ -64,16 +64,16 @@ OLD_ASK = (
 # lines at the top, seed_sha256 everything (written only when missing, never checked or upgraded).
 MANAGED = {
     ".gitattributes": {"prefix_sha256": "f01ccd20df59eeae0218ed8481f7f5674731d2f9ff22a8c0b7f0193359bc3f8b"},
-    "AGENTS.md": {"block_sha256": "35d8ff2027b56d258801420ace1948e7a551d8646afcf735474ee0b7e96787f6"},
+    "AGENTS.md": {"block_sha256": "09b5234ea1ed66f8190fad6dc1303fb3c4fc5a357e03c5b97bad11c613dbb470"},
     "CLAUDE.md": {"sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"},
-    "REVIEW.md": {"block_sha256": "ce598e97545d52befe3005a92f5136c207b461460dcc2ebc35771b541910986b"},
+    "REVIEW.md": {"block_sha256": "3604385a7a3891473bfd660fe048327b6da7c754e0f71bd91338df4ff031348d"},
     ".github/pull_request_template.md": {"sha256": "4412728e802ba79206836f74111ad2832fc6cbfddac4322375cf1cbd64eddca2"},
     ".claude/hooks/allow_enqueue.py": {"sha256": "3ae75d0eed6fa26a512c1dc891a7d76120bd0bec86881fde3a13a6d8daa6aae4"},
     ".claude/hooks/check.py": {"sha256": "6b27ea25423c46e4cd0acd2510b7b4b1d0ee6ae6f38f8f4307a37ce6b1b3b758"},
     ".claude/agents/comment-sicko.md": {"sha256": "0fb37221ab2a9159714d38f1528898e82b9758b5750f244bbe2e575bb593a1de"},
     "docs/agents/issue-tracker.md": {"seed_sha256": "6fdb3e9b00b7b0b115ecac3b1c00e3790f637f190abf598815368722c0a94692"},
-    "docs/agents/triage-labels.md": {"seed_sha256": "ae512af838c78b8750471c42cd2b20fa32319553e61d84c9a23d171b40ce14aa"},
-    "docs/agents/domain.md": {"seed_sha256": "593a7042218689f1d24df89df14eaf0a20e19e0d0a7d479a01947ac78f0784b9"},
+    "docs/agents/triage-labels.md": {"seed_sha256": "1ce374f0b8df7e8e9d665f598383d3b83ca0dc6180f9fc3f9fda89bbaed1d95b"},
+    "docs/agents/domain.md": {"seed_sha256": "0d1898179f817883b9956224333fb8dd5a519d6292875e95872e1c38de1233fc"},
     "docs/agents/LICENSE": {"sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"},
     ".claude/skills/architect/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
     ".claude/skills/architect/SKILL.md": {"sha256": "aea83d7aa109eb73402182701b14c289844663ad9c8f959fedbef2df66787ce0"},
@@ -366,7 +366,9 @@ PASSED = {"success", "neutral", "skipped"}
 PR_QUERY = ("query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest("
             "number:$number){id body createdAt userContentEdits(last:100){nodes{editedAt editor{__typename}}} "
             "reviewThreads(first:100){totalCount nodes{id isResolved comments(first:100){nodes{databaseId}}}}}}}")
-REPORT_FIELDS = ("리뷰어", "리뷰한 head:", "리뷰한 모델:", "검토 범위:", "등급:", "고친 것:", "남은 지적:", "외부 리뷰 판정:", "재리뷰 예외:")
+REVIEW_FIX_FIELD = "리뷰어 수정 커밋:"
+REPORT_FIELDS = ("리뷰어", "리뷰한 head:", "리뷰한 모델:", "검토 범위:", "등급:", "고친 것:", REVIEW_FIX_FIELD,
+                 "남은 지적:", "외부 리뷰 판정:", "재리뷰 예외:")
 # POLICY §5: a commit after the reviewed head of a hard PR that is not re-reviewed (docs only, or a reported finding fixed
 # as written) is recorded as one `재리뷰 예외: <sha> <까닭>` line in the Review section, by `review-report --exception`.
 EXCEPTION_RE = re.compile(r"재리뷰 예외: `?([0-9a-f]{7,40})`? +(\S.*)")
@@ -1306,31 +1308,31 @@ def is_sensitive(path, patterns):
                    for p in patterns))
 
 
+def is_plain_path(path):
+    # Dot folders hold tool settings; `~`, a trailing dot or space can name another file on Windows.
+    return (path.isascii() and path.isprintable() and "\\" not in path
+            and not any(part.startswith(".") or "~" in part or part.endswith((".", " ")) for part in path.casefold().split("/")))
+
+
 def is_doc(path, anywhere=False):
     """POLICY §3: only listed doc paths grade 문서. Callers also rule out sensitive paths (base REVIEW.md).
 
     anywhere: any plain markup file at the root counts, listed or not (GLOSSARY.md, NOTICES.md). A deeper one can be code
     (a prompt a build compiles in), so it is not. Instructions, skills, prompts, docs/agents and managed files never do."""
     low = path.casefold()
-    *folders, name = parts = low.split("/")
-    # Dot folders hold tool settings; `~`, a trailing dot or space can name another file on Windows.
-    plain = (path.isascii() and path.isprintable() and "\\" not in path
-             and not any(part.startswith(".") or "~" in part or part.endswith((".", " ")) for part in parts))
+    *folders, name = low.split("/")
     # docs/agents/ holds skill settings, so even a README there is not a doc.
     listed = folders[:2] != ["docs", "agents"] and (name.startswith(("readme", "changelog", "contributing")) or anywhere and not folders
                                                     or folders == ["changelog.d"] or folders[:1] == ["docs"])
     instructions = {n.casefold() for n in INSTRUCTIONS} | {r.rsplit("/", 1)[-1].casefold() for r in OTHER_INSTRUCTIONS}
     instruction = name in instructions or any(fnmatch.fnmatchcase(name, p) for p in ("agent*.md", "claude*.md", "gemini*.md"))
-    return (plain and listed and name.endswith(DOC_SUFFIXES) and not instruction and name != "skill.md"
+    return (is_plain_path(path) and listed and name.endswith(DOC_SUFFIXES) and not instruction and name != "skill.md"
             and low not in {m.casefold() for m in MANAGED} and "prompts" not in folders and "skills" not in folders)
 
 
 def needs_no_review(path):
     """POLICY §3: markup docs (listed or not) and binary assets, which an easy PR may be made of. Callers rule out sensitive paths first."""
-    parts = path.casefold().split("/")
-    plain = (path.isascii() and path.isprintable() and "\\" not in path
-             and not any(p.startswith(".") or "~" in p or p.endswith((".", " ")) for p in parts))
-    return is_doc(path, anywhere=True) or (plain and asset_key(path) is not None)
+    return is_doc(path, anywhere=True) or (is_plain_path(path) and asset_key(path) is not None)
 
 
 def outside(data):
@@ -2304,7 +2306,8 @@ def cmd_review_status(args):
         issue_comments = pages(f"repos/{repo}/issues/{number}/comments")
         node = None if os.environ.get("CLAUDE_CODE_REMOTE") == "true" else gh_graphql(  # the proxy blocks GraphQL
             PR_QUERY, owner=repo.split("/")[0], name=repo.split("/")[1], number=int(number))["repository"]["pullRequest"]
-        shas = {c["sha"] for c in pages(f"repos/{repo}/pulls/{number}/commits")}  # preflight refused 250 or more
+        commits = pages(f"repos/{repo}/pulls/{number}/commits")  # preflight refused 250 or more
+        shas = {c["sha"] for c in commits}
         crossed, failed = cross_counted(head, shas, issue_comments, reviews)  # a failed app is not counted (POLICY §3)
         earlier = cross_earlier(head, shas, issue_comments, reviews)
         fields = review_fields(pr.get("body") or "")
@@ -2361,6 +2364,25 @@ def cmd_review_status(args):
     if len(crossed) > 1:
         left.append("다른 모델 패밀리 리뷰가 이 PR에 둘 이상이다: " + ", ".join(f"{app}({how})" for app, how in sorted(crossed.items()))
                     + ". PR마다 앱 하나만 `cross-review`로 부른다(POLICY §3)")
+    if grade == "어려움":  # POLICY §3: a reviewer of an implementer's family needs a review app or the 「없음」 line
+        lines = section((pr.get("body") or "").encode("utf-8"), "Review")
+        none_line = has_no_cross_reason(lines)
+        families = implementation_families(commits, lines)
+        known, whole = set().union(*(f for f in families if f)), all(families)  # whole: cmd_cross_review's rule
+        reviewer = reviewer_family(lines)
+        if reviewer is None or not whole:
+            notes.append("리뷰어나 구현자의 모델 패밀리를 알 수 없다(Review 칸 「리뷰한 모델」이나 커밋 trailer에서 가리지 못했다). "
+                         "막지 않는다(POLICY §3)")
+        elif reviewer in known and not crossed and not none_line:
+            left.append(f"리뷰어의 모델 패밀리({reviewer})가 구현자 패밀리와 같은데 이 PR에 다른 모델 패밀리 리뷰 앱이 없다. "
+                        "남은 첫 앱을 `cross-review`로 부르거나, 쓸 수 있는 앱을 다 썼으면 「외부 리뷰 판정」에 "
+                        "「다른 회사 모델 리뷰 없음: <이유>」를 적는다(POLICY §3)" + HAND_WRITTEN)
+        if none_line:
+            asked = {app for sha in cross_pr_heads(head, shas, issue_comments) for app, _ in cross_marks_on(sha, issue_comments)}
+            unasked = [app for app, (f, _, _, _) in CROSS_APPS.items() if f not in known and app not in asked | set(crossed) | failed]
+            if unasked:
+                notes.append("「다른 회사 모델 리뷰 없음」이 적혀 있는데 이 PR에서 아직 부르지 않은 앱이 있다: " + ", ".join(unasked)
+                             + ". 설치되지 않았거나 쓸 수 없는 앱이면 이유에 적는다. 막지 않는다(POLICY §3)")
     print(f"review-status: {repo}#{number} head {head} 등급 {grade}")
     if runs:
         # The bot edits an old comment into a notice too: the notice updated last says why there was no review.
@@ -2484,6 +2506,47 @@ def commit_families(commit):
     return None if (tool or bot) and not families else families
 
 
+def implementation_families(commits, review_lines):
+    """Read implementation families after excluding the reviewer's named fix commits (POLICY §3)."""
+    fixes = [i for i, line in enumerate(review_lines) if line.startswith("고친 것:")]
+    recorded = (itertools.takewhile(lambda line: line.startswith(REVIEW_FIX_FIELD), review_lines[fixes[0] + 1:])
+                if len(fixes) == 1 else ())
+    reviewed_fixes = {line[len(REVIEW_FIX_FIELD):].strip() for line in recorded}
+    families = [(commit["sha"], commit_families(commit)) for commit in commits]
+    implementers = [models for sha, models in families if sha not in reviewed_fixes or len(models or ()) != 1]
+    return implementers or [models for _, models in families]
+
+
+NO_CROSS = re.compile(r"(?:[-*] )?다른 회사 모델 리뷰 없음:\s*(\S.*)")
+
+
+def has_no_cross_reason(lines):
+    """Whether the Review section's one 「외부 리뷰 판정」 field gives a reason why no app reviewed (POLICY §3)."""
+    field = "외부 리뷰 판정:"
+    starts = [i for i, line in enumerate(lines) if line.startswith(field)]
+    if len(starts) != 1:
+        return False
+    at = starts[0]
+    boundary = REPORT_FIELDS + ("---", "🤖", "<!--", "```", "~~~")
+    rest = itertools.takewhile(lambda line: not line.startswith(boundary), lines[at + 1:])
+    for line in itertools.chain((lines[at][len(field):].lstrip(),), rest):
+        match = NO_CROSS.fullmatch(line)
+        if not match:
+            continue
+        reason = match[1].strip().strip("`*_'\"‘’“”「」").strip()
+        if reason and reason != "<이유>":
+            return True
+    return False
+
+
+def reviewer_family(lines):
+    """The model family of the Review section's one 「리뷰한 모델」 line (lines: section(body, "Review")), read with the
+    commit trailers' FAMILY_SIGNS. None: no line, two lines, or not exactly one family named."""
+    found = [line for line in lines if line.startswith("리뷰한 모델:")]
+    families = {f for f, sign in FAMILY_SIGNS.items() if len(found) == 1 and sign.search(found[0])}
+    return families.pop() if len(families) == 1 else None
+
+
 # Apps that answer with a state comment (Codex when it has no findings; the claude-review workflow always, because
 # its review is a tracking comment): app -> (pattern, login that writes it). Both carry {"code_review": {"commit_sha", "status"}}.
 STATE_COMMENTS = {"codex": (re.compile(r"<!-- codex-review-state:v1 (\{.*?\}) -->", re.S), CROSS_APPS["codex"][2]),
@@ -2541,12 +2604,35 @@ def cross_marks_on(head, comments):
             for mark in CROSS_MARK.finditer(c.get("body") or "") if mark[1] == head and mark[2] in CROSS_APPS]
 
 
+# shortcut: this wording is matched as seen in minjunkim-labs/repo-baseline#401 (2026-12-10); if it changes, the 30-minute silence rule still
+# fails the app, so match the new wording only when waiting that long hurts. The full sentence, not the bare phrase:
+# the bot's own summary of a PR may quote "daily quota limit".
+GEMINI_QUOTA = re.compile(r"you have reached your daily quota limit", re.I)
+
+
+def gemini_quota_on(head, comments):
+    """{"gemini"} when its bot posted the daily quota warning CROSS_WAIT or less after a gemini marker on head, else set().
+    The warning names no commit, so only its time ties it to the ask; one posted before the ask does not count."""
+    bot = CROSS_APPS["gemini"][2]
+    warned = [parse_time(c.get("created_at")) for c in comments
+              if (c.get("user") or {}).get("login") == bot and GEMINI_QUOTA.search(c.get("body") or "")]
+    asked = (parse_time(c.get("created_at")) for app, c in cross_marks_on(head, comments) if app == "gemini")
+    return {"gemini"} if any(a and w and a <= w <= a + CROSS_WAIT for a in asked for w in warned) else set()
+
+
+def cross_said_failed(head, comments):
+    """The apps that said they failed on head: a failed state comment, or Gemini's daily quota warning."""
+    return set(state_comment_apps(head, comments, "failed")) | gemini_quota_on(head, comments)
+
+
 def cross_failed_on(head, comments, reviews, now=None, pr_marks=None):
-    """The apps that failed on head and gave no review of it: a state comment says so (e.g. a usage limit), or the app
+    """The apps that failed on head and gave no review of it: a state comment says so (e.g. a usage limit), Gemini's
+    daily quota warning came within CROSS_WAIT after its ask (gemini_quota_on), or the app
     was asked CROSS_WAIT or more ago and did not answer within CROSS_WAIT of the ask (missing, blocked or stuck
-    running; an answer with no readable time is not in time). Such a silent app stays failed even if it answers
-    late, once a later app in priority has a marker on the PR (pr_marks: [(app, comment)] of every head of the PR;
-    head's own markers when not given). An answer in time is never overridden by a later marker.
+    running; an answer with no readable time is not in time). Once a later app in priority has a marker on the PR
+    (pr_marks: [(app, comment)] of every head of the PR; head's own markers when not given), such a silent app stays
+    failed even if it answers late, and a Gemini that got the quota warning stays failed whenever it answers. Any
+    other answer in time is never overridden by a later marker.
     POLICY §3: the next app in priority may be asked and a failed one is not counted."""
     now = now or datetime.now(timezone.utc)
     marks, answered = cross_marks_on(head, comments), cross_answer_times(head, comments, reviews)
@@ -2555,8 +2641,10 @@ def cross_failed_on(head, comments, reviews, now=None, pr_marks=None):
         return asked is not None and now - asked >= CROSS_WAIT and (answered.get(app) is None or answered[app] > asked + CROSS_WAIT)
     silent = {app for app, c in marks if silent(app, parse_time(c.get("created_at")))}
     order = list(CROSS_APPS)
-    passed = {app for app in silent if any(order.index(o) > order.index(app) for o, _ in (pr_marks or marks))}
-    return ((set(state_comment_apps(head, comments, "failed")) | silent) - cross_heard_on(head, comments, reviews)) | passed
+    quota = gemini_quota_on(head, comments)
+    passed = {app for app in silent | quota if any(order.index(o) > order.index(app) for o, _ in (pr_marks or marks))}
+    said = set(state_comment_apps(head, comments, "failed")) | quota
+    return ((said | silent) - cross_heard_on(head, comments, reviews)) | passed
 
 
 def cross_pr_heads(head, shas, comments):
@@ -2579,7 +2667,7 @@ def cross_earlier(head, shas, comments, reviews, now=None):
     found = []
     for sha in heads[1:]:
         gone, heard = cross_failed_on(sha, comments, reviews, now, pr_marks), cross_heard_on(sha, comments, reviews)
-        said = set(state_comment_apps(sha, comments, "failed"))
+        said = cross_said_failed(sha, comments)
         for app, c in cross_marks_on(sha, comments):
             asked = parse_time(c.get("created_at"))
             later = asked is not None and any(a == app and at is not None and at >= asked for a, at in failures)
@@ -2648,10 +2736,11 @@ def cmd_cross_review(args):
             raise OSError("비밀값 파일 이름이 있어 판정하지 않는다")
         head = report["head"]
         pr = gh_api(f"repos/{repo}/pulls/{number}")
-        fields = review_fields(pr.get("body") or "")
+        body = pr.get("body") or ""
+        fields = review_fields(body)
         grade = max(report["grade"], fields["등급"] if fields["등급"] in GRADES else "문서", key=GRADES.index)
         commits = pages(f"repos/{repo}/pulls/{number}/commits")
-        families = [commit_families(c) for c in commits]
+        families = implementation_families(commits, section(body.encode("utf-8"), "Review"))
         comments, reviews = pages(f"repos/{repo}/issues/{number}/comments"), pages(f"repos/{repo}/pulls/{number}/reviews")
         found, failed = cross_counted(head, {c["sha"] for c in commits}, comments, reviews)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
