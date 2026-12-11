@@ -7,7 +7,7 @@
 
 1. 고정 base SHA와 최종 head SHA를 전달한다. 전체 `git diff BASE HEAD`와 변경 파일 목록을 전달한다.
 2. Issue의 확정 완료 조건, 변경 범위, 실제 검사 명령·결과와 미확인 범위를 전달한다.
-3. [리뷰 기준](../../REVIEW.md), [WORKFLOW](../WORKFLOW.md), [CONTEXT](../../CONTEXT.md)와 관련 ADR을 전달한다.
+3. [리뷰 기준](../../REVIEW.md), [WORKFLOW](../WORKFLOW.md), [GLOSSARY](../../GLOSSARY.md)와 관련 ADR을 전달한다.
 4. Standards와 Spec을 별도 컨텍스트에서 실행한다. 권한·trust·승인·Secret·외부 명령·경로·삭제·dependency·workflow 권한 변경은 별도 보안 리뷰도 실행한다.
 5. 직접 수정할 파일 소유권을 나눈다. 다른 작업자의 변경을 보존한다. 확실한 결함은 범위 안에서 수정하고 커밋한다.
 
@@ -56,12 +56,12 @@ PR 브랜치에 base를 합치지 않는다. 큐가 base와 합친 결과에서 
 
 | 변경 영역 | 로컬 리뷰가 선택할 상세 문서 |
 | --- | --- |
-| API·AI | `CONTEXT.md`, `docs/SERVER_AI.md`, `contracts/openapi.json`, 관련 확정 Issue |
+| API·AI | `GLOSSARY.md`, `docs/SERVER_AI.md`, `contracts/openapi.json`, 관련 확정 Issue |
 | iOS | `docs/DEVELOPMENT.md`, `docs/CRASHLYTICS.md`, Issue #61의 실기기 보류 조건 |
 | Android | `docs/DEVELOPMENT.md`, `docs/CRASHLYTICS.md`의 Android 절, `docs/SERVER_AI.md`의 앱 계약, 관련 확정 Issue |
 | GitHub·CI·Draft | `docs/CI.md`, `docs/adr/0001-trusted-ci-aggregation.md`, `docs/DRAFT_RELEASE.md`, `docs/REPOSITORY_SETUP.md`, `.ci/toolchains.json` |
 | 검증 스크립트 | 해당 검사 계약·`docs/CI.md`·티켓의 재현 조건 |
-| 문서·권리 | `CONTEXT.md`, `docs/DECISIONS.md`, `docs/WORKFLOW.md`, `COPYRIGHT.md`, `THIRD_PARTY_NOTICES.md` |
+| 문서·권리 | `GLOSSARY.md`, `docs/DECISIONS.md`, `docs/WORKFLOW.md`, `COPYRIGHT.md`, `THIRD_PARTY_NOTICES.md` |
 
 권한·Secret·workflow·저장소 설정·dependency 정책 변경에는 작성자와 다른 모델의 리뷰를 추가한다. 실행할 수 없으면 그 한계를 기록하고 프로젝트의 위험별 승인 기준을 따른다.
 민감한 파일 경로는 [리뷰 기준](../../REVIEW.md#민감한-파일) 한 곳에만 적는다.

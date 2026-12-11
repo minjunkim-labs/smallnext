@@ -20,7 +20,7 @@
 | 문서 | 사실과 다르다. 명령이 실제로 동작하지 않는다. 하나의 사실을 두 기준 문서에 적는다 |
 | 범위 | 완료 기준과 관계없는 파일이나 동작을 바꾼다. 검사가 통과해도 실패다 |
 
-도메인은 [CONTEXT](CONTEXT.md), 보안·서버 제약은 [SERVER_AI](docs/SERVER_AI.md), 작업·플래그는 [WORKFLOW](docs/WORKFLOW.md), 저작권은 [COPYRIGHT](COPYRIGHT.md)를 따른다.
+도메인은 [GLOSSARY](GLOSSARY.md), 보안·서버 제약은 [SERVER_AI](docs/SERVER_AI.md), 작업·플래그는 [WORKFLOW](docs/WORKFLOW.md), 저작권은 [COPYRIGHT](COPYRIGHT.md)를 따른다.
 
 ## 코딩 기준
 

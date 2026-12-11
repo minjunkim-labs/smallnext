@@ -23,7 +23,7 @@ check는 저장소 파일·링크·action pin·피처 플래그, scripts 테스�
 | [기능 지도](docs/feature-map.md) | 앱 화면별 버튼과 결과, 앱을 실행해 확인하는 `scripts/app_drive.py` 사용법. 앱을 바꾼 뒤 직접 실행해 볼 때 읽는다 |
 | [협업 규칙](docs/WORKFLOW.md) | 브랜치·이름·피처 플래그·병합 조건. 끝나지 않은 기능은 꺼진 플래그(`config/feature-flags.json`) 뒤에 둔다 |
 | [개발 절차](docs/agents/development.md) | 작업 진입, 초기 설정 확인, 명세와 티켓. 작은 수정에는 전체 명세 절차를 강제하지 않는다 |
-| [문서 길잡이](docs/agents/domain.md) | `CONTEXT.md`와 관련 ADR |
+| [문서 길잡이](docs/agents/domain.md) | `GLOSSARY.md`와 관련 ADR |
 | [미결정 항목](docs/DECISIONS.md) | 사람이 확정한다. Issue의 확정 답·완료 조건이 제품 사양이다 |
 | [Issue tracker](docs/agents/issue-tracker.md), [Triage labels](docs/agents/triage-labels.md) | GitHub `minjunkim-labs/smallnext`, 다섯 역할과 라벨 |
 | [자동화 설정](docs/REPOSITORY_SETUP.md), [CI](docs/CI.md) | 서버 설정 기준선, 필수 검사, 독립 집계 |
