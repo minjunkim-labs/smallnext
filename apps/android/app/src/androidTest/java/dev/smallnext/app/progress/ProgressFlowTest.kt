@@ -865,7 +865,9 @@ class ProgressFlowTest {
 
     @Test
     fun testQuestionAnswerIsSavedAsBlockerAndSentWithNextRequest() = runBlocking {
-        val provider = ScriptedProvider(Action(first), Question(question), Action(smaller))
+        // 답한 뒤 `Waiting`을 보기 전에 결과가 적용되지 않도록 마지막 요청만 붙잡는다(#521).
+        val provider = ScriptedProvider(Action(first), Question(question), Action(smaller), gated = true)
+        repeat(2) { provider.release() }
         val flow = makeFlow(provider)
         val source = firstCard(flow)
 
@@ -884,6 +886,7 @@ class ProgressFlowTest {
         reopened.answerQuestion(" 어떤 자료를 봐야 할지 모름 ")
         assertEquals(SmallerStatus.Waiting, reopened.smaller())
         assertNull(reopened.state.value.suggestionInput)
+        provider.release()
         reopened.awaitSuggestion()
         assertEquals(smaller.task, reopened.card().task)
         assertEquals(1L, count("SELECT COUNT(*) FROM goal WHERE blocker = '어떤 자료를 봐야 할지 모름'"))
