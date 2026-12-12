@@ -21,11 +21,12 @@ jobs:
       - name: Resolve pinned tools
         id: tools
         run: python3 scripts/environment.py github
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         id: java
         with:
           distribution: temurin
           java-version: ${{ steps.tools.outputs.java }}
+          problem-matcher: true
           cache: ${{ inputs.use-cache && 'gradle' || '' }}
           cache-dependency-path: |
             apps/android/**/*.gradle.kts
@@ -64,11 +65,12 @@ jobs:
       - name: Resolve pinned tools
         id: tools
         run: python3 scripts/environment.py github
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         id: java
         with:
           distribution: temurin
           java-version: ${{ steps.tools.outputs.java }}
+          problem-matcher: true
           cache: ${{ inputs.use-cache && 'gradle' || '' }}
           # build job과 같은 키를 쓰면 build job이 먼저 캐시를 저장해서, 기기 테스트용 의존성(UTP)이 빠진 캐시를 복원한다.
           # 그러면 connectedDebugAndroidTest가 매번 Maven에서 받아 오고, 429가 오면 테스트 시작 전에 실패한다.
