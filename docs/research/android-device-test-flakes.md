@@ -13,13 +13,13 @@
   - `ProgressFlowTest#testQuestionAnswerIsSavedAsBlocker…`: 4건, 테스트가 일시 상태를 읽는 경쟁이다.
   - `ServerSuggestionFlowTest#testHTTPNewInformation…`: 4건, 테스트가 재시도를 두 번 부르는 경쟁이다.
 - 이름을 모르는 40건은 원인을 알 수 없다. 보고서 artifact가 보존 기간이 지나 지워졌다.
-- 앱 코드의 결함으로 확정한 실패는 없다. 개발 중인 브랜치의 새 테스트 실패 4건은 앱 결함인지 테스트 결함인지 가리지 못했다.
+- 앱 코드의 결함으로 확정한 실패는 없다. 개발 중인 브랜치의 새 테스트 실패(시도 4건)는 앱 결함인지 테스트 결함인지 가리지 못했다.
 
 ## 방법과 한계
 
 - 사전 집계: 세션 작업 폴더의 `ci-stats/failed_attempts.json`(실패한 시도별 job 로그에서 뽑은 이름·분류)을 그대로 썼다. 다시 세지 않았다.
 - 로그: 2026-11-29 12:10 이후 시도의 로그에는 `[device-tests] 실패 <클래스>#<메서드>`와 예외 첫 줄이 있다.
-- artifact: `android-device-failure-reports`가 남은 시도는 5개 run(6개 artifact)이다. 모두 12-06 이후다. 이 중 5건(artifact가 있는 run마다 `gh run download`로 받음)의 `TEST-*.xml`에서 예외 전체를 읽었다. 같은 run의 둘째 artifact(48697338507 시도 2)는 로그의 예외 줄로 확인했다. 나머지 52개 run은 `gh api …/artifacts`가 빈 목록을 돌려준다.
+- artifact: `android-device-failure-reports`가 남은 시도는 5개 run(6개 artifact)이다. 모두 12-06 이후다. 이 5개 run을 `gh run download`로 받아 `TEST-*.xml`에서 예외 전체를 읽었다. 같은 run의 둘째 artifact(48697338507 시도 2)는 로그의 예외 줄로 확인했다. 나머지 52개 run은 `gh api …/artifacts`가 빈 목록을 돌려준다.
 - 소스: 실패한 테스트는 HEAD(`27955c8`)의 `apps/android/app/src/androidTest/`에서 읽었다. 실패 당시 커밋과 줄 번호가 다를 수 있다.
 - 4건의 `…429`는 `Received status code 429`가 job 로그에 있고 `There were failing tests`는 없는 시도다(45523238919, 45999193236 시도 3, 46110548837, 46234402003).
 
@@ -83,7 +83,7 @@
 
 ### 3. `ServerSuggestionFlowTest#testHTTPNewInformation…`(4건)
 
-예외는 `<종류>/<모드> expected:<4> but was:<5>`다. 라벨은 `NEXT_ACTION/connection` 3회(48697338507 시도 2, 48744472667, 그리고 1건), `NEXT_ACTION/rejected` 1회, `REPLACEMENT/connection` 1회가 나왔다. 합이 5인 이유: 한 시도(46275120690)는 `rejected`이고, 3회·1회·1회는 아래 시도에서 나온다.
+예외는 `<종류>/<모드> expected:<4> but was:<5>`다. 라벨은 시도마다 하나다.
 
 | 시도 | 라벨 |
 | --- | --- |
@@ -92,13 +92,11 @@
 | 48697338507 시도 2(pr) | `NEXT_ACTION/connection` |
 | 48744472667(mq) | `NEXT_ACTION/connection` |
 
-(라벨은 시도마다 하나라서 4건이다.)
-
 근거:
 - 실패 줄은 `reopened.retrySuggestion()`을 연달아 두 번 부른 뒤 `assertEquals(label, before + 1, requests.size)`다.
 - `retrySuggestion`은 첫 호출에서 요청을 하나 보낸다(`ProgressFlow.retrySuggestion`). 기다리는 중이면 둘째 호출은 무시된다는 가정이다.
 - `connection`(소켓 예외)과 `rejected`는 응답이 즉시 실패로 끝난다. 둘째 호출이 오기 전에 첫 요청이 실패로 끝나면 화면은 실패 화면이 되고, `retrySuggestion`의 둘째 가지(`screen.problem != null`)가 요청을 하나 더 보낸다. 그래서 `requests.size`가 5가 된다.
-- 실패한 라벨이 모두 즉시 실패하는 모드(`connection`, `rejected`)다. 즉시 성공하는 `action`·`need_info`·`insufficient_info`에서는 한 번도 나오지 않았다.
+- 실패한 네 라벨은 모두 즉시 실패하는 모드(`connection`, `rejected`)다. 이름을 아는 실패 중 `action`·`need_info`·`insufficient_info` 모드는 없다.
 
 판단: 앱의 수동 재시도는 실패 화면에서 정상 동작이다. 테스트가 "두 번째는 기다리는 중이라 무시된다"는 가정에 기대는 경쟁이다.
 
@@ -114,7 +112,7 @@
 
 판단: 에뮬레이터 창·입력 상태가 이상했을 가능성이 있다. 그러나 두 실행의 logcat은 이미 지워져 확인하지 못했다. 같은 네 개가 두 번 같이 실패했다는 사실만 확실하다.
 
-### 5. 판단 불가 4건
+### 5. 판단 불가(시도 4건, 테스트 5개)
 
 - 46261978305, 46262439417, 46264887941, 46240447606은 모두 `claude/project-thread-*` 브랜치다. 그 브랜치에서 새로 쓰는 테스트였다.
 - `goalViewEditNeverWritesToAnotherGoal…`·`goalViewStopNeverStopsAnotherGoal…`는 HEAD에 없다. 병합되지 않은 브랜치의 테스트다. 이 둘은 예외가 `IllegalStateException: Cannot read CompositionLocal…`, `expected:<0> but was:<1>`이다.
@@ -126,13 +124,13 @@
 
 - 2026-11-16~11-29 12:12의 실패다. 이 시기의 job 로그에는 실패한 테스트 이름이 없다.
 - 보고서 artifact는 12-06 이전 run에서 모두 목록에서 사라졌다. 보존 기간이 지난 것으로 보인다(보존 설정은 확인하지 않았다).
-- 테스트가 시작해 실패한 시간(로그의 `Running tests on devices`~`connectedDebugAndroidTest FAILED`)으로만 비교하면, 8~57초에 끝난 시도가 12건 있다(43814738197, 43866762485, 46030202881, 46115962984, 46116924410, 46119344194, 46120604814, 46121532085, 46122048864, 46122560226, 46241688477, 그리고 47593209817은 이름을 아는 시도다). 이름을 아는 시도 중 이렇게 짧은 것은 `Process crashed`로 끝난 47593209817(46초) 하나다. 그래서 짧은 시도는 프로세스가 일찍 죽었을 가능성이 있다고 가정할 수 있다. 확인한 것은 아니다.
-- 11-28 04:48~11-29 11:42에 `claude/*` 브랜치와 병합 큐에서 실패가 몰려 있다(약 30건). 같은 시기에 `androidTest`를 바꾸는 PR이 많이 병합됐다(`git log` 기준 #423~#459). 어느 실패가 새 테스트의 결함이었는지는 알 수 없다.
+- 테스트가 시작해 실패한 시간(로그의 `Running tests on devices`~`connectedDebugAndroidTest FAILED`)으로만 비교하면, 8~57초에 끝난 시도가 11건 있다(43814738197, 43866762485, 46030202881, 46115962984, 46116924410, 46119344194, 46120604814, 46121532085, 46122048864, 46122560226, 46241688477). 이름을 아는 시도 중 이렇게 짧은 것은 `Process crashed`로 끝난 47593209817(46초) 하나다. 그래서 짧은 시도는 프로세스가 일찍 죽었을 가능성이 있다고 가정할 수 있다. 확인한 것은 아니다.
+- 11-28 04:48~11-29 11:42에 `claude/*` 브랜치와 병합 큐에서 실패가 몰려 있다(30건, 이름 있는 2건과 429 2건 포함). 같은 시기에 `androidTest`를 바꾸는 PR이 많이 병합됐다(`git log` 기준 #423~#459). 어느 실패가 새 테스트의 결함이었는지는 알 수 없다.
 
 ## 알 수 없는 것
 
 - 이름 없는 40건의 테스트와 원인.
-- 개발 중 브랜치의 새 테스트 실패 4건이 앱 결함인지 테스트 결함인지.
+- 개발 중 브랜치의 새 테스트 실패(시도 4건)가 앱 결함인지 테스트 결함인지.
 - `CoreFlowScreenTest` 네 개 동시 실패의 에뮬레이터 쪽 원인(logcat 없음).
 - `CoreFlowActivityTest`의 Compose 예외가 사용 중인 Compose BOM(2026.12.00)의 알려진 결함인지.
 - 분모: 같은 기간 `android / device-tests`를 시작한 전체 시도 수는 이 노트에서 다시 세지 않았다. 테스트별 실패율은 낼 수 없다.
