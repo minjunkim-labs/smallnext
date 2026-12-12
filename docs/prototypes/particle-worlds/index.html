@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<!-- PROTOTYPE (#528): 버릴 시안. 실행 화면 하나를 공유하고 세계 렌더러만 바꾼다. ?world=firefly|stars|line -->
+<!-- PROTOTYPE (#528): 버릴 시안. 실행 화면 하나를 공유하고 세계 렌더러만 바꾼다. #firefly|#stars|#line -->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Smallnext 시각 세계관 시안</title>
+<meta name="claude:search" content="휴대폰 실행 화면 시안 하나에서 세 가지 시각 세계를 바꿔 보는 인터랙티브 시제품입니다. 완료, 더 작게, 다음 행동 기다리기를 누르면 글자가 입자로 흩어져 반딧불이 병, 별자리, 지하철 노선도 같은 목표 그림으로 모입니다. 모션 줄이기 상태도 켜 볼 수 있습니다.">
 <style>
 :root{--proto:52px}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -85,8 +86,8 @@ const ACTIONS=[
 const SLOTS=5;
 const $=id=>document.getElementById(id);
 const phone=$('phone'),cv=$('cv'),ctx=cv.getContext('2d');
-const qs=new URLSearchParams(location.search);
-const S={world:['firefly','stars','line'].includes(qs.get('world'))?qs.get('world'):'firefly',
+const hw=(location.hash||'').slice(1)||new URLSearchParams(location.search).get('world');
+const S={world:['firefly','stars','line'].includes(hw)?hw:'firefly',
  rm:matchMedia('(prefers-reduced-motion: reduce)').matches,hold:false};
 function fresh(){Object.assign(S,{queue:ACTIONS.map((_,i)=>i),done:0,births:[],mode:'action',small:null,held:false,heldT:0,events:[],seed:1});}
 fresh();
@@ -246,7 +247,7 @@ $('sheetClose').onclick=()=>{$('sheet').classList.remove('open');$('goalBtn').fo
 
 // ---------- 시안 조작 ----------
 function setWorld(w){S.world=w;phone.className=w;document.querySelectorAll('#proto [data-w]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w===w));
- const u=new URL(location);u.searchParams.set('world',w);history.replaceState(null,'',u)}
+ try{history.replaceState(null,'','#'+w)}catch(_){}}
 document.querySelectorAll('#proto [data-w]').forEach(b=>b.onclick=()=>setWorld(b.dataset.w));
 $('rm').checked=S.rm;$('rm').onchange=e=>{S.rm=e.target.checked;S.events=[];if(S.rm)S.births=S.births.map(()=>0)};
 $('holdWait').onclick=e=>{S.hold=!S.hold;e.currentTarget.setAttribute('aria-pressed',S.hold);if(S.hold&&S.mode==='action'&&cur()){S.mode='done';setBtns(false);startWait()}};
