@@ -35,8 +35,10 @@ API 검사와 이미지 빌드는 서로 기다리지 않습니다.
 Android의 빌드·lint와 기기 테스트도 별도 실행기에서 수행합니다.
 첫 실행에는 Android 컴파일 일부가 중복됩니다.
 반복 실행에는 Gradle 작업 캐시가 이 비용을 줄입니다.
-Gradle 캐시가 없는 실행(머지 큐의 첫 실행 등)에서 Maven Central이 `429`를 돌려주면 Gradle이 그 저장소를 끄고 "플러그인을 찾지 못했다"고만 보고합니다.
-재시도 횟수와 대기는 `apps/android/gradle.properties`에서 늘렸습니다. 증상과 추적은 #437입니다.
+Gradle 캐시를 복원한 실행도 캐시에 없는 의존성을 받을 때 Maven Central의 `429`를 만날 수 있습니다(#437).
+Android Gradle 설정은 플러그인과 앱 의존성을 찾을 때 Google의 Maven Central 미러를 원본보다 먼저 확인합니다.
+미러에 모듈이 없으면 Gradle은 원본을 조회합니다. 미러가 응답하지 않거나 미러에서 모듈 정보를 찾은 뒤 파일을 받지 못하면 빌드가 실패할 수 있습니다.
+Gradle은 재시도를 마친 뒤 해당 저장소를 끌 수 있습니다. 재시도 횟수와 대기는 `apps/android/gradle.properties`에서 늘렸습니다.
 `scripts/gradle_retry.sh`는 Gradle 출력에 다운로드 실패 문구(`status code 429`, `Could not GET/HEAD/resolve`, 플러그인을 찾지 못함)가 있을 때만 같은 명령을 다시 실행합니다. 같은 출력에 테스트·컴파일 실패 표시(`There were failing tests`, `Tests on … failed`, `Compilation error`, `e: `)가 있으면 다운로드 문구가 함께 있어도 다시 실행하지 않습니다. `android / build`는 3번, 기기 테스트의 의존성 준비는 3번, 기기 테스트 실행은 2번까지 시도합니다.
 기기 테스트 job은 에뮬레이터를 켜기 전에 `make android-device-build`로 테스트 APK(`assembleDebugAndroidTest`)를 먼저 만듭니다. 플러그인·컴파일 의존성을 받지 못하는 실패를 에뮬레이터 부팅(약 70초) 전에 알기 위해서입니다. 앱 APK 패키징과 연결 테스트용 의존성(UTP)은 에뮬레이터를 켠 뒤 실행 단계에서 받습니다. 이 단계가 앱 runtime classpath까지 앞당기는지는 확인하지 않았습니다.
 기기 테스트 job은 빌드 job과 Gradle 캐시 키를 나눕니다. 키를 공유하면 빌드 job이 먼저 저장한 캐시에 기기 테스트용 의존성이 없어서, `connectedDebugAndroidTest`가 매번 Maven에서 의존성을 받아 왔고, `429`가 오면 테스트 시작 전에 실패했습니다.
