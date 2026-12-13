@@ -4,7 +4,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 pub(super) struct Reservation {
     // A transaction-scoped advisory lock disappears on connection loss/rollback.
     // No per-request identity is written to PostgreSQL.
-    _active: Transaction<'static, Postgres>,
+    active: Transaction<'static, Postgres>,
     month: String,
     day: String,
     amount: i64,
@@ -43,6 +43,38 @@ pub(super) async fn reserve(
         tracing::warn!("AI request rejected: duplicate active request");
         return Err(StatusCode::CONFLICT);
     }
+    match charge_reservation(pool, user_hash, kind, amount, limits).await {
+        Ok((month, day, metric)) => Ok(Reservation {
+            active,
+            month,
+            day,
+            amount,
+            metric,
+        }),
+        Err(status) => {
+            release(active).await;
+            Err(status)
+        }
+    }
+}
+
+/// Ends the advisory-lock transaction before the response completes. Drop only queues
+/// its ROLLBACK until the pooled connection is used again, so the same user's next
+/// request could still find the lock held.
+async fn release(active: Transaction<'static, Postgres>) {
+    if active.rollback().await.is_err() {
+        // The broken connection is closed, which releases the lock with it.
+        tracing::warn!("AI request lock release failed");
+    }
+}
+
+async fn charge_reservation(
+    pool: &PgPool,
+    user_hash: &[u8],
+    kind: &str,
+    amount: i64,
+    limits: Limits,
+) -> Result<(String, String, i64), StatusCode> {
     let mut transaction = pool
         .begin()
         .await
@@ -132,18 +164,28 @@ pub(super) async fn reserve(
         .commit()
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(Reservation {
-        _active: active,
-        month,
-        day,
-        amount,
-        metric,
-    })
+    Ok((month, day, metric))
 }
 
 impl Reservation {
+    pub(super) async fn release(self) {
+        release(self.active).await;
+    }
+
     pub(super) async fn settle(
         self,
+        pool: &PgPool,
+        actual: i64,
+        overrun: bool,
+        limit: i64,
+    ) -> Result<(), StatusCode> {
+        let charged = self.charge(pool, actual, overrun, limit).await;
+        self.release().await;
+        charged
+    }
+
+    async fn charge(
+        &self,
         pool: &PgPool,
         actual: i64,
         overrun: bool,
@@ -160,7 +202,6 @@ impl Reservation {
             sqlx::query("UPDATE ai_budget SET charged_micro_usd=charged_micro_usd-$1, day_charged_micro_usd=CASE WHEN day=$3 THEN day_charged_micro_usd-$1 ELSE day_charged_micro_usd END WHERE singleton AND month=$2 AND NOT blocked")
                 .bind(self.amount-actual).bind(&self.month).bind(&self.day).execute(pool).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         }
-        // Drop rolls back the advisory-lock transaction. Charged aggregate is already durable.
         Ok(())
     }
 }

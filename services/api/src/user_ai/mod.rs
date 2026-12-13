@@ -228,7 +228,10 @@ pub(crate) async fn suggest(
         )
         .await
         {
-            Err(_) => (Disposition::TimedOut, None, Vec::new(), None),
+            Err(_) => {
+                reservation.release().await;
+                (Disposition::TimedOut, None, Vec::new(), None)
+            }
             Ok(evaluation) => {
                 if reservation
                     .settle(

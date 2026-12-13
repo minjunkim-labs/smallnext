@@ -373,7 +373,76 @@ impl Fixture {
 
 async fn result(response: axum::response::Response) -> serde_json::Value {
     use http_body_util::BodyExt;
-    serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap()
+    let status = response.status();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "status {status}, body: {}",
+        String::from_utf8_lossy(&body)
+    );
+    serde_json::from_slice(&body).unwrap()
+}
+
+#[tokio::test]
+#[should_panic(expected = "status 409 Conflict")]
+async fn result_names_an_unexpected_status() {
+    use axum::response::IntoResponse;
+    result(StatusCode::CONFLICT.into_response()).await;
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL; mock auth/provider against isolated PostgreSQL"]
+async fn same_user_next_request_finds_the_lock_released() {
+    let fixture = Fixture::new().await;
+    // A dropped transaction only queues ROLLBACK until its connection is reused or
+    // released; a slow release keeps the lock held unless the response ends it first.
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    let options: sqlx::postgres::PgConnectOptions = url.parse().unwrap();
+    let slow_release = PgPoolOptions::new()
+        .max_connections(16)
+        .after_release(|_, _| {
+            Box::pin(async {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                Ok(true)
+            })
+        })
+        .connect_with(options.options([("search_path", fixture.schema.as_str())]))
+        .await
+        .unwrap();
+    let app = super::router(Some(fixture.config.clone()), slow_release.clone());
+    let send = |key: &'static str| {
+        let input: serde_json::Value =
+            serde_json::from_str(include_str!("../../examples/development-ai-input.json")).unwrap();
+        app.clone().oneshot(
+            Request::post("/v1/suggestions")
+                .header("Content-Type", "application/json")
+                .header("Authorization", format!("Bearer {}", token("allowed")))
+                .body(Body::from(
+                    json!({"state_key":key,"input":input}).to_string(),
+                ))
+                .unwrap(),
+        )
+    };
+    for key in ["first", "second", "third"] {
+        let response = send(key).await.unwrap();
+        assert_eq!(result(response).await["disposition"], "accepted", "{key}");
+    }
+    // A rejection after the lock is taken must release it too.
+    sqlx::query("UPDATE ai_budget SET blocked=TRUE")
+        .execute(&fixture.database)
+        .await
+        .unwrap();
+    for key in ["blocked-first", "blocked-second"] {
+        assert_eq!(
+            send(key).await.unwrap().status(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "{key}"
+        );
+    }
+    drop(app);
+    slow_release.close().await;
+    fixture.close().await;
 }
 
 #[tokio::test]
