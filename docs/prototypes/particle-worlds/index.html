@@ -316,7 +316,7 @@ const G={open:false,last:0,lt:0,F:[],lastFocus:null};
 function openGS(){const rows=S.log.map(t=>[t,'오늘']).concat(PAST);
  $('recs').innerHTML=rows.map(([t,d],k)=>`<li><span class="lamp${k>=CAP?' lit':''}" aria-hidden="true"></span><div><span class="rt">${t}</span><span class="rd">${d} 완료</span></div></li>`).join('');
  $('laterList').innerHTML=S.queue.slice(1).map(i=>`<li>${ACTIONS[i].t}</li>`).join('')||'<li>없어요.</li>';
- $('gsCount').textContent=`완료한 행동 ${total()}개`;sc.scrollTop=0;G.last=0;G.lt=0;G.F=[];
+ $('gsCount').textContent=`완료한 행동 ${total()}개`;sc.scrollTop=0;G.last=0;G.lt=0;G.F=[];G.rmDrawn=null;
  G.lastFocus=document.activeElement;$('gs').classList.add('open');G.open=true;$('gsClose').focus({preventScroll:true});phone.scrollTop=0;requestAnimationFrame(gsFrame)}
 function closeGS(){$('gs').classList.remove('open');G.open=false;(G.lastFocus||$('goalBtn')).focus({preventScroll:true})}
 $('gsClose').onclick=closeGS;
@@ -335,8 +335,9 @@ function gsFrame(){if(!G.open)return;requestAnimationFrame(gsFrame);
  {const g=gx.createRadialGradient(j.x+j.w/2,j.y+j.h*.6,0,j.x+j.w/2,j.y+j.h*.6,j.w);g.addColorStop(0,`rgba(217,242,107,${.08*ja})`);g.addColorStop(1,'rgba(217,242,107,0)');gx.fillStyle=g;gx.fillRect(j.x-j.w,j.y-j.h*.4,j.w*3,j.h*2)}
  gx.globalCompositeOperation='source-over';jarPath(gx,j,.32*ja);gx.globalCompositeOperation='lighter';
  const jc={...j,y:j.y+st},lis=[...$('recs').children].slice(0,CAP),n=lis.length;
- lis.forEach((li,k)=>{const lamp=li.firstChild,lr=lamp.getBoundingClientRect(),lx=lr.left-wr.left+6,lsy=lr.top-wr.top+6;
-  lamp.classList.toggle('lit',S.rm);lamp.style.setProperty('--a',(.5*(1-.45*(n>1?k/(n-1):0))).toFixed(2));
+ const rects=lis.map(li=>li.firstChild.getBoundingClientRect());// 먼저 모두 읽고 나중에 쓴다: 줄마다 강제 레이아웃을 막는다
+ if(G.rmDrawn!==S.rm){G.rmDrawn=S.rm;lis.forEach((li,k)=>{li.firstChild.classList.toggle('lit',S.rm);li.firstChild.style.setProperty('--a',(.5*(1-.45*(n>1?k/(n-1):0))).toFixed(2))})}
+ lis.forEach((li,k)=>{const lr=rects[k],lx=lr.left-wr.left+6,lsy=lr.top-wr.top+6;
   // 좌표는 내용 기준(화면 y + scrollTop): 내려앉은 반딧불이는 줄과 함께 정확히 스크롤된다
   const[hx,hy]=roam(jc,k,t);let f=G.F[k];
   if(!f)f=G.F[k]={x:hx,y:hy,vx:0,vy:0,rel:false};
