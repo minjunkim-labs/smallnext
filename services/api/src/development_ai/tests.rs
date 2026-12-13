@@ -83,6 +83,45 @@ fn incomplete_tool_and_ambiguous_results_fail_closed() {
     }
 }
 
+#[tokio::test]
+async fn spawn_retries_only_a_busy_executable() {
+    use std::io::{Error, ErrorKind};
+    let mut attempts = 0;
+    let started = retry_busy(|| {
+        attempts += 1;
+        if attempts < 3 {
+            Err(Error::from(ErrorKind::ExecutableFileBusy))
+        } else {
+            Ok(attempts)
+        }
+    })
+    .await;
+    assert_eq!(started.unwrap(), 3);
+
+    let mut attempts = 0;
+    let always_busy = retry_busy(|| {
+        attempts += 1;
+        Err::<(), _>(Error::from(ErrorKind::ExecutableFileBusy))
+    })
+    .await;
+    assert_eq!(
+        always_busy.unwrap_err().kind(),
+        ErrorKind::ExecutableFileBusy
+    );
+    assert_eq!(attempts, 5, "bounded");
+
+    for kind in [ErrorKind::NotFound, ErrorKind::PermissionDenied] {
+        let mut attempts = 0;
+        let failed = retry_busy(|| {
+            attempts += 1;
+            Err::<(), _>(Error::from(kind))
+        })
+        .await;
+        assert_eq!(failed.unwrap_err().kind(), kind);
+        assert_eq!(attempts, 1, "{kind:?} is not retried");
+    }
+}
+
 #[cfg(unix)]
 struct Fixture {
     dir: Workspace,

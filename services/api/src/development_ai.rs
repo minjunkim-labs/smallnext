@@ -245,7 +245,10 @@ impl SubscriptionAi {
                 command.env(key, value);
             }
         }
-        let mut child = command.spawn().map_err(|_| Disposition::Failed)?;
+        let mut child = retry_busy(|| command.spawn()).await.map_err(|error| {
+            tracing::warn!(kind = ?error.kind(), "development AI CLI did not start");
+            Disposition::Failed
+        })?;
         let mut stdin = child.stdin.take().ok_or(Disposition::Failed)?;
         stdin
             .write_all(&input)
@@ -281,6 +284,20 @@ impl Model for SubscriptionAi {
     async fn call(&self, role: Role, payload: &Value) -> (Result<Value, Disposition>, ()) {
         (self.exec(role, payload).await, ())
     }
+}
+
+/// A just-written executable can stay busy (ETXTBSY) while another thread's fork still
+/// holds its write fd (rust-lang/rust#114554); every other spawn error fails at once.
+async fn retry_busy<T>(mut spawn: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    for _ in 1..5 {
+        match spawn() {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            result => return result,
+        }
+    }
+    spawn()
 }
 
 fn parse_events(bytes: &[u8]) -> Result<Value, Disposition> {
