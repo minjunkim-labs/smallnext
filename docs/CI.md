@@ -108,6 +108,16 @@ job을 지우거나 이름을 바꾸는 PR은 이 규칙의 범위 밖입니다(
 
 PR 본문 Evidence에 거부된 집계 run 링크와 거부 이유를 적고, 이 예외를 쓴다고 밝힙니다. 병합 뒤 다음 PR의 집계가 `accepted`인지 확인합니다.
 
+## 간헐 실패가 났을 때
+
+결정 근거는 [#520](https://github.com/minjunkim-labs/smallnext/issues/520)입니다.
+
+1. PR의 `Project checks`가 간헐 실패하면 "Re-run all jobs"로 전체를 다시 돌립니다. 실패한 job만 다시 돌리지 않습니다. 집계는 이전 attempt 결과를 합치지 않으므로(위 "부분 재실행" 설명), 그렇게 돌린 attempt는 거절됩니다.
+2. 머지 큐에서 간헐 실패로 빠지면 리뷰한 같은 head로 `python3 -I .baseline/baseline.py enqueue <PR> <SHA>`를 다시 실행합니다. head가 같으면 리뷰를 다시 받지 않습니다. 빠진 이유는 `merge-queue-dequeued` 댓글에서 봅니다.
+3. 다음 두 경우만 간헐 실패로 봅니다. 실패한 테스트·단계가 열린 간헐 실패 버그 Issue에 해당하거나, 다운로드·러너 오류처럼 코드와 무관한 인프라 오류입니다. 그 밖의 실패는 진짜 실패로 보고 고칩니다.
+4. 재실행과 재진입은 그 PR을 연 세션이 합니다. 사람이 연 PR은 소유자가 합니다. 같은 head에서 한 번까지만 합니다. 두 번째 실패는 진짜 실패로 다루고 소유자에게 보고합니다.
+5. 재실행하거나 재진입할 때마다 해당 버그 Issue에 실행 링크를 한 줄 댓글로 남깁니다. 새 종류의 실패면 버그 Issue를 새로 엽니다.
+
 ## 도구와 공통 명령
 
 API·Android는 Ubuntu 24.04, iOS는 [GitHub의 `xcode-27` 실행기](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)를 사용합니다. iOS 실행기의 OS와 설치 도구 목록은 이 공식 문서를 따릅니다.
