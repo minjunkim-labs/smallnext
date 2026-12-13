@@ -108,23 +108,25 @@ jobs:
             --path "$ANDROID_AVD_HOME/SmallnextCI.avd"
           test -f "$ANDROID_AVD_HOME/SmallnextCI.ini"
           "$ANDROID_HOME/platform-tools/adb" start-server
+          # 에뮬레이터가 부팅 중에도 logcat을 파일에 쓴다. adb 연결이 끊겨도 수집은 계속된다(#524).
           "$ANDROID_HOME/emulator/emulator" -avd SmallnextCI -no-window \
             -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -no-metrics \
+            -logcat '*:v' -logcat-output "$RUNNER_TEMP/logcat.txt" \
             > "$RUNNER_TEMP/emulator.log" 2>&1 &
           EMULATOR_PID=$!
-          for attempt in $(seq 1 120); do
+          boot_deadline=$((SECONDS + 240))
+          while (( SECONDS < boot_deadline )); do
             if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
               cat "$RUNNER_TEMP/emulator.log"
               exit 1
             fi
-            if [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
-              # 실패하면 올릴 logcat을 부팅 직후부터 파일로 모은다. 끝에 한 번 받으면 버퍼가 넘쳐 앞부분이 사라진다(#524).
-              "$ANDROID_HOME/platform-tools/adb" logcat -v threadtime > "$RUNNER_TEMP/logcat.txt" 2>&1 &
+            if boot_status=$(timeout -k 1s 3s "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null) &&
+               [ "${boot_status%$'\r'}" = 1 ]; then
               exit 0
             fi
             sleep 2
           done
-          echo "Emulator did not boot after $attempt checks"
+          echo "Emulator did not boot within 240 seconds"
           cat "$RUNNER_TEMP/emulator.log"
           exit 1
       - name: Test Room persistence
