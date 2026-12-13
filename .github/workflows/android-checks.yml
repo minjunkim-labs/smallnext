@@ -118,6 +118,8 @@ jobs:
               exit 1
             fi
             if [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+              # 실패하면 올릴 logcat을 부팅 직후부터 파일로 모은다. 끝에 한 번 받으면 버퍼가 넘쳐 앞부분이 사라진다(#524).
+              "$ANDROID_HOME/platform-tools/adb" logcat -v threadtime > "$RUNNER_TEMP/logcat.txt" 2>&1 &
               exit 0
             fi
             sleep 2
@@ -136,8 +138,9 @@ jobs:
             apps/android/app/build/reports/androidTests/
             apps/android/app/build/outputs/androidTest-results/
             ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/logcat.txt
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 30
       - name: Record cache state
         if: always()
         env:
