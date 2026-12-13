@@ -55,8 +55,8 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #recs,#laterList{list-style:none}
 #recs li{display:flex;gap:16px;align-items:flex-start;padding:14px 0;border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent)}
 #recs li:first-child{border-top:0}
-.lamp{flex:none;width:12px;height:12px;margin-top:5px;border-radius:50%;border:1px solid color-mix(in srgb,var(--line) 80%,transparent);transition:box-shadow .4s,background .4s}
-.lamp.lit{background:#f2fbc8;border-color:transparent;box-shadow:0 0 12px 3px rgba(217,242,107,var(--a,.45))}
+.lamp{flex:none;width:12px;height:12px;margin-top:5px;border-radius:50%}
+.lamp.lit{background:#f2fbc8;box-shadow:0 0 12px 3px rgba(217,242,107,var(--a,.45))}
 .rt{display:block;word-break:keep-all;font-size:16px;line-height:1.45}
 .rd{display:block;margin-top:3px;font-size:13px;color:var(--sub);font-variant-numeric:tabular-nums}
 .origin{margin-top:18px;padding-left:28px;font-size:14px;color:var(--sub);line-height:1.5}
@@ -178,9 +178,9 @@ function jarPath(c,j,alpha){const r=18,nk=j.w*.28,n=j.w*.15;c.strokeStyle=`rgba(
  c.moveTo(j.x+j.w/2-nk,j.y);c.lineTo(j.x+j.w/2-nk,j.y+n);c.quadraticCurveTo(j.x,j.y+n+6,j.x,j.y+n*2.6);c.lineTo(j.x,j.y+j.h-r);c.quadraticCurveTo(j.x,j.y+j.h,j.x+r,j.y+j.h);
  c.lineTo(j.x+j.w-r,j.y+j.h);c.quadraticCurveTo(j.x+j.w,j.y+j.h,j.x+j.w,j.y+j.h-r);c.lineTo(j.x+j.w,j.y+n*2.6);c.quadraticCurveTo(j.x+j.w,j.y+n+6,j.x+j.w/2+nk,j.y+n);c.lineTo(j.x+j.w/2+nk,j.y);c.stroke();
  c.strokeStyle=`rgba(220,240,200,${alpha*1.5})`;c.beginPath();c.moveTo(j.x+j.w/2-nk-6,j.y-2);c.lineTo(j.x+j.w/2+nk+6,j.y-2);c.stroke()}
-// 병 안 반딧불이 k의 자리: 시드와 시간의 순수 함수. stir는 스크롤 속도로 흔들리는 정도
-function roam(j,k,t,stir){const u=.5+.5*Math.sin(t*(.22+.14*rnd(5,k,2))+k*1.3);
- return[j.x+j.w*(.5+.34*Math.sin(t*(.3+.2*rnd(5,k,1))+k*2.1))+stir*7*Math.sin(t*5+k*1.7),j.y+j.h*(.24+.68*u)+stir*5*Math.cos(t*4.3+k)]}
+// 병 안 반딧불이 k의 자리: 시드와 시간의 순수 함수
+function roam(j,k,t){const u=.5+.5*Math.sin(t*(.22+.14*rnd(5,k,2))+k*1.3);
+ return[j.x+j.w*(.5+.34*Math.sin(t*(.3+.2*rnd(5,k,1))+k*2.1)),j.y+j.h*(.24+.68*u)]}
 const WORLDS={
 // 반딧불이 병: 끝낸 행동이 반딧불이가 되어 목표의 병을 채운다
 firefly:{
@@ -191,7 +191,7 @@ firefly:{
  goal(t){const j=this.jar();
   // 병 전체의 빛은 완료 수와 상관없이 같다(#528 결정). 반딧불이는 병 전체를 고르게 떠다닌다(#529 권장안, 확정 전)
   glow(j.x+j.w/2,j.y+j.h*.6,j.w*.9,'217,242,107',.09);jarPath(ctx,j,.32);
-  PAST.map(()=>0).concat(S.births).slice(0,CAP).forEach((b,k)=>{if(t<b)return;const a=eo(clamp((t-b)/.6)),[x,y]=roam(j,k,t,0);
+  PAST.map(()=>0).concat(S.births).slice(0,CAP).forEach((b,k)=>{if(t<b)return;const a=eo(clamp((t-b)/.6)),[x,y]=roam(j,k,t);
    const fl=.7+.3*Math.sin(t*(.6+.4*rnd(5,k,3))+k);glow(x,y,22*a,'217,242,107',.45*fl*a);dot(x,y,2.2*a,`rgba(250,255,210,${.9*a})`)});},
  held(t){const T=L.text,ys=[T.y-6,T.y+T.h*.55];ys.forEach((y,i)=>{const x=W-30-i*16+Math.sin(t*.9+i)*4,a=eo(clamp((t-S.heldT)/.5));glow(x,y+Math.cos(t*.7+i)*4,16,'217,242,107',.45*a);dot(x,y,1.8,'rgba(250,255,210,.9)')})},
  complete(e,t){const p=clamp((t-e.t0)/e.dur),[tx,ty]=this.target();
@@ -310,13 +310,13 @@ $('holdWait').onclick=e=>{S.hold=!S.hold;e.currentTarget.setAttribute('aria-pres
 $('reset').onclick=()=>{fresh();$('note').hidden=true;counts();show(true)};
 
 // ---------- 목표 시트: 스크롤하면 병이 열리고 반딧불이가 자기 기록으로 내려간다 ----------
-// 반딧불이 위치는 스크롤 위치의 함수라서, 되돌려 올리면 같은 길로 병에 돌아간다. 스크롤은 가로채지 않는다
+// 반딧불이는 스크롤에 묶이지 않고 관성으로 난다: 기록 줄이 보이면 날아올라 그 줄에 내려앉고, 맨 위로 돌아오면 병으로 돌아간다. 스크롤은 가로채지 않는다
 const gcv=$('gcv'),gx=gcv.getContext('2d'),sc=$('gsScroll');
-const G={open:false,vel:0,last:0,lastFocus:null};
+const G={open:false,last:0,lt:0,F:[],lastFocus:null};
 function openGS(){const rows=S.log.map(t=>[t,'오늘']).concat(PAST);
  $('recs').innerHTML=rows.map(([t,d],k)=>`<li><span class="lamp${k>=CAP?' lit':''}" aria-hidden="true"></span><div><span class="rt">${t}</span><span class="rd">${d} 완료</span></div></li>`).join('');
  $('laterList').innerHTML=S.queue.slice(1).map(i=>`<li>${ACTIONS[i].t}</li>`).join('')||'<li>없어요.</li>';
- $('gsCount').textContent=`완료한 행동 ${total()}개`;sc.scrollTop=0;G.last=0;G.vel=0;
+ $('gsCount').textContent=`완료한 행동 ${total()}개`;sc.scrollTop=0;G.last=0;G.lt=0;G.F=[];
  G.lastFocus=document.activeElement;$('gs').classList.add('open');G.open=true;$('gsClose').focus({preventScroll:true});phone.scrollTop=0;requestAnimationFrame(gsFrame)}
 function closeGS(){$('gs').classList.remove('open');G.open=false;(G.lastFocus||$('goalBtn')).focus({preventScroll:true})}
 $('gsClose').onclick=closeGS;
@@ -328,23 +328,25 @@ function gsFrame(){if(!G.open)return;requestAnimationFrame(gsFrame);
  const wr=$('gsWrap').getBoundingClientRect(),gw=wr.width,gh=wr.height,d=Math.min(2,devicePixelRatio||1);
  if(gcv.width!==Math.round(gw*d)||gcv.height!==Math.round(gh*d)){gcv.width=Math.round(gw*d);gcv.height=Math.round(gh*d)}
  gx.setTransform(d,0,0,d,0,0);gx.clearRect(0,0,gw,gh);
- const st=sc.scrollTop,t=S.rm?40:now();G.vel=G.vel*.88+(st-G.last)*.12;G.last=st;
- const stir=S.rm?0:clamp(Math.abs(G.vel)/14);
+ const st=sc.scrollTop,vh=sc.clientHeight,t=S.rm?40:now(),dt=G.lt?Math.min(1/30,t-G.lt):0;G.lt=t;
  // 병은 내용보다 느리게 올라가며(시차) 작아지고 흐려진다. 진행률 표시가 아니라 머리 장식이 접히는 것
- const col=clamp(st/240),jw=136*(1-.22*col),jh=176*(1-.22*col),j={x:gw/2-jw/2,y:16-st*.45+8*col,w:jw,h:jh};
- const ja=1-clamp(st/150),maxS=sc.scrollHeight-sc.clientHeight;
+ const col=clamp(st/240),jw=136*(1-.22*col),jh=176*(1-.22*col),j={x:gw/2-jw/2,y:16-st*.45+8*col,w:jw,h:jh},ja=1-clamp(st/150);
  gx.globalCompositeOperation='lighter';
  {const g=gx.createRadialGradient(j.x+j.w/2,j.y+j.h*.6,0,j.x+j.w/2,j.y+j.h*.6,j.w);g.addColorStop(0,`rgba(217,242,107,${.08*ja})`);g.addColorStop(1,'rgba(217,242,107,0)');gx.fillStyle=g;gx.fillRect(j.x-j.w,j.y-j.h*.4,j.w*3,j.h*2)}
  gx.globalCompositeOperation='source-over';jarPath(gx,j,.32*ja);gx.globalCompositeOperation='lighter';
- const lis=[...$('recs').children].slice(0,CAP),n=lis.length,base=wr.top-sc.scrollTop;
- lis.forEach((li,k)=>{const lamp=li.firstChild,lr=lamp.getBoundingClientRect(),lx=lr.left-wr.left+6,ly=lr.top-wr.top+6;
-  // 기록 줄이 화면 아래 78% 선을 넘으면(맨 아래 줄은 스크롤 끝 전에) 그 반딧불이가 병에서 나와 190px 스크롤 동안 자기 줄로 내려간다
-  const rowTop=lr.top-base,trig=Math.min(Math.max(28*k+40,rowTop-sc.clientHeight*.78),maxS-200+8*(k-n)),p=S.rm?0:clamp((st-trig)/190),e=eio(p);
-  const[hx,hy]=roam(j,k,t,stir),cx=(hx+lx)/2+(rnd(11,k,1)-.5)*150,cy=Math.min(hy,ly)-30-40*rnd(11,k,2);
-  let x=(1-e)*(1-e)*hx+2*(1-e)*e*cx+e*e*lx,y=(1-e)*(1-e)*hy+2*(1-e)*e*cy+e*e*ly;
-  if(p>=1&&!S.rm){x+=Math.sin(t*.9+k)*1.2;y+=Math.cos(t*.7+k)*1.2}
-  const age=n>1?k/(n-1):0,a=(1-.45*age)*(p>0?1:ja),fl=S.rm?1:.8+.2*Math.sin(t*(.7+.5*rnd(5,k,3))+k);
-  lamp.classList.toggle('lit',S.rm);lamp.style.setProperty('--a',(.5*(1-.45*age)).toFixed(2));
+ const jc={...j,y:j.y+st},lis=[...$('recs').children].slice(0,CAP),n=lis.length;
+ lis.forEach((li,k)=>{const lamp=li.firstChild,lr=lamp.getBoundingClientRect(),lx=lr.left-wr.left+6,lsy=lr.top-wr.top+6;
+  lamp.classList.toggle('lit',S.rm);lamp.style.setProperty('--a',(.5*(1-.45*(n>1?k/(n-1):0))).toFixed(2));
+  // 좌표는 내용 기준(화면 y + scrollTop): 내려앉은 반딧불이는 줄과 함께 정확히 스크롤된다
+  const[hx,hy]=roam(jc,k,t);let f=G.F[k];
+  if(!f)f=G.F[k]={x:hx,y:hy,vx:0,vy:0,rel:false};
+  if(S.rm){f.x=hx;f.y=hy;f.rel=false}
+  else{if(!f.rel&&st>24&&lsy<vh*.82){f.rel=true;f.vx=(rnd(11,k,1)-.5)*160;f.vy=-140-90*rnd(11,k,2)}
+   else if(f.rel&&st<=8){f.rel=false;f.vy-=60}
+   const tx=f.rel?lx+Math.sin(t*.9+k)*1.5:hx,ty=f.rel?lsy+st+Math.cos(t*.7+k)*1.5:hy,w=f.rel?6.5:5,z=.85;
+   f.vx+=((tx-f.x)*w*w-2*z*w*f.vx)*dt;f.vy+=((ty-f.y)*w*w-2*z*w*f.vy)*dt;f.x+=f.vx*dt;f.y+=f.vy*dt}
+  const x=f.x,y=f.y-st;if(y<-30||y>gh+30)return;
+  const a=(1-.45*(n>1?k/(n-1):0))*(f.rel?1:Math.max(ja,.15)),fl=S.rm?1:.85+.15*Math.sin(t*(.6+.4*rnd(5,k,3))+k);
   const g=gx.createRadialGradient(x,y,0,x,y,20);g.addColorStop(0,`rgba(217,242,107,${.5*a*fl})`);g.addColorStop(1,'rgba(217,242,107,0)');gx.fillStyle=g;gx.fillRect(x-20,y-20,40,40);
   gx.fillStyle=`rgba(250,255,210,${.95*a})`;gx.beginPath();gx.arc(x,y,2.3,0,7);gx.fill()});
  gx.globalCompositeOperation='source-over'}
