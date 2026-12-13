@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- PROTOTYPE (#528): 버릴 시안. 실행 화면 하나를 공유하고 세계 렌더러만 바꾼다. #firefly|#stars|#line -->
+<!-- PROTOTYPE (#528): 버릴 시안. 실행 화면 하나를 공유하고 세계 렌더러만 바꾼다. #firefly|#stars|#line, 스크롤 목표 시트는 #firefly-sheet -->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
@@ -37,6 +37,34 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #sheet h2{font:700 21px/1.4 "AppleMyungjo","Noto Serif KR",serif;margin-bottom:8px}
 #sheet p{font-size:15px;color:var(--sub);line-height:1.55}
 #sheet button{margin-top:18px;min-height:48px;width:100%;border-radius:14px;border:1px solid var(--line);background:none;color:var(--fg);font:600 15px inherit}
+#gs{position:absolute;inset:44px 0 0;background:var(--sheet);border-radius:22px 22px 0 0;transform:translateY(105%);transition:transform .32s cubic-bezier(.16,1,.3,1);z-index:5;display:flex;flex-direction:column;box-shadow:0 -12px 40px -16px #000}
+#gs.open{transform:none}
+#gsTop{flex:none;height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 12px 0 24px;position:relative;z-index:2}
+#gsTop::before{content:"";position:absolute;top:6px;left:50%;width:36px;height:5px;margin-left:-18px;border-radius:3px;background:var(--line);opacity:.6}
+#gsTop h2{font:700 17px/1 inherit}
+#gsTop button{font:600 16px inherit;color:var(--accent);background:none;border:0;min-height:48px;padding:0 12px}
+#gsWrap{position:relative;flex:1;min-height:0}
+#gcv{z-index:0;pointer-events:none}
+#gsScroll{position:absolute;inset:0;overflow-y:auto;overscroll-behavior:contain;z-index:1;padding:0 24px 48px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+#jarSpace{height:216px}
+.gStmt{word-break:keep-all;font:700 26px/1.38 "AppleMyungjo","Noto Serif KR","Noto Serif CJK KR",serif;letter-spacing:-.01em}
+.link{font:600 15px inherit;color:var(--fg);background:none;border:0;text-decoration:underline;text-underline-offset:3px;min-height:48px;padding:0}
+.gCond{font-size:15px;line-height:1.55;color:var(--sub);word-break:keep-all}
+#gsCount{margin-top:6px;font-size:15px;color:var(--sub);font-variant-numeric:tabular-nums}
+#gsScroll h3{font:600 15px/1 inherit;color:var(--sub);margin:44px 0 6px}
+#recs,#laterList{list-style:none}
+#recs li{display:flex;gap:16px;align-items:flex-start;padding:14px 0;border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent)}
+#recs li:first-child{border-top:0}
+.lamp{flex:none;width:12px;height:12px;margin-top:5px;border-radius:50%;border:1px solid color-mix(in srgb,var(--line) 80%,transparent);transition:box-shadow .4s,background .4s}
+.lamp.lit{background:#f2fbc8;border-color:transparent;box-shadow:0 0 12px 3px rgba(217,242,107,var(--a,.45))}
+.rt{display:block;word-break:keep-all;font-size:16px;line-height:1.45}
+.rd{display:block;margin-top:3px;font-size:13px;color:var(--sub);font-variant-numeric:tabular-nums}
+.origin{margin-top:18px;padding-left:28px;font-size:14px;color:var(--sub);line-height:1.5}
+#laterList li{padding:12px 0;font-size:16px;line-height:1.45;word-break:keep-all}
+.danger{margin-top:40px;display:flex;flex-direction:column;gap:8px}
+.danger button{min-height:52px;border-radius:14px;border:1px solid var(--line);background:none;color:var(--fg);font:600 16px inherit}
+.danger .del{color:#ffaa9c;border-color:#7a4a43}
+.foot{margin-top:28px;font-size:13px;line-height:1.55;color:var(--sub)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 #proto{height:var(--proto);width:100%;max-width:560px;display:flex;align-items:center;gap:6px;padding:0 8px;overflow-x:auto;color:#ddd;font-size:13px}
 @media (max-width:599px){#proto{position:fixed;bottom:0;background:#111}}
@@ -65,6 +93,26 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     <p>끝나면: 5km를 멈추지 않고 달린 기록이 있다.<br><span id="sheetCount"></span><br><br>이 목표와 행동은 시안용 예시입니다.</p>
     <button id="sheetClose">닫기</button>
   </div>
+  <div id="gs" role="dialog" aria-modal="true" aria-labelledby="gsTitle">
+    <div id="gsTop"><h2 id="gsTitle">목표</h2><button id="gsClose">닫기</button></div>
+    <div id="gsWrap">
+      <canvas id="gcv" aria-hidden="true"></canvas>
+      <div id="gsScroll">
+        <div id="jarSpace" aria-hidden="true"></div>
+        <p class="gStmt">10월에 5km를 쉬지 않고 달리기</p>
+        <button class="link" id="editGoal">문구 수정</button>
+        <p class="gCond">끝나면: 5km를 멈추지 않고 달린 기록이 있다.</p>
+        <p id="gsCount"></p>
+        <h3 id="recH">완료한 행동</h3>
+        <ol id="recs" aria-labelledby="recH"></ol>
+        <p class="origin">12월 1일에 이 목표를 세웠어요.</p>
+        <h3 id="laterH">나중에 할 행동</h3>
+        <ul id="laterList" aria-labelledby="laterH"></ul>
+        <div class="danger"><button id="stopGoal">목표 중단</button><button class="del" id="delGoal">목표 삭제</button></div>
+        <p class="foot">이 목표와 기록은 시안용 예시입니다. 병에 반딧불이를 담는 규칙은 「실행 화면에 최종 목표를 보여 줄까?」의 권장안을 따랐고, 아직 정하지 않았습니다.</p>
+      </div>
+    </div>
+  </div>
   <div id="live" class="sr" aria-live="polite"></div>
 </div>
 <div id="proto" aria-label="시안 조작">
@@ -83,13 +131,17 @@ const ACTIONS=[
  {t:'1분 뛰고 2분 걷기를 세 번 하기',m:9,c:'세 번을 마쳤다',s:{t:'1분만 천천히 뛰어 보기',m:1,c:'1분을 뛰었다'}},
  {t:'오늘 뛴 시간을 메모에 적기',m:2,c:'메모에 시간이 남았다',s:{t:'메모 앱 열기',m:1,c:'새 메모가 열렸다'}},
  {t:'다음 달리기 요일 하나 정하기',m:3,c:'달력에 요일 하나가 있다',s:{t:'이번 주 빈 저녁 하나 찾기',m:2,c:'빈 저녁을 찾았다'}}];
-const SLOTS=5;
+const SLOTS=5,CAP=24;
+// 이 목표에서 이미 끝낸 행동(예시, 최신 순). 실행 화면의 병과 목표 시트가 같은 기록을 쓴다
+const PAST=[['친구에게 10월 목표 말하기','12월 12일'],['동네 공원 입구까지 걸어 보기','12월 11일'],['공원 한 바퀴 거리를 지도에서 재기','12월 10일'],
+ ['앱에 키와 몸무게 넣기','12월 9일'],['달리기 앱 하나 설치하기','12월 8일'],['물병 하나 씻어 두기','12월 7일'],['양말 두 켤레 빨아 두기','12월 6일'],
+ ['뛸 시간을 아침 7시로 정하기','12월 5일'],['스트레칭 영상 하나 저장하기','12월 4일'],['운동화 사이즈 확인하기','12월 3일'],['지금 1km를 걷는 시간 재기','12월 2일'],['달릴 길 하나 정하기','12월 1일']];
 const $=id=>document.getElementById(id);
 const phone=$('phone'),cv=$('cv'),ctx=cv.getContext('2d');
-const hw=(location.hash||'').slice(1)||new URLSearchParams(location.search).get('world');
+const [hw,hsub]=((location.hash||'').slice(1)||new URLSearchParams(location.search).get('world')||'').split('-');
 const S={world:['firefly','stars','line'].includes(hw)?hw:'firefly',
  rm:matchMedia('(prefers-reduced-motion: reduce)').matches,hold:false};
-function fresh(){Object.assign(S,{queue:ACTIONS.map((_,i)=>i),done:0,births:[],mode:'action',small:null,held:false,heldT:0,events:[],seed:1});}
+function fresh(){Object.assign(S,{queue:ACTIONS.map((_,i)=>i),done:0,births:[],log:[],mode:'action',small:null,held:false,heldT:0,events:[],seed:1});}
 fresh();
 
 // ---------- 결정론적 난수: 입자는 시드와 시간의 순수 함수 ----------
@@ -122,6 +174,13 @@ function sampleText(){const el=$('actText'),tn=el.firstChild;if(!tn)return[];
 function dot(x,y,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill()}
 function glow(x,y,r,rgb,a){const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,`rgba(${rgb},${a})`);g.addColorStop(1,`rgba(${rgb},0)`);ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2)}
 
+function jarPath(c,j,alpha){const r=18,nk=j.w*.28,n=j.w*.15;c.strokeStyle=`rgba(220,240,200,${alpha})`;c.lineWidth=1.5;c.beginPath();
+ c.moveTo(j.x+j.w/2-nk,j.y);c.lineTo(j.x+j.w/2-nk,j.y+n);c.quadraticCurveTo(j.x,j.y+n+6,j.x,j.y+n*2.6);c.lineTo(j.x,j.y+j.h-r);c.quadraticCurveTo(j.x,j.y+j.h,j.x+r,j.y+j.h);
+ c.lineTo(j.x+j.w-r,j.y+j.h);c.quadraticCurveTo(j.x+j.w,j.y+j.h,j.x+j.w,j.y+j.h-r);c.lineTo(j.x+j.w,j.y+n*2.6);c.quadraticCurveTo(j.x+j.w,j.y+n+6,j.x+j.w/2+nk,j.y+n);c.lineTo(j.x+j.w/2+nk,j.y);c.stroke();
+ c.strokeStyle=`rgba(220,240,200,${alpha*1.5})`;c.beginPath();c.moveTo(j.x+j.w/2-nk-6,j.y-2);c.lineTo(j.x+j.w/2+nk+6,j.y-2);c.stroke()}
+// 병 안 반딧불이 k의 자리: 시드와 시간의 순수 함수. stir는 스크롤 속도로 흔들리는 정도
+function roam(j,k,t,stir){const u=.5+.5*Math.sin(t*(.22+.14*rnd(5,k,2))+k*1.3);
+ return[j.x+j.w*(.5+.34*Math.sin(t*(.3+.2*rnd(5,k,1))+k*2.1))+stir*7*Math.sin(t*5+k*1.7),j.y+j.h*(.24+.68*u)+stir*5*Math.cos(t*4.3+k)]}
 const WORLDS={
 // 반딧불이 병: 끝낸 행동이 반딧불이가 되어 목표의 병을 채운다
 firefly:{
@@ -129,15 +188,11 @@ firefly:{
  target(k){const j=this.jar();return[j.x+j.w/2,j.y+16]},
  bg(t){const g=ctx.createRadialGradient(W/2,Ht*.35,10,W/2,Ht*.4,Ht*.8);g.addColorStop(0,'#14241a');g.addColorStop(1,'#060a08');ctx.fillStyle=g;ctx.fillRect(0,0,W,Ht);
   for(let i=0;i<7;i++){const x=W*(.1+.8*rnd(3,i,1))+Math.sin(t*.3+i)*18,y=Ht*(.15+.75*rnd(3,i,2))+Math.cos(t*.23+i*2)*14,a=.08+.08*Math.sin(t*.8+i*1.7);glow(x,y,10,'217,242,107',a)}},
- goal(t){const j=this.jar(),fill=S.done/SLOTS;
-  glow(j.x+j.w/2,j.y+j.h*.6,j.w*.9,'217,242,107',.05+.14*fill);
-  ctx.strokeStyle='rgba(220,240,200,.32)';ctx.lineWidth=1.5;const r=18,nk=j.w*.28;ctx.beginPath();
-  ctx.moveTo(j.x+j.w/2-nk,j.y);ctx.lineTo(j.x+j.w/2-nk,j.y+16);ctx.quadraticCurveTo(j.x,j.y+22,j.x,j.y+46);ctx.lineTo(j.x,j.y+j.h-r);ctx.quadraticCurveTo(j.x,j.y+j.h,j.x+r,j.y+j.h);
-  ctx.lineTo(j.x+j.w-r,j.y+j.h);ctx.quadraticCurveTo(j.x+j.w,j.y+j.h,j.x+j.w,j.y+j.h-r);ctx.lineTo(j.x+j.w,j.y+46);ctx.quadraticCurveTo(j.x+j.w,j.y+22,j.x+j.w/2+nk,j.y+16);ctx.lineTo(j.x+j.w/2+nk,j.y);ctx.stroke();
-  ctx.strokeStyle='rgba(220,240,200,.5)';ctx.beginPath();ctx.moveTo(j.x+j.w/2-nk-6,j.y-2);ctx.lineTo(j.x+j.w/2+nk+6,j.y-2);ctx.stroke();
-  S.births.forEach((b,k)=>{if(t<b)return;const age=t-b,a=eo(clamp(age/.6));
-   const x=j.x+j.w*(.5+.32*Math.sin(t*(.35+.2*rnd(5,k,1))+k*2.1)),y=j.y+j.h*(.62+.25*Math.sin(t*(.28+.15*rnd(5,k,2))+k*1.3));
-   const fl=.55+.45*Math.sin(t*(1.1+.6*rnd(5,k,3))+k);glow(x,y,26*a,'217,242,107',.55*fl*a);dot(x,y,2.4*a,`rgba(250,255,210,${.9*a})`)});},
+ goal(t){const j=this.jar();
+  // 병 전체의 빛은 완료 수와 상관없이 같다(#528 결정). 반딧불이는 병 전체를 고르게 떠다닌다(#529 권장안, 확정 전)
+  glow(j.x+j.w/2,j.y+j.h*.6,j.w*.9,'217,242,107',.09);jarPath(ctx,j,.32);
+  PAST.map(()=>0).concat(S.births).slice(0,CAP).forEach((b,k)=>{if(t<b)return;const a=eo(clamp((t-b)/.6)),[x,y]=roam(j,k,t,0);
+   const fl=.7+.3*Math.sin(t*(.6+.4*rnd(5,k,3))+k);glow(x,y,22*a,'217,242,107',.45*fl*a);dot(x,y,2.2*a,`rgba(250,255,210,${.9*a})`)});},
  held(t){const T=L.text,ys=[T.y-6,T.y+T.h*.55];ys.forEach((y,i)=>{const x=W-30-i*16+Math.sin(t*.9+i)*4,a=eo(clamp((t-S.heldT)/.5));glow(x,y+Math.cos(t*.7+i)*4,16,'217,242,107',.45*a);dot(x,y,1.8,'rgba(250,255,210,.9)')})},
  complete(e,t){const p=clamp((t-e.t0)/e.dur),[tx,ty]=this.target();
   e.pts.forEach((s,i)=>{const an=rnd(e.seed,i,1)*6.283,r=18+30*rnd(e.seed,i,2),a=eo(clamp(p/.33)),b=eio(clamp((p-.3)/.7));
@@ -219,12 +274,13 @@ function show(fade){const a=cur(),el=$('actText');el.classList.remove('quiet');
  if(fade&&!S.rm)requestAnimationFrame(()=>requestAnimationFrame(()=>['actText','meta','cond'].forEach(id=>$(id).classList.remove('hide'))));
  setBtns(true)}
 function setBtns(on){$('done').disabled=!on;$('later').disabled=!on;$('smaller').disabled=!on||!!S.small}
-function counts(){$('count').textContent=`${S.done}개 완료`;$('count').setAttribute('aria-label',`완료한 행동 ${S.done}개`);$('sheetCount').textContent=`완료한 행동 ${S.done}개`}
+function total(){return(S.world==='firefly'?PAST.length:0)+S.done}
+function counts(){const n=total();$('count').textContent=`${n}개 완료`;$('count').setAttribute('aria-label',`완료한 행동 ${n}개`);$('sheetCount').textContent=`완료한 행동 ${n}개`}
 function say(s){$('live').textContent='';setTimeout(()=>$('live').textContent=s,30)}
 let hapT;function haptic(label,pat){try{navigator.vibrate&&navigator.vibrate(pat)}catch(_){}
  const h=$('hap');h.textContent=`햅틱 · ${label}`;h.classList.add('on');clearTimeout(hapT);hapT=setTimeout(()=>h.classList.remove('on'),1100)}
 
-$('done').onclick=()=>{if(S.mode!=='action'||!cur())return;const w=WORLDS[S.world],t=now(),pts=S.rm?[]:sampleText();
+$('done').onclick=()=>{if(S.mode!=='action'||!cur())return;S.log.unshift(cur().t);const w=WORLDS[S.world],t=now(),pts=S.rm?[]:sampleText();
  const to=w.target();S.seed++;const dur=1.3;
  if(!S.rm)S.events.push({kind:'complete',t0:t,dur,seed:S.seed,pts,to});
  S.births[S.done]=S.rm?0:t+dur*.82;S.done++;counts();
@@ -232,7 +288,7 @@ $('done').onclick=()=>{if(S.mode!=='action'||!cur())return;const w=WORLDS[S.worl
  S.mode='done';setBtns(false);haptic('성공, 짧게 두 번',[16,70,16]);
  const el=$('actText');if(!S.rm){el.classList.add('hide');['meta','cond'].forEach(id=>$(id).classList.add('hide'))}
  setTimeout(()=>{el.textContent='하나 끝났어요.';el.classList.add('quiet');el.classList.remove('hide');$('meta').textContent='';$('cond').textContent=''},S.rm?0:380);
- say(`하나 끝났어요. 완료한 행동 ${S.done}개.`);
+ say(`하나 끝났어요. 완료한 행동 ${total()}개.`);
  setTimeout(()=>{if(!cur()){show(true);return}startWait()},S.rm?1000:1300)};
 function startWait(){S.mode='wait';const el=$('actText');el.textContent='다음 행동을 찾고 있어요.';el.classList.add('quiet');say('다음 행동을 찾고 있어요.');
  const go=()=>{if(S.hold){setTimeout(go,300);return}S.mode='action';show(true);haptic('가볍게 한 번',8);say(`다음 행동: ${cur().t}`)};setTimeout(go,1800)}
@@ -242,17 +298,59 @@ $('smaller').onclick=()=>{if(S.mode!=='action'||S.small)return;const orig=ACTION
  haptic('가볍게 한 번',10);say(`더 작은 행동으로 바꿨어요. ${S.small.t}`)};
 $('undo').onclick=()=>{S.small=null;S.held=false;$('note').hidden=true;show(true);say(`되돌렸어요. ${cur().t}`)};
 $('later').onclick=()=>{if(S.mode!=='action')return;S.small=null;S.held=false;$('note').hidden=true;S.queue.push(S.queue.shift());show(true);say(`나중에 할 행동으로 옮겼어요. ${cur().t}`)};
-$('goalBtn').onclick=()=>{$('sheet').classList.add('open');$('sheetClose').focus()};
+$('goalBtn').onclick=()=>{if(S.world==='firefly'){openGS();return}$('sheet').classList.add('open');$('sheetClose').focus({preventScroll:true})};
 $('sheetClose').onclick=()=>{$('sheet').classList.remove('open');$('goalBtn').focus()};
 
 // ---------- 시안 조작 ----------
-function setWorld(w){S.world=w;phone.className=w;document.querySelectorAll('#proto [data-w]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w===w));
+function setWorld(w){S.world=w;phone.className=w;counts();document.querySelectorAll('#proto [data-w]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w===w));
  try{history.replaceState(null,'','#'+w)}catch(_){}}
 document.querySelectorAll('#proto [data-w]').forEach(b=>b.onclick=()=>setWorld(b.dataset.w));
 $('rm').checked=S.rm;$('rm').onchange=e=>{S.rm=e.target.checked;S.events=[];if(S.rm)S.births=S.births.map(()=>0)};
 $('holdWait').onclick=e=>{S.hold=!S.hold;e.currentTarget.setAttribute('aria-pressed',S.hold);if(S.hold&&S.mode==='action'&&cur()){S.mode='done';setBtns(false);startWait()}};
 $('reset').onclick=()=>{fresh();$('note').hidden=true;counts();show(true)};
+
+// ---------- 목표 시트: 스크롤하면 병이 열리고 반딧불이가 자기 기록으로 내려간다 ----------
+// 반딧불이 위치는 스크롤 위치의 함수라서, 되돌려 올리면 같은 길로 병에 돌아간다. 스크롤은 가로채지 않는다
+const gcv=$('gcv'),gx=gcv.getContext('2d'),sc=$('gsScroll');
+const G={open:false,vel:0,last:0,lastFocus:null};
+function openGS(){const rows=S.log.map(t=>[t,'오늘']).concat(PAST);
+ $('recs').innerHTML=rows.map(([t,d],k)=>`<li><span class="lamp${k>=CAP?' lit':''}" aria-hidden="true"></span><div><span class="rt">${t}</span><span class="rd">${d} 완료</span></div></li>`).join('');
+ $('laterList').innerHTML=S.queue.slice(1).map(i=>`<li>${ACTIONS[i].t}</li>`).join('')||'<li>없어요.</li>';
+ $('gsCount').textContent=`완료한 행동 ${total()}개`;sc.scrollTop=0;G.last=0;G.vel=0;
+ G.lastFocus=document.activeElement;$('gs').classList.add('open');G.open=true;$('gsClose').focus({preventScroll:true});phone.scrollTop=0;requestAnimationFrame(gsFrame)}
+function closeGS(){$('gs').classList.remove('open');G.open=false;(G.lastFocus||$('goalBtn')).focus({preventScroll:true})}
+$('gsClose').onclick=closeGS;
+$('gs').addEventListener('keydown',e=>{if(e.key==='Escape')closeGS()});
+$('editGoal').onclick=()=>say('시안에서는 문구를 고치지 않아요.');
+$('stopGoal').onclick=()=>say('시안에서는 목표를 중단하지 않아요.');
+$('delGoal').onclick=()=>say('시안에서는 목표를 지우지 않아요. 실제 앱은 확인을 한 번 더 묻습니다.');
+function gsFrame(){if(!G.open)return;requestAnimationFrame(gsFrame);
+ const wr=$('gsWrap').getBoundingClientRect(),gw=wr.width,gh=wr.height,d=Math.min(2,devicePixelRatio||1);
+ if(gcv.width!==Math.round(gw*d)||gcv.height!==Math.round(gh*d)){gcv.width=Math.round(gw*d);gcv.height=Math.round(gh*d)}
+ gx.setTransform(d,0,0,d,0,0);gx.clearRect(0,0,gw,gh);
+ const st=sc.scrollTop,t=S.rm?40:now();G.vel=G.vel*.88+(st-G.last)*.12;G.last=st;
+ const stir=S.rm?0:clamp(Math.abs(G.vel)/14);
+ // 병은 내용보다 느리게 올라가며(시차) 작아지고 흐려진다. 진행률 표시가 아니라 머리 장식이 접히는 것
+ const col=clamp(st/240),jw=136*(1-.22*col),jh=176*(1-.22*col),j={x:gw/2-jw/2,y:16-st*.45+8*col,w:jw,h:jh};
+ const ja=1-clamp(st/150),maxS=sc.scrollHeight-sc.clientHeight;
+ gx.globalCompositeOperation='lighter';
+ {const g=gx.createRadialGradient(j.x+j.w/2,j.y+j.h*.6,0,j.x+j.w/2,j.y+j.h*.6,j.w);g.addColorStop(0,`rgba(217,242,107,${.08*ja})`);g.addColorStop(1,'rgba(217,242,107,0)');gx.fillStyle=g;gx.fillRect(j.x-j.w,j.y-j.h*.4,j.w*3,j.h*2)}
+ gx.globalCompositeOperation='source-over';jarPath(gx,j,.32*ja);gx.globalCompositeOperation='lighter';
+ const lis=[...$('recs').children].slice(0,CAP),n=lis.length,base=wr.top-sc.scrollTop;
+ lis.forEach((li,k)=>{const lamp=li.firstChild,lr=lamp.getBoundingClientRect(),lx=lr.left-wr.left+6,ly=lr.top-wr.top+6;
+  // 기록 줄이 화면 아래 78% 선을 넘으면(맨 아래 줄은 스크롤 끝 전에) 그 반딧불이가 병에서 나와 190px 스크롤 동안 자기 줄로 내려간다
+  const rowTop=lr.top-base,trig=Math.min(Math.max(28*k+40,rowTop-sc.clientHeight*.78),maxS-200+8*(k-n)),p=S.rm?0:clamp((st-trig)/190),e=eio(p);
+  const[hx,hy]=roam(j,k,t,stir),cx=(hx+lx)/2+(rnd(11,k,1)-.5)*150,cy=Math.min(hy,ly)-30-40*rnd(11,k,2);
+  let x=(1-e)*(1-e)*hx+2*(1-e)*e*cx+e*e*lx,y=(1-e)*(1-e)*hy+2*(1-e)*e*cy+e*e*ly;
+  if(p>=1&&!S.rm){x+=Math.sin(t*.9+k)*1.2;y+=Math.cos(t*.7+k)*1.2}
+  const age=n>1?k/(n-1):0,a=(1-.45*age)*(p>0?1:ja),fl=S.rm?1:.8+.2*Math.sin(t*(.7+.5*rnd(5,k,3))+k);
+  lamp.classList.toggle('lit',S.rm);lamp.style.setProperty('--a',(.5*(1-.45*age)).toFixed(2));
+  const g=gx.createRadialGradient(x,y,0,x,y,20);g.addColorStop(0,`rgba(217,242,107,${.5*a*fl})`);g.addColorStop(1,'rgba(217,242,107,0)');gx.fillStyle=g;gx.fillRect(x-20,y-20,40,40);
+  gx.fillStyle=`rgba(250,255,210,${.95*a})`;gx.beginPath();gx.arc(x,y,2.3,0,7);gx.fill()});
+ gx.globalCompositeOperation='source-over'}
+
 setWorld(S.world);counts();show(false);layout();requestAnimationFrame(frame);
+if(hsub==='sheet'&&S.world==='firefly')openGS();
 </script>
 </body>
 </html>
