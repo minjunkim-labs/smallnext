@@ -394,9 +394,10 @@ async fn result_names_an_unexpected_status() {
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL; mock auth/provider against isolated PostgreSQL"]
 async fn same_user_next_request_finds_the_lock_released() {
-    let fixture = Fixture::new().await;
+    let mut fixture = Fixture::new().await;
     // A dropped transaction only queues ROLLBACK until its connection is reused or
-    // released; a slow release keeps the lock held unless the response ends it first.
+    // released; a slow release keeps its locks held unless the response ends it first.
+    let name = format!("{}-release", fixture.schema);
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
     let options: sqlx::postgres::PgConnectOptions = url.parse().unwrap();
     let slow_release = PgPoolOptions::new()
@@ -407,40 +408,45 @@ async fn same_user_next_request_finds_the_lock_released() {
                 Ok(true)
             })
         })
-        .connect_with(options.options([("search_path", fixture.schema.as_str())]))
+        .connect_with(
+            options
+                .options([("search_path", fixture.schema.as_str())])
+                .application_name(&name),
+        )
         .await
         .unwrap();
-    let app = super::router(Some(fixture.config.clone()), slow_release.clone());
-    let send = |key: &'static str| {
-        let input: serde_json::Value =
-            serde_json::from_str(include_str!("../../examples/development-ai-input.json")).unwrap();
-        app.clone().oneshot(
-            Request::post("/v1/suggestions")
-                .header("Content-Type", "application/json")
-                .header("Authorization", format!("Bearer {}", token("allowed")))
-                .body(Body::from(
-                    json!({"state_key":key,"input":input}).to_string(),
-                ))
-                .unwrap(),
+    let open_transactions = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM pg_stat_activity WHERE application_name=$1 AND state LIKE 'idle in transaction%'",
         )
+        .bind(&name)
+        .fetch_one(&fixture.admin)
     };
+    fixture.app = super::router(Some(fixture.config.clone()), slow_release.clone());
     for key in ["first", "second", "third"] {
-        let response = send(key).await.unwrap();
+        let response = fixture.request("allowed", key).await;
         assert_eq!(result(response).await["disposition"], "accepted", "{key}");
+        assert_eq!(open_transactions().await.unwrap(), 0, "{key}");
     }
-    // A rejection after the lock is taken must release it too.
+    fixture.config.evaluation_timeout = std::time::Duration::from_millis(100);
+    fixture.app = super::router(Some(fixture.config.clone()), slow_release.clone());
+    fixture.remote.delay_ms.store(5_000, Ordering::SeqCst);
+    let response = fixture.request("allowed", "timeout").await;
+    assert_eq!(result(response).await["disposition"], "timed_out");
+    assert_eq!(open_transactions().await.unwrap(), 0, "timeout");
+    // A rejection after the lock is taken must release it and the budget row too.
     sqlx::query("UPDATE ai_budget SET blocked=TRUE")
         .execute(&fixture.database)
         .await
         .unwrap();
     for key in ["blocked-first", "blocked-second"] {
         assert_eq!(
-            send(key).await.unwrap().status(),
+            fixture.request("allowed", key).await.status(),
             StatusCode::TOO_MANY_REQUESTS,
             "{key}"
         );
+        assert_eq!(open_transactions().await.unwrap(), 0, "{key}");
     }
-    drop(app);
     slow_release.close().await;
     fixture.close().await;
 }

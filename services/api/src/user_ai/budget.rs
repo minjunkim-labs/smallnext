@@ -1,5 +1,5 @@
 use axum::http::StatusCode;
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
 pub(super) struct Reservation {
     // A transaction-scoped advisory lock disappears on connection loss/rollback.
@@ -68,6 +68,11 @@ async fn release(active: Transaction<'static, Postgres>) {
     }
 }
 
+enum Charged {
+    Reserved(String, String, i64),
+    UserLimited(String),
+}
+
 async fn charge_reservation(
     pool: &PgPool,
     user_hash: &[u8],
@@ -79,6 +84,44 @@ async fn charge_reservation(
         .begin()
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let day = match charge(&mut transaction, user_hash, kind, amount, limits).await {
+        Ok(Charged::Reserved(month, day, metric)) => {
+            transaction
+                .commit()
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            return Ok((month, day, metric));
+        }
+        Ok(Charged::UserLimited(day)) => day,
+        Err(status) => {
+            // Drop would only queue the ROLLBACK and keep the budget row locked.
+            let _ = transaction.rollback().await;
+            return Err(status);
+        }
+    };
+    // Release the budget row lock before recording the block outside the reservation.
+    let _ = transaction.rollback().await;
+    let recorded = sqlx::query(
+        "INSERT INTO ai_daily_usage(day, user_hash, limited) VALUES($1::date, $2, 1) ON CONFLICT(day, user_hash) DO UPDATE SET limited=ai_daily_usage.limited+1",
+    )
+    .bind(&day)
+    .bind(user_hash)
+    .execute(pool)
+    .await;
+    if recorded.is_err() {
+        tracing::warn!("AI request limit count failed");
+    }
+    tracing::warn!("AI request rejected: user daily limit");
+    Err(StatusCode::TOO_MANY_REQUESTS)
+}
+
+async fn charge(
+    transaction: &mut PgConnection,
+    user_hash: &[u8],
+    kind: &str,
+    amount: i64,
+    limits: Limits,
+) -> Result<Charged, StatusCode> {
     let (month, day): (String, String) = sqlx::query_as(
         "SELECT to_char(t, 'YYYY-MM'), to_char(t, 'YYYY-MM-DD') FROM (SELECT CURRENT_TIMESTAMP AT TIME ZONE 'UTC' AS t) now",
     )
@@ -129,20 +172,7 @@ async fn charge_reservation(
     .await
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     if counted.is_none() {
-        // Release the budget row lock before recording the block outside the reservation.
-        let _ = transaction.rollback().await;
-        let recorded = sqlx::query(
-            "INSERT INTO ai_daily_usage(day, user_hash, limited) VALUES($1::date, $2, 1) ON CONFLICT(day, user_hash) DO UPDATE SET limited=ai_daily_usage.limited+1",
-        )
-        .bind(&day)
-        .bind(user_hash)
-        .execute(pool)
-        .await;
-        if recorded.is_err() {
-            tracing::warn!("AI request limit count failed");
-        }
-        tracing::warn!("AI request rejected: user daily limit");
-        return Err(StatusCode::TOO_MANY_REQUESTS);
+        return Ok(Charged::UserLimited(day));
     }
     let metric: i64 =
         sqlx::query_scalar("INSERT INTO ai_request_metrics(kind) VALUES($1) RETURNING id")
@@ -160,11 +190,7 @@ async fn charge_reservation(
     .execute(&mut *transaction)
     .await
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    transaction
-        .commit()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok((month, day, metric))
+    Ok(Charged::Reserved(month, day, metric))
 }
 
 impl Reservation {
