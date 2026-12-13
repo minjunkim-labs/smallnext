@@ -26,6 +26,7 @@ use utoipa::ToSchema;
 pub struct Config {
     supabase: auth::Supabase,
     provider: provider::Provider,
+    evaluation_timeout: Duration,
     budget_limit: i64,
     daily_limit: i64,
     user_daily_requests: i64,
@@ -90,6 +91,7 @@ impl Config {
         Ok(Some(Self {
             supabase: auth::Supabase::new(url, publishable_key, allowed)?,
             provider,
+            evaluation_timeout: Duration::from_secs(120),
             budget_limit,
             daily_limit: provider::number("AI_DAILY_BUDGET_MICRO_USD", 3_000_000)? as i64,
             user_daily_requests: provider::number("AI_USER_DAILY_REQUESTS", 20)? as i64,
@@ -109,6 +111,7 @@ impl Config {
             )
             .unwrap(),
             provider: provider::Provider::test_provider(),
+            evaluation_timeout: Duration::from_secs(120),
             budget_limit: 100_000,
             daily_limit: 100_000,
             user_daily_requests: 1_000,
@@ -223,12 +226,15 @@ pub(crate) async fn suggest(
         let _slot = slot;
         let metric = reservation.metric;
         let (disposition, proposal, usage, cost) = match tokio::time::timeout(
-            Duration::from_secs(120),
+            server.config.evaluation_timeout,
             server.config.provider.evaluate(&request.input),
         )
         .await
         {
-            Err(_) => (Disposition::TimedOut, None, Vec::new(), None),
+            Err(_) => {
+                reservation.release().await;
+                (Disposition::TimedOut, None, Vec::new(), None)
+            }
             Ok(evaluation) => {
                 if reservation
                     .settle(

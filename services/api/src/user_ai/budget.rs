@@ -1,10 +1,10 @@
 use axum::http::StatusCode;
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
 pub(super) struct Reservation {
     // A transaction-scoped advisory lock disappears on connection loss/rollback.
     // No per-request identity is written to PostgreSQL.
-    _active: Transaction<'static, Postgres>,
+    active: Transaction<'static, Postgres>,
     month: String,
     day: String,
     amount: i64,
@@ -43,10 +43,85 @@ pub(super) async fn reserve(
         tracing::warn!("AI request rejected: duplicate active request");
         return Err(StatusCode::CONFLICT);
     }
+    match charge_reservation(pool, user_hash, kind, amount, limits).await {
+        Ok((month, day, metric)) => Ok(Reservation {
+            active,
+            month,
+            day,
+            amount,
+            metric,
+        }),
+        Err(status) => {
+            release(active).await;
+            Err(status)
+        }
+    }
+}
+
+/// Ends the advisory-lock transaction before the response completes. Drop only queues
+/// its ROLLBACK until the pooled connection is used again, so the same user's next
+/// request could still find the lock held.
+async fn release(active: Transaction<'static, Postgres>) {
+    if active.rollback().await.is_err() {
+        // Drop queues another ROLLBACK; the pool's ping sends it or closes a broken connection.
+        tracing::warn!("AI request lock release failed");
+    }
+}
+
+enum Charged {
+    Reserved(String, String, i64),
+    UserLimited(String),
+}
+
+async fn charge_reservation(
+    pool: &PgPool,
+    user_hash: &[u8],
+    kind: &str,
+    amount: i64,
+    limits: Limits,
+) -> Result<(String, String, i64), StatusCode> {
     let mut transaction = pool
         .begin()
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let day = match charge(&mut transaction, user_hash, kind, amount, limits).await {
+        Ok(Charged::Reserved(month, day, metric)) => {
+            transaction
+                .commit()
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            return Ok((month, day, metric));
+        }
+        Ok(Charged::UserLimited(day)) => day,
+        Err(status) => {
+            // Drop would only queue the ROLLBACK and keep the budget row locked.
+            let _ = transaction.rollback().await;
+            return Err(status);
+        }
+    };
+    // Release the budget row lock before recording the block outside the reservation.
+    let _ = transaction.rollback().await;
+    let recorded = sqlx::query(
+        "INSERT INTO ai_daily_usage(day, user_hash, limited) VALUES($1::date, $2, 1) ON CONFLICT(day, user_hash) DO UPDATE SET limited=ai_daily_usage.limited+1",
+    )
+    .bind(&day)
+    .bind(user_hash)
+    .execute(pool)
+    .await;
+    if recorded.is_err() {
+        tracing::warn!("AI request limit count failed");
+    }
+    tracing::warn!("AI request rejected: user daily limit");
+    Err(StatusCode::TOO_MANY_REQUESTS)
+}
+
+async fn charge(
+    transaction: &mut PgConnection,
+    user_hash: &[u8],
+    kind: &str,
+    amount: i64,
+    limits: Limits,
+) -> Result<Charged, StatusCode> {
     let (month, day): (String, String) = sqlx::query_as(
         "SELECT to_char(t, 'YYYY-MM'), to_char(t, 'YYYY-MM-DD') FROM (SELECT CURRENT_TIMESTAMP AT TIME ZONE 'UTC' AS t) now",
     )
@@ -97,20 +172,7 @@ pub(super) async fn reserve(
     .await
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     if counted.is_none() {
-        // Release the budget row lock before recording the block outside the reservation.
-        let _ = transaction.rollback().await;
-        let recorded = sqlx::query(
-            "INSERT INTO ai_daily_usage(day, user_hash, limited) VALUES($1::date, $2, 1) ON CONFLICT(day, user_hash) DO UPDATE SET limited=ai_daily_usage.limited+1",
-        )
-        .bind(&day)
-        .bind(user_hash)
-        .execute(pool)
-        .await;
-        if recorded.is_err() {
-            tracing::warn!("AI request limit count failed");
-        }
-        tracing::warn!("AI request rejected: user daily limit");
-        return Err(StatusCode::TOO_MANY_REQUESTS);
+        return Ok(Charged::UserLimited(day));
     }
     let metric: i64 =
         sqlx::query_scalar("INSERT INTO ai_request_metrics(kind) VALUES($1) RETURNING id")
@@ -128,22 +190,28 @@ pub(super) async fn reserve(
     .execute(&mut *transaction)
     .await
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    transaction
-        .commit()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(Reservation {
-        _active: active,
-        month,
-        day,
-        amount,
-        metric,
-    })
+    Ok(Charged::Reserved(month, day, metric))
 }
 
 impl Reservation {
+    pub(super) async fn release(self) {
+        release(self.active).await;
+    }
+
     pub(super) async fn settle(
         self,
+        pool: &PgPool,
+        actual: i64,
+        overrun: bool,
+        limit: i64,
+    ) -> Result<(), StatusCode> {
+        let charged = self.charge(pool, actual, overrun, limit).await;
+        self.release().await;
+        charged
+    }
+
+    async fn charge(
+        &self,
         pool: &PgPool,
         actual: i64,
         overrun: bool,
@@ -160,7 +228,6 @@ impl Reservation {
             sqlx::query("UPDATE ai_budget SET charged_micro_usd=charged_micro_usd-$1, day_charged_micro_usd=CASE WHEN day=$3 THEN day_charged_micro_usd-$1 ELSE day_charged_micro_usd END WHERE singleton AND month=$2 AND NOT blocked")
                 .bind(self.amount-actual).bind(&self.month).bind(&self.day).execute(pool).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         }
-        // Drop rolls back the advisory-lock transaction. Charged aggregate is already durable.
         Ok(())
     }
 }
