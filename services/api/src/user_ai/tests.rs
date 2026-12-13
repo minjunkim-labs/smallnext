@@ -374,14 +374,20 @@ impl Fixture {
 async fn result(response: axum::response::Response) -> serde_json::Value {
     use http_body_util::BodyExt;
     let status = response.status();
-    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .unwrap_or_else(|error| panic!("status {status}, body read failed: {error}"))
+        .to_bytes();
     assert_eq!(
         status,
         StatusCode::OK,
         "status {status}, body: {}",
         String::from_utf8_lossy(&body)
     );
-    serde_json::from_slice(&body).unwrap()
+    serde_json::from_slice(&body)
+        .unwrap_or_else(|error| panic!("status {status}, invalid JSON body: {error}"))
 }
 
 #[tokio::test]

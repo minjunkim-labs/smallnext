@@ -63,7 +63,7 @@ pub(super) async fn reserve(
 /// request could still find the lock held.
 async fn release(active: Transaction<'static, Postgres>) {
     if active.rollback().await.is_err() {
-        // The broken connection is closed, which releases the lock with it.
+        // Drop queues another ROLLBACK; the pool's ping sends it or closes a broken connection.
         tracing::warn!("AI request lock release failed");
     }
 }
