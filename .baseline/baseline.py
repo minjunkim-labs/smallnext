@@ -24,7 +24,7 @@ import tempfile
 import time
 from urllib.parse import quote
 
-VERSION = "2.12.0"
+VERSION = "2.13.0"
 START, END = b"<!-- baseline:start -->\n", b"<!-- baseline:end -->\n"
 ENV_IGNORE = (".env", ".env.*", "!.env.example", "*.pem", "*.key", "*.p12")  # the v1 core gitignore had the same
 ENV_SAMPLES = (".env", ".env.local", "a.pem", "a.key", "a.p12")
@@ -64,33 +64,24 @@ OLD_ASK = (
 # lines at the top, seed_sha256 everything (written only when missing, never checked or upgraded).
 MANAGED = {
     ".gitattributes": {"prefix_sha256": "f01ccd20df59eeae0218ed8481f7f5674731d2f9ff22a8c0b7f0193359bc3f8b"},
-    "AGENTS.md": {"block_sha256": "09b5234ea1ed66f8190fad6dc1303fb3c4fc5a357e03c5b97bad11c613dbb470"},
+    "AGENTS.md": {"block_sha256": "59d6e4ff9e36f18b8d943edea71296dabe216397bc5292057a1cc3cdef46356e"},
     "CLAUDE.md": {"sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"},
     "REVIEW.md": {"block_sha256": "3604385a7a3891473bfd660fe048327b6da7c754e0f71bd91338df4ff031348d"},
     ".github/pull_request_template.md": {"sha256": "4412728e802ba79206836f74111ad2832fc6cbfddac4322375cf1cbd64eddca2"},
     ".claude/hooks/allow_enqueue.py": {"sha256": "3ae75d0eed6fa26a512c1dc891a7d76120bd0bec86881fde3a13a6d8daa6aae4"},
     ".claude/hooks/check.py": {"sha256": "6b27ea25423c46e4cd0acd2510b7b4b1d0ee6ae6f38f8f4307a37ce6b1b3b758"},
-    ".claude/agents/comment-sicko.md": {"sha256": "0fb37221ab2a9159714d38f1528898e82b9758b5750f244bbe2e575bb593a1de"},
     "docs/agents/issue-tracker.md": {"seed_sha256": "6fdb3e9b00b7b0b115ecac3b1c00e3790f637f190abf598815368722c0a94692"},
-    "docs/agents/triage-labels.md": {"seed_sha256": "1ce374f0b8df7e8e9d665f598383d3b83ca0dc6180f9fc3f9fda89bbaed1d95b"},
+    "docs/agents/triage-labels.md": {"seed_sha256": "c628a76f84db7988ac9a98806cb3a8b8da690aa884b20da07a6f2dd3511dab05"},
     "docs/agents/domain.md": {"seed_sha256": "0d1898179f817883b9956224333fb8dd5a519d6292875e95872e1c38de1233fc"},
     "docs/agents/LICENSE": {"sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"},
-    ".claude/skills/architect/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/architect/SKILL.md": {"sha256": "aea83d7aa109eb73402182701b14c289844663ad9c8f959fedbef2df66787ce0"},
     ".claude/skills/arena/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
     ".claude/skills/arena/SKILL.md": {"sha256": "24366948a9546dcb7dfc15a5cf7a4571edd917a8c1efef060b458a0fad608053"},
     ".claude/skills/ask-matt/LICENSE": {"sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"},
     ".claude/skills/ask-matt/PHASE-BOUNDARIES.md": {"sha256": "a8aa20158609ef39e2b308b6ba0660c91066838d07a867202e63a7744a88a3ed"},
     ".claude/skills/ask-matt/SKILL.md": {"sha256": "1371f5ce005de0992a44b137748bfb960a56948aa9871b405fe9d90b24332e3c"},
     ".claude/skills/ask-matt/agents/openai.yaml": {"sha256": "bdffbc5a0a99ed1b6ef3253d251d755fd18162b9845972e380007f844b09b05c"},
-    ".claude/skills/automate-me/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/automate-me/SKILL.md": {"sha256": "ffdb2db6d56b29518f50837d4e5d9194034bb3a767d77eb76efe82351ab1489c"},
-    ".claude/skills/benchmark-checklist/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/benchmark-checklist/SKILL.md": {"sha256": "5efd79495e3eebf3b53814861330fe812458212958f8f009492e866c329161f6"},
     ".claude/skills/blast-radius/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
     ".claude/skills/blast-radius/SKILL.md": {"sha256": "4248d03e22365207d2e5f90c9542720f80a88a6b42fd542ef88dde3cf9f9223f"},
-    ".claude/skills/bro/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/bro/SKILL.md": {"sha256": "aa329d0ceeeecb6822a7174ad76bb07a7826a3c52ceb6a588dec4138815084bb"},
     ".claude/skills/code-review/LICENSE": {"sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"},
     ".claude/skills/code-review/SKILL.md": {"sha256": "9c921a8d88138a41401d8897ca1bb852088ab1b7b605cdd04edc13e3e8aab6dd"},
     ".claude/skills/code-review/agents/openai.yaml": {"sha256": "8229ca854e11dc8e6aef2131ee03f31fb1561cf905fab9ccc325180cf3331352"},
@@ -101,8 +92,6 @@ MANAGED = {
     ".claude/skills/codebase-design/agents/openai.yaml": {"sha256": "edebc9e4fcfe102114012575eaa9600b9b5fd08c311664f389c36e7bc717740f"},
     ".claude/skills/correct/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
     ".claude/skills/correct/SKILL.md": {"sha256": "e347045d00c967a0b831ef883cc6ac79d21329aa10b5968637df95de7febf0ba"},
-    ".claude/skills/create-formal-verification-skill/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/create-formal-verification-skill/SKILL.md": {"sha256": "30ef0ac27612ecd16fdc081112113221d673053cef3f8603db11932193861211"},
     ".claude/skills/create-verification-skill/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
     ".claude/skills/create-verification-skill/SKILL.md": {"sha256": "d353973547bf8ad8977eca645f4cd4feaed0d32f4b43d1448f906b0a76c4d694"},
     ".claude/skills/create-verification-skill/references/feature-map-example/README.md": {"sha256": "cb7bd782cf89968a4ba3d58a5151db837430db92d19a6f52a906973b77b516ba"},
@@ -117,8 +106,6 @@ MANAGED = {
     ".claude/skills/domain-modeling/LICENSE": {"sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"},
     ".claude/skills/domain-modeling/SKILL.md": {"sha256": "7b925d7b1e341a2eeae33ad68a8a8c0ab889a38ddd22a7598e4c240e5a7556a3"},
     ".claude/skills/domain-modeling/agents/openai.yaml": {"sha256": "f6bf2aa996c6e6f53fdd0708e18a0d16a56aed8322cca59fedbe3c0d2c75f06b"},
-    ".claude/skills/figure-it-out/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/figure-it-out/SKILL.md": {"sha256": "30693f2510b111128a6bae0d0ac35f97d972a30c0b84364dc87290b9fdc3b699"},
     ".claude/skills/grill-me/LICENSE": {"sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"},
     ".claude/skills/grill-me/SKILL.md": {"sha256": "caaf8b8de1684f96e26b28f3c29189db5c89cce4b73e1c93d86164f66ef88637"},
     ".claude/skills/grill-me/agents/openai.yaml": {"sha256": "c061e39c3e0f9d865fb1b97556d485704af2a8a58f4b8221a8917a5c2074a32b"},
@@ -131,8 +118,6 @@ MANAGED = {
     ".claude/skills/handoff/LICENSE": {"sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"},
     ".claude/skills/handoff/SKILL.md": {"sha256": "4cbb043950dad2ffd3662ff1a5a0b51ae676004b5cae10e3787e8ee7a4ee69d3"},
     ".claude/skills/handoff/agents/openai.yaml": {"sha256": "5c479fd562c691851690e8b18c8501045bef0943c10743d636b2fae26add1d28"},
-    ".claude/skills/how/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/how/SKILL.md": {"sha256": "23d5cc79a449b9838242e7af5563aa8a4f0417bab136bbcc054b4bebc7284680"},
     ".claude/skills/implement/LICENSE": {"sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"},
     ".claude/skills/implement/SKILL.md": {"sha256": "483bdc4ccf4ac31d86ac7beeaa0d0db80313e71e120bb8c59b3196ae5decd53d"},
     ".claude/skills/implement/agents/openai.yaml": {"sha256": "8970a8596ade0c28ab427f41a4ea242d6bdf6186c59ebf55e1238dbecaab79dc"},
@@ -147,81 +132,17 @@ MANAGED = {
     ".claude/skills/in-your-own-words/SKILL.md": {"sha256": "fa8ba74e27d7be371dc270ec78bbf816411477d0dfab185356c861ac8dd413ad"},
     ".claude/skills/interrogate/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
     ".claude/skills/interrogate/SKILL.md": {"sha256": "3f3c2e9b8cf6b180dba9f32a4aff85e5691b09805232468e37a0ba45437a9984"},
-    ".claude/skills/ketchup/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/ketchup/SKILL.md": {"sha256": "f2923ffd14f6fc778f75a47aaed1f317fb5fd00b5701ca769d6446c74106dead"},
-    ".claude/skills/ketchup-video/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/ketchup-video/SKILL.md": {"sha256": "027aed9a01adf208aeac3a134f47d12f7c1e42d6fea03095aedc2bae58cdcfd1"},
-    ".claude/skills/maintain-formal-verification-skill/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/maintain-formal-verification-skill/SKILL.md": {"sha256": "0c96f54293542d3818b68754562b338073958781a9684454611dca37592e2d2c"},
     ".claude/skills/maintain-verification-skill/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
     ".claude/skills/maintain-verification-skill/SKILL.md": {"sha256": "515c0eaa054b3f6be1b1fb06f2c2f173c80fddb58bbcac57576f89c479bc68e8"},
-    ".claude/skills/make-bot-ui/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/make-bot-ui/SKILL.md": {"sha256": "ad19d0bc6764287ec08c2521701974e7dac941f72e4d0fe81a24f4614494586f"},
-    ".claude/skills/no-comments/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/no-comments/SKILL.md": {"sha256": "054a46f2662c725add02d9e0440d8dcb4351f3bd0afcf797acc22a501b527b54"},
     ".claude/skills/pr/CREDITS.md": {"sha256": "a7a087127665d7298a72280ef6e19c41ad8404523712a788c8dc3ab414bc2497"},
     ".claude/skills/pr/LICENSE": {"sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"},
     ".claude/skills/pr/SKILL.md": {"sha256": "ab63f1cf78647389edcd386c9427c5dfca27ed2836930c24773ffee834c19bcd"},
     ".claude/skills/pr/agents/openai.yaml": {"sha256": "2295b586624db4ef546f3fd4695492f039d941a46d8a1593a702ce3ca511b8ad"},
-    ".claude/skills/principle-attack-the-premise/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-attack-the-premise/SKILL.md": {"sha256": "831e916c540f4b6b720b7472aeea6e6ef93996655e36cc2517221f6f2081b480"},
-    ".claude/skills/principle-boundary-discipline/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-boundary-discipline/SKILL.md": {"sha256": "c02c26cca3906bfd57829535f8fa7ee9e00df037b4dbb24e5f85ec9e12710b48"},
-    ".claude/skills/principle-build-the-lever/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-build-the-lever/SKILL.md": {"sha256": "753d81cf9ca2a4e9d1f057429f0c63c9c622e6022dd877ec97ec15f442076aac"},
-    ".claude/skills/principle-encode-lessons-in-structure/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-encode-lessons-in-structure/SKILL.md": {"sha256": "228963799189f481827d6f28065f278bc2008ffa37030b1234cbd5814d36b9e9"},
-    ".claude/skills/principle-exhaust-the-design-space/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-exhaust-the-design-space/SKILL.md": {"sha256": "2de83d99f93f60ec6313455b0bc9aa9f0bfb93dd59f414f403691322db00d4db"},
-    ".claude/skills/principle-experience-first/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-experience-first/SKILL.md": {"sha256": "58903529d733b1c1a7c9ccf127d45ef3c7d0d9f0b81164a4dc6b80efe6f2912b"},
-    ".claude/skills/principle-explain-the-number/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-explain-the-number/SKILL.md": {"sha256": "e6a3f00991f4949cf18a0b5c77dd3126ca4402b8553f88c9c7905e577512676e"},
-    ".claude/skills/principle-fix-root-causes/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-fix-root-causes/SKILL.md": {"sha256": "79afd7e67d8951203231f6f1ccfc7b4a1f30d8d6cdb68e92755c80012414dbeb"},
-    ".claude/skills/principle-foundational-thinking/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-foundational-thinking/SKILL.md": {"sha256": "5c63eecf4b83ea5a99eda7a95a96cac0929d2dce7393d7089c83917bc12cf820"},
-    ".claude/skills/principle-guard-the-context-window/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-guard-the-context-window/SKILL.md": {"sha256": "af0b9dd70b43628ce4a59a4d332e9d9ad055084e460f430e7a757495c627e81a"},
-    ".claude/skills/principle-laziness-protocol/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-laziness-protocol/SKILL.md": {"sha256": "1be6e7a435f26a75a76eb848b9c3d611b9977d0f5822361753244da25ca3ca45"},
-    ".claude/skills/principle-make-operations-idempotent/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-make-operations-idempotent/SKILL.md": {"sha256": "76ad0a99b6ff2a05a159accfeee48412d62f62774eb8d05bbff26a1f3aa3eab5"},
-    ".claude/skills/principle-migrate-callers-then-delete-legacy-apis/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md": {"sha256": "580ad9bb1a0994ecb924321ba49efc38a2f85c64e22c76fb133f57a78272a2e6"},
-    ".claude/skills/principle-minimize-reader-load/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-minimize-reader-load/SKILL.md": {"sha256": "22d27deffb0a3726858d0d4b02d71acd4a3eb4d44e218bc89b66e49dc9823937"},
-    ".claude/skills/principle-model-the-domain/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-model-the-domain/SKILL.md": {"sha256": "97c6214dc6a18b93177dda6429185a8640878b36ddee6ec9400c23a0eb9be2d8"},
-    ".claude/skills/principle-never-block-on-the-human/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-never-block-on-the-human/SKILL.md": {"sha256": "05030a7a083c337676f793881b4e93cd218e8f1dd676529f56e6ac1d3efb8d1f"},
-    ".claude/skills/principle-outcome-oriented-execution/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-outcome-oriented-execution/SKILL.md": {"sha256": "10eb91633aa570355ba4bb37088fcade2b22e498df7a58edc749e65bc5a78e2d"},
-    ".claude/skills/principle-prove-it-works/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-prove-it-works/SKILL.md": {"sha256": "3d6c482e341974cfcb8d19ebf66fb1d4274d8673af35e36d3c231a6aa9e03f25"},
-    ".claude/skills/principle-redesign-from-first-principles/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-redesign-from-first-principles/SKILL.md": {"sha256": "170e0a658783e43fee8ec5a8c2422a4abb8f69cef621dd1819a95910b8207034"},
-    ".claude/skills/principle-separate-before-serializing-shared-state/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-separate-before-serializing-shared-state/SKILL.md": {"sha256": "2e5625d686b657e0b607c329fd8043bf50261b808239308fe4c6776e2817e95a"},
-    ".claude/skills/principle-sequence-verifiable-units/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-sequence-verifiable-units/SKILL.md": {"sha256": "ab0cc331cf317c07bb0ed6dd13ee9f618338b36e4e851521977bc5c4a8d429e1"},
-    ".claude/skills/principle-subtract-before-you-add/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-subtract-before-you-add/SKILL.md": {"sha256": "8c93bb9d1a7f38e2ef37655d93f0e790fa59903105af3d500cc8a663ebe45f3f"},
-    ".claude/skills/principle-test-behavior-not-implementation/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-test-behavior-not-implementation/SKILL.md": {"sha256": "42afc1a2c7176363b6410cfde06a9fd3e96f5022ba86bdb8de4838ad65c2442d"},
-    ".claude/skills/principle-type-system-discipline/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/principle-type-system-discipline/SKILL.md": {"sha256": "9cd1ce345bc9d666c73c64c89c89164217b659aa4c4dde5600cbbe6f6e775461"},
     ".claude/skills/prototype/LICENSE": {"sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"},
     ".claude/skills/prototype/LOGIC.md": {"sha256": "f61c7d249e786a79ef289018901c348271e1798dd0b0bc5607b5c6f4d4a01ab9"},
     ".claude/skills/prototype/SKILL.md": {"sha256": "714de632d116bb73f65cdb5a882db15b9369a6713b9a47c0fad827848f0bfbe3"},
     ".claude/skills/prototype/UI.md": {"sha256": "723211e878acbc7b6ff09755263f3295cde724ba902ff0064da41eed51d45ad3"},
     ".claude/skills/prototype/agents/openai.yaml": {"sha256": "5af65e43ab41a350436697b81e27b7f848d36782043b73c322bb2c9fa9cc55dc"},
-    ".claude/skills/recall/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/recall/SKILL.md": {"sha256": "1f4eda450650a7bd3948f44489a94f6c692f6a14ab9ce56ab9ed6f60c50e2258"},
-    ".claude/skills/reflect/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/reflect/SKILL.md": {"sha256": "6f6952f91514dc86257830da93a446c732a1af906f6acd5e5783dc587a29031e"},
-    ".claude/skills/reframe/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/reframe/SKILL.md": {"sha256": "1e2e8a11da838c9169dae6fb71257041cf4e91d58862d1629354648b9bd458f3"},
     ".claude/skills/research/LICENSE": {"sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"},
     ".claude/skills/research/SKILL.md": {"sha256": "1f629e18ab899412683bc6a1c4efb4339999e27c2fdac328f26ee10a8c031d33"},
     ".claude/skills/research/agents/openai.yaml": {"sha256": "9b4c470d63221c1f68f22df70b83e2f12401b317babe0d1b7b5f24a974474d0d"},
@@ -236,16 +157,6 @@ MANAGED = {
     ".claude/skills/setup-matt-pocock-skills/issue-tracker-gitlab.md": {"sha256": "947602d33a80f98f939fb990995b8f95a3459b114b919c4221d08bd75d7cffe0"},
     ".claude/skills/setup-matt-pocock-skills/issue-tracker-local.md": {"sha256": "7dcda20a2eb4bdc89b95d1143423c0691309921cadae3132e6424f371030506e"},
     ".claude/skills/setup-matt-pocock-skills/triage-labels.md": {"sha256": "ae512af838c78b8750471c42cd2b20fa32319553e61d84c9a23d171b40ce14aa"},
-    ".claude/skills/setup-pstack/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/setup-pstack/SKILL.md": {"sha256": "9347e6a17d41c92fd9d57e689c63d81defbd63df18dbcd5e9858ab03de5994ea"},
-    ".claude/skills/sharpen/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/sharpen/SKILL.md": {"sha256": "aac4f8e6a1ffd70e3763314db37d3c2eb0cfea08bc63e98907aca6dae0343031"},
-    ".claude/skills/show-me-your-work/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/show-me-your-work/SKILL.md": {"sha256": "ec29326ac20515f2941198205bec615320a55b21659692e19650530dbf217bde"},
-    ".claude/skills/show-me-your-work/references/decision-log-template.tsv": {"sha256": "6779378006a2f5225e8c06deb84f1d913fb532041ebbb6e50d94600bfe3f4b76"},
-    ".claude/skills/show-me-your-work/scripts/log.sh": {"sha256": "a65a4bc5fb7cdeadbdb7b7ff1ca4682f4d9c42420942b2977cd17b46c4ac338e"},
-    ".claude/skills/swarm/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/swarm/SKILL.md": {"sha256": "8558089df5320e4ddf61126ca3d638404341584c8307dd6d20f8984e5ae3bbd1"},
     ".claude/skills/tdd/LICENSE": {"sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"},
     ".claude/skills/tdd/SKILL.md": {"sha256": "5505d25bbaa8fc14a79e4d20163936958992a2995b7f1dd1d6197edc9ed722e0"},
     ".claude/skills/tdd/agents/openai.yaml": {"sha256": "ea6f01cf1b8c06a4b0f5b649d74b1b8ce8685e72af1b38d70d877693e092af0b"},
@@ -258,8 +169,6 @@ MANAGED = {
     ".claude/skills/teach/RESOURCES-FORMAT.md": {"sha256": "e9cacf34026e11a8d1c8f9de88abe5bcbf654f4ebdb25cae8c0de0d5f48f44ec"},
     ".claude/skills/teach/SKILL.md": {"sha256": "550482c2d674b085c9043b87bfdc14a8f2ec453c736119e7fcbb1e9332bffeba"},
     ".claude/skills/teach/agents/openai.yaml": {"sha256": "5856f3ae8aec742f1499c640aecdd5f1d6af5fa210a7c6ec794de8263a6f733f"},
-    ".claude/skills/technical-writing/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/technical-writing/SKILL.md": {"sha256": "0a620885599cdde5a0a31fa39878144c10f61c894b56bf4a9ff779496e718b14"},
     ".claude/skills/to-questionnaire/LICENSE": {"sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"},
     ".claude/skills/to-questionnaire/SKILL.md": {"sha256": "b5eb929842ee0e93d867c5e906d183d350f2f2d149eaeaa86967d94d8eda1d3b"},
     ".claude/skills/to-questionnaire/agents/openai.yaml": {"sha256": "9e8a06c38c8842eea8d4922cb9d1ead8e3ace647bab259b943c994a1b4742bc2"},
@@ -274,9 +183,6 @@ MANAGED = {
     ".claude/skills/triage/OUT-OF-SCOPE.md": {"sha256": "1fbf9b432130c6380aa65813b55553cfda150309b27c595e183f8e335b8a190d"},
     ".claude/skills/triage/SKILL.md": {"sha256": "917b0baf74be583e74f110857ed45df2766617f75c00baf61fd136d7af515edf"},
     ".claude/skills/triage/agents/openai.yaml": {"sha256": "2e683717720cf456d165d0bb1a68bb600d0b6a8ccb61841c172e50d26f95351c"},
-    ".claude/skills/typescript-best-practices/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/typescript-best-practices/SKILL.md": {"sha256": "ec1dac086d3708e5940d45d250c30a37dd953b4e3cb2ca0692f5851d7a039e27"},
-    ".claude/skills/typescript-best-practices/references/patterns.md": {"sha256": "12e70c9419a8b3f5d6a1ab80e272c1f00a43ac0b3bbf72d68199033570e5de77"},
     ".claude/skills/unslop/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
     ".claude/skills/unslop/SKILL.md": {"sha256": "2b823fd069e031c1420180be8e0d4f5e2fd25bf2c428049e5c835c59a489b5e0"},
     ".claude/skills/wait-what/LICENSE": {"sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"},
@@ -285,8 +191,6 @@ MANAGED = {
     ".claude/skills/wayfinder/LICENSE": {"sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"},
     ".claude/skills/wayfinder/SKILL.md": {"sha256": "0c9fa96791aebf3b7d654cf35c6aadde97d81f57c17b07d13b27c14d9c46561f"},
     ".claude/skills/wayfinder/agents/openai.yaml": {"sha256": "88bc81a11a6d52ac67aeaa76b8b619e387020d47c5133a4dd4927fd15c4ad073"},
-    ".claude/skills/why/LICENSE": {"sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"},
-    ".claude/skills/why/SKILL.md": {"sha256": "6b65b3180f1f1bd3b696d7933daf900747410c82931d220a3f57a98addb1c0fd"},
     ".claude/skills/wizard/LICENSE": {"sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"},
     ".claude/skills/wizard/SKILL.md": {"sha256": "bdf31d48211ea559878f95a4f344aeabf8d85897488ba564382bab0b000daac1"},
     ".claude/skills/wizard/agents/openai.yaml": {"sha256": "98f44d682d58e262f160dc59a8befc365e0aa65820dd0261864af26aa8e59d83"},
@@ -295,6 +199,14 @@ MANAGED = {
     ".claude/skills/writing-for-agents/SKILL-MECHANICS.md": {"sha256": "c768e6307c7c10728c401c213f2c4ba71c542127eeb7ad2956aabd15a0fa0059"},
     ".claude/skills/writing-for-agents/SKILL.md": {"sha256": "551adca942227b44192edba88acd4e8db911f0121ce58ad16944ccf6a896a74a"},
     ".claude/skills/writing-for-agents/agents/openai.yaml": {"sha256": "eacb24b2a618cfb81dacb0416f4fdd75ddf3a8060f8ddb99aae1b1e301907e4b"},
+}
+# The github profile's workflows of this version: consumer path -> sha256 of github/<name>. Not managed: check
+# does not need them. upgrade swaps a copy that still has these bytes for the tag's. test_baseline.py keeps them equal to github/.
+WORKFLOWS = {
+    ".github/workflows/ci.yml": "6229ea7a8b20d88e2994de08b62ee883faa25bdcae875e377fd06029541e36ae",
+    ".github/workflows/claude-review.yml": "9ed50ec028576a122712a11b7d1ec9cc8cac4784aad5687c81983c4351afb290",
+    ".github/workflows/enqueue.yml": "a18a52b1656853f6867977bbbeec62060817fc59534fb0fa9b9b04c05c05b59a",
+    ".github/workflows/merge-queue-dequeued.yml": "dca6ba80029981e7180476b2b35a22b46dce3f3834f2480496ecc47afbe365b6",
 }
 SKILLS = ".claude/skills/"  # skill copies: managed files whose source is skills/ (skills-bump)
 # Codex, Antigravity and Gemini CLI read skills from .agents/skills/, not .claude/skills/. One link keeps one copy.
@@ -1584,6 +1496,7 @@ def cmd_fix_settings(args):
 
 def upgrade(root, tag_name):
     """Replace managed blocks, managed files and skill copies with the tag's bytes; refresh baseline.json.
+    Skill files and unedited agent copies that left the managed list are deleted.
     With the ops profile, docs/agents/ops.md takes the tag's wording and keeps its `뺀 도구:` lines."""
     match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", tag_name or "")
     if not match:
@@ -1681,12 +1594,34 @@ def upgrade(root, tag_name):
         data = upgraded_ops(local, source)
         if data != local:  # before .baseline/baseline.py: a retry runs that copy, which knows only the tag's text
             writes = {OPS_PATH: data, **writes}
+    # The github profile's workflows: only a copy with the recorded version's bytes. Before .baseline/baseline.py,
+    # like ops.md: a retry runs that copy, and a copy already at the tag's bytes is left alone.
+    old_flows = embedded_assign(read_file(root, ".baseline/baseline.py"), "WORKFLOWS") or {}
+    new_flows = embedded_assign(source, "WORKFLOWS") or {}
+    for rel, want in sorted(new_flows.items()):
+        if not WORKFLOW_PATH.fullmatch(rel) or (not (root / rel).exists() and not linked(root, rel)):
+            continue
+        try:
+            have = sha256(read_file(root, rel))
+        except OSError as error:
+            print(f"upgrade: {rel}: 그대로 둔다: {error}", file=sys.stderr)
+            continue
+        if have == want:
+            continue
+        if have != old_flows.get(rel):
+            print(f"upgrade: {rel}: 판 {recorded.get('version')}의 사본과 달라 그대로 둔다. 손으로 맞춘다", file=sys.stderr)
+            continue
+        data = contents(BASELINE_REPO, "github/" + rel.rsplit("/", 1)[1], sha)
+        if data is None or sha256(data) != want:
+            raise OSError(f"github/{rel.rsplit('/', 1)[1]}: 태그 {tag}의 기록과 다르다")
+        writes = {rel: data, **writes}
     settings = ".claude/settings.json"
     touch_settings = (root / settings).exists() or linked(root, settings)
     skill_names = sorted({rel[len(SKILLS):].split("/")[0]
                           for rel in list(managed) + list(recorded["managed"]) if rel.startswith(SKILLS)})
+    stale_agents = sorted(rel for rel in recorded["managed"] if rel.startswith(AGENT_COPIES) and rel not in managed)
     targets = (list(writes) + [".baseline/baseline.json"] + ([settings] if touch_settings else [])
-               + [SKILLS + name for name in skill_names])
+               + [SKILLS + name for name in skill_names] + stale_agents)
     links = [rel for rel in targets if linked(root, rel)]
     if links:
         raise OSError("symlink는 따라가지 않는다: " + ", ".join(links))
@@ -1719,6 +1654,20 @@ def upgrade(root, tag_name):
     if link == "missing":
         make_agents_link(root)
         print(f"upgrade: {AGENTS_SKILLS} -> {AGENTS_LINK}")
+    for rel in stale_agents:  # an agent copy that left the managed list: delete it only while it is the recorded bytes
+        if not (root / rel).exists():
+            continue
+        want = recorded["managed"][rel].get("sha256") if isinstance(recorded["managed"][rel], dict) else None
+        try:
+            same = want is not None and sha256(read_file(root, rel)) == want
+        except OSError as error:
+            print(f"upgrade: {rel}: 그대로 둔다: {error}", file=sys.stderr)
+            continue
+        if same:
+            (root / rel).unlink()
+            print(f"upgrade: {rel} 삭제")
+        else:
+            print(f"upgrade: {rel}: 관리 목록에서 빠졌지만 고쳐져 있어 그대로 둔다. 손으로 지운다", file=sys.stderr)
     # After every other write, so a failure does not record a version the tree does not match.
     path = root / ".baseline/baseline.json"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1799,6 +1748,13 @@ def upgrade_problem(paths, old, new, repo=None):
         elif data is None and path.startswith(SKILLS):
             name = path[len(SKILLS):].split("/")[0]
             same = name in skill_names and path not in managed
+        elif data is None and path.startswith(AGENT_COPIES):  # upgrade deletes only the recorded bytes
+            old_spec = old_managed.get(path)
+            old_hash = old_spec.get("sha256") if isinstance(old_spec, dict) else None
+            old_data = old(path) if path not in managed and isinstance(old_hash, str) else None
+            same = old_data is not None and sha256(old_data) == old_hash
+        elif WORKFLOW_PATH.fullmatch(path):  # upgrade may swap it for the tag's, but a workflow is the owner's to merge
+            return f"{path}: workflow는 upgrade 예외에 들지 않는다. 소유자가 병합한다"
         else:
             same = False
         if not same:
@@ -1962,7 +1918,7 @@ def preflight(repo, number, remote):
         if "REVIEW.md" in paths and set(patterns) - set(sensitive_patterns(new("REVIEW.md"))):
             reasons.append("「민감한 파일」 경로를 지웠다: REVIEW.md")
         exceptions = []
-        if reasons and ".baseline/baseline.json" in paths:
+        if reasons and not links and ".baseline/baseline.json" in paths:
             exceptions.append(("upgrade", upgrade_problem(paths, old, new, repo)))
         if reasons and pr["user"]["login"] == BOT:
             exceptions.append(("Dependabot", dependabot_problem(repo, pr, fork, files)))
