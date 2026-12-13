@@ -12,6 +12,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         [arg] if arg == "--enable-local-ai" => SubscriptionAi::for_local_development(),
         _ => return Err("usage: development-ai [--enable-local-ai]; JSON input on stdin".into()),
     };
+    tracing_subscriber::fmt()
+        .with_env_filter("smallnext_api::development_ai=warn")
+        .with_writer(std::io::stderr)
+        .init();
     let mut bytes = Vec::new();
     std::io::stdin()
         .take(32 * 1024 + 1)
