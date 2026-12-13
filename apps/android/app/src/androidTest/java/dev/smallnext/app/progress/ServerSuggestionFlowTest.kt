@@ -6,9 +6,11 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import dev.smallnext.app.data.AppDatabase
 import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -318,8 +320,9 @@ class ServerSuggestionFlowTest {
                 databases.clear()
                 context.deleteDatabase(name)
                 val requests = CopyOnWriteArrayList<Pair<String, JsonObject>>()
-                // 새 정보 요청을 붙잡아 두 번째 다시 시도가 항상 대기 중에 불리게 한다(#522).
-                val gate = CountDownLatch(1)
+                val label = "$kind/$mode"
+                val requestArrived = CountDownLatch(1)
+                val releaseResponse = CountDownLatch(1)
                 val transport = Interceptor { chain ->
                     val body = Buffer().also { chain.request().body?.writeTo(it) }.readUtf8()
                     val input = JsonParser.parseString(body).asJsonObject["input"].asJsonObject
@@ -328,7 +331,12 @@ class ServerSuggestionFlowTest {
                     val target = input["request_kind"].asString == kind.raw
                     val answered = "행동 요청에서 이미 답한 질문: $question / 답: $answer" in available
                     val supplemented = fact in available
-                    if (supplemented && target) gate.await()
+                    if (supplemented && target) {
+                        requestArrived.countDown()
+                        if (!releaseResponse.await(10, TimeUnit.SECONDS)) {
+                            throw SocketTimeoutException("$label: test did not release the new-information response")
+                        }
+                    }
                     if (supplemented && target && mode == "connection") throw SocketException("Connection reset")
                     val data = JsonObject().apply {
                         if (supplemented && target && mode == "rejected") {
@@ -351,7 +359,6 @@ class ServerSuggestionFlowTest {
                     }.toString()
                     Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK").body(data.toResponseBody()).build()
                 }
-                val label = "$kind/$mode"
                 val flow = makeFlow(transport)
                 startGoal(flow, "과거 경력 사실 정리")
                 if (kind != SuggestionKind.FIRST_ACTION) {
@@ -372,10 +379,15 @@ class ServerSuggestionFlowTest {
                 flow.confirmSupplementalContext(InsufficientInfoFixture.SUPPLEMENTAL_CONFIRMED, goalId)
                 flow.updateSupplementalDraft("전송하지 않는 초안", goalId)
                 val reopened = makeFlow(transport)
-                assertEquals(label, before, requests.size)
-                reopened.retrySuggestion()
-                reopened.retrySuggestion()
-                gate.countDown()
+                try {
+                    assertEquals(label, before, requests.size)
+                    reopened.retrySuggestion()
+                    assertTrue("$label: new-information request did not arrive", requestArrived.await(10, TimeUnit.SECONDS))
+                    assertTrue(label, reopened.state.value.screen.isWaitingForSuggestion)
+                    reopened.retrySuggestion()
+                } finally {
+                    releaseResponse.countDown()
+                }
                 reopened.awaitSuggestion()
                 assertEquals(label, before + 1, requests.size)
                 val input = requests.last().second
