@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- PROTOTYPE (#528): 버릴 시안. 실행 화면 하나를 공유하고 세계 렌더러만 바꾼다. #firefly|#stars|#line, 스크롤 목표 시트는 #firefly-sheet -->
+<!-- PROTOTYPE (#528, #534): 버릴 시안. 실행 화면 하나를 공유하고 세계 렌더러만 바꾼다. #firefly|#stars|#line, 스크롤 목표 시트는 #firefly-sheet. 밝은 모드 후보는 #light-night|#light-day|#light-dusk (+ -sheet) -->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
@@ -15,8 +15,8 @@ body{display:flex;flex-direction:column;align-items:center;justify-content:cente
 @media (min-width:600px){#phone{width:390px;height:min(820px,calc(100dvh - 90px));border-radius:36px;box-shadow:0 30px 60px -20px #000c}}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 header{position:absolute;top:0;left:0;right:0;height:60px;padding:14px 20px 0;display:flex;justify-content:space-between;align-items:center;z-index:2}
-header button{font:600 15px/1 inherit;color:var(--fg);background:none;border:0;min-height:44px;padding:0 4px}
-#count{font:500 14px/1 inherit;color:var(--sub);font-variant-numeric:tabular-nums}
+header button{font:600 15px/1 inherit;color:var(--hfg,var(--fg));background:none;border:0;min-height:44px;padding:0 4px}
+#count{font:500 14px/1 inherit;color:var(--hsub,var(--sub));font-variant-numeric:tabular-nums}
 #act{position:absolute;left:24px;right:24px;top:52%;z-index:2}
 #actText{word-break:keep-all;font:700 28px/1.38 "AppleMyungjo","Noto Serif KR","Noto Serif CJK KR",serif;letter-spacing:-.01em;color:var(--fg);text-shadow:var(--glow);transition:opacity .18s}
 #actText.quiet{text-shadow:none;font-size:24px;color:var(--fg)}
@@ -30,7 +30,7 @@ nav#bar button{min-height:52px;border-radius:14px;font:600 16px inherit;flex:1;b
 nav#bar #done{flex:1.6;background:var(--pri);color:var(--pri-fg);border-color:transparent}
 nav#bar button:disabled{opacity:.4}
 button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#hap{position:absolute;top:62px;left:50%;transform:translateX(-50%);font-size:12px;padding:6px 10px;border-radius:99px;background:var(--chip);color:var(--fg);opacity:0;transition:opacity .2s;z-index:3;white-space:nowrap}
+#hap{position:absolute;top:62px;left:50%;transform:translateX(-50%);font-size:12px;padding:6px 10px;border-radius:99px;background:var(--chip);color:var(--chipfg,var(--fg));opacity:0;transition:opacity .2s;z-index:3;white-space:nowrap}
 #hap.on{opacity:1}
 #sheet{position:absolute;left:0;right:0;bottom:0;background:var(--sheet);color:var(--fg);border-radius:22px 22px 0 0;padding:24px 24px 40px;transform:translateY(105%);transition:transform .25s cubic-bezier(.2,.8,.2,1);z-index:4}
 #sheet.open{transform:none}
@@ -63,7 +63,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #laterList li{padding:12px 0;font-size:16px;line-height:1.45;word-break:keep-all}
 .danger{margin-top:40px;display:flex;flex-direction:column;gap:8px}
 .danger button{min-height:52px;border-radius:14px;border:1px solid var(--line);background:none;color:var(--fg);font:600 16px inherit}
-.danger .del{color:#ffaa9c;border-color:#7a4a43}
+.danger .del{color:var(--danger,#ffaa9c);border-color:var(--danger,#7a4a43)}
 .foot{margin-top:28px;font-size:13px;line-height:1.55;color:var(--sub)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 #proto{height:var(--proto);width:100%;max-width:560px;display:flex;align-items:center;gap:6px;padding:0 8px;overflow-x:auto;color:#ddd;font-size:13px}
@@ -73,6 +73,13 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /* worlds */
 .firefly{--bg:#0b130f;--fg:#eef1e2;--sub:#a9b3a0;--pri:#d9f26b;--pri-fg:#0b130f;--line:#5d6b5c;--accent:#d9f26b;--chip:#1e2a22;--sheet:#131d17;--glow:0 0 18px rgba(217,242,107,.28)}
 .stars{--bg:#080c26;--fg:#f1f0ff;--sub:#a7abd0;--pri:#f6e7b0;--pri-fg:#0b1030;--line:#5a5f8e;--accent:#f6e7b0;--chip:#1a2150;--sheet:#11173d;--glow:0 0 16px rgba(246,231,176,.25)}
+/* #534 밝은 모드 후보. 늘 밤(night)은 .firefly 그대로. 낮(day)은 DESIGN.md 밝은 토큰, 해 질 녘(dusk)은 병 쪽만 하늘 */
+.firefly.th-day{--bg:#F6F7F9;--fg:#101828;--sub:#4B5365;--pri:#101828;--pri-fg:#F6F7F9;--line:#767C8C;--accent:#101828;--chip:#E9EBF0;--sheet:#FFFFFF;--glow:none;--danger:#B42318}
+.firefly.th-dusk{--bg:#F4EEE6;--fg:#1C1A24;--sub:#564E5C;--hfg:#F3EEF6;--hsub:#CFC5DA;--pri:#1C1A24;--pri-fg:#F4EEE6;--line:#7A7280;--accent:#1C1A24;--chip:#2C2740;--chipfg:#F3EEF6;--sheet:#FFFBF6;--glow:none;--danger:#B42318}
+.th-day .lamp.lit{background:#FFD84D;box-shadow:0 0 0 1.5px #101828}
+.th-dusk .lamp.lit{background:#F2A93B;box-shadow:0 0 0 1.5px #1C1A24}
+body.lightdev{background:#dfe1e6}
+.th-dusk header button:focus-visible{outline-color:var(--hfg)}
 .line{--bg:#f2efe7;--fg:#16171b;--sub:#575a63;--pri:#16171b;--pri-fg:#f2efe7;--line:#7a7d86;--accent:#d8402a;--chip:#e2ddd0;--sheet:#fbf9f3;--glow:none}
 </style>
 </head>
@@ -109,7 +116,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         <h3 id="laterH">나중에 할 행동</h3>
         <ul id="laterList" aria-labelledby="laterH"></ul>
         <div class="danger"><button id="stopGoal">목표 중단</button><button class="del" id="delGoal">목표 삭제</button></div>
-        <p class="foot">이 목표와 기록은 시안용 예시입니다. 병에 반딧불이를 담는 규칙은 「실행 화면에 최종 목표를 보여 줄까?」의 권장안을 따랐고, 아직 정하지 않았습니다.</p>
+        <p class="foot">이 목표와 기록은 시안용 예시입니다. 병에 반딧불이를 담는 규칙은 「실행 화면에 최종 목표를 보여 줄까?」의 해결 댓글을 따랐습니다.</p>
       </div>
     </div>
   </div>
@@ -119,6 +126,9 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   <button data-w="firefly">반딧불이 병</button>
   <button data-w="stars">별자리</button>
   <button data-w="line">노선도</button>
+  <button data-w="firefly" data-t="night">밝은 모드 A · 늘 밤</button>
+  <button data-w="firefly" data-t="day">B · 낮</button>
+  <button data-w="firefly" data-t="dusk">C · 해 질 녘</button>
   <label><input type="checkbox" id="rm"> 모션 줄이기</label>
   <button id="holdWait" aria-pressed="false">AI 대기 붙잡기</button>
   <button id="reset">처음부터</button>
@@ -138,8 +148,10 @@ const PAST=[['친구에게 10월 목표 말하기','12월 12일'],['동네 공�
  ['뛸 시간을 아침 7시로 정하기','12월 5일'],['스트레칭 영상 하나 저장하기','12월 4일'],['운동화 사이즈 확인하기','12월 3일'],['지금 1km를 걷는 시간 재기','12월 2일'],['달릴 길 하나 정하기','12월 1일']];
 const $=id=>document.getElementById(id);
 const phone=$('phone'),cv=$('cv'),ctx=cv.getContext('2d');
-const [hw,hsub]=((location.hash||'').slice(1)||new URLSearchParams(location.search).get('world')||'').split('-');
-const S={world:['firefly','stars','line'].includes(hw)?hw:'firefly',
+// 해시: #firefly|#stars|#line, #firefly-sheet, 밝은 모드 후보는 #light-night|#light-day|#light-dusk (+ -sheet)
+const HP=((location.hash||'').slice(1)||new URLSearchParams(location.search).get('world')||'').split('-');
+const isL=HP[0]==='light',hw=isL?'firefly':HP[0],hsub=isL?HP[2]:HP[1];
+const S={world:['firefly','stars','line'].includes(hw)?hw:'firefly',light:isL,theme:isL&&['night','day','dusk'].includes(HP[1])?HP[1]:'night',
  rm:matchMedia('(prefers-reduced-motion: reduce)').matches,hold:false};
 function fresh(){Object.assign(S,{queue:ACTIONS.map((_,i)=>i),done:0,births:[],log:[],mode:'action',small:null,held:false,heldT:0,events:[],seed:1});}
 fresh();
@@ -174,37 +186,76 @@ function sampleText(){const el=$('actText'),tn=el.firstChild;if(!tn)return[];
 function dot(x,y,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill()}
 function glow(x,y,r,rgb,a){const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,`rgba(${rgb},${a})`);g.addColorStop(1,`rgba(${rgb},0)`);ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2)}
 
-function jarPath(c,j,alpha){const r=18,nk=j.w*.28,n=j.w*.15;c.strokeStyle=`rgba(220,240,200,${alpha})`;c.lineWidth=1.5;c.beginPath();
+function jarPath(c,j,alpha,rgb){const r=18,nk=j.w*.28,n=j.w*.15;c.strokeStyle=`rgba(${rgb||SK().jar},${alpha})`;c.lineWidth=1.5;c.beginPath();
  c.moveTo(j.x+j.w/2-nk,j.y);c.lineTo(j.x+j.w/2-nk,j.y+n);c.quadraticCurveTo(j.x,j.y+n+6,j.x,j.y+n*2.6);c.lineTo(j.x,j.y+j.h-r);c.quadraticCurveTo(j.x,j.y+j.h,j.x+r,j.y+j.h);
- c.lineTo(j.x+j.w-r,j.y+j.h);c.quadraticCurveTo(j.x+j.w,j.y+j.h,j.x+j.w,j.y+j.h-r);c.lineTo(j.x+j.w,j.y+n*2.6);c.quadraticCurveTo(j.x+j.w,j.y+n+6,j.x+j.w/2+nk,j.y+n);c.lineTo(j.x+j.w/2+nk,j.y);c.stroke();
- c.strokeStyle=`rgba(220,240,200,${alpha*1.5})`;c.beginPath();c.moveTo(j.x+j.w/2-nk-6,j.y-2);c.lineTo(j.x+j.w/2+nk+6,j.y-2);c.stroke()}
-// 병 안 반딧불이 k의 자리: 시드와 시간의 순수 함수
-function roam(j,k,t){const u=.5+.5*Math.sin(t*(.22+.14*rnd(5,k,2))+k*1.3);
- return[j.x+j.w*(.5+.34*Math.sin(t*(.3+.2*rnd(5,k,1))+k*2.1)),j.y+j.h*(.24+.68*u)]}
+ c.lineTo(j.x+j.w-r,j.y+j.h);c.quadraticCurveTo(j.x+j.w,j.y+j.h,j.x+j.w,j.y+j.h-r);c.lineTo(j.x+j.w,j.y+n*2.6);c.quadraticCurveTo(j.x+j.w,j.y+n+6,j.x+j.w/2+nk,j.y+n);c.lineTo(j.x+j.w/2+nk,j.y);const fl=SK().jarFill;if(fl){c.closePath();c.fillStyle=fl;c.fill()}c.stroke();
+ c.beginPath();c.moveTo(j.x+j.w/2-nk-6,j.y-2);c.lineTo(j.x+j.w/2+nk+6,j.y-2);c.stroke()}
+// 병 안 반딧불이 k의 자리: 시드와 시간의 순수 함수. 저불일치 수열로 병 몸통 전체에 고르게 두고 제자리 근처만 맴돈다(#529: 아래부터 쌓이지 않음)
+function roam(j,k,t){const u=(.13+k*.7548776662)%1,v=(.37+k*.5698402910)%1,top=j.y+j.h*.36,bot=j.y+j.h-14;
+ return[j.x+14+(j.w-28)*u+9*Math.sin(t*(.3+.2*rnd(5,k,1))+k*2.1),top+(bot-top)*v+7*Math.sin(t*(.22+.14*rnd(5,k,2))+k*1.3)]}
+
+// ---------- 반딧불이 병의 낮·밤 표현(#534) ----------
+// HZ: 해 질 녘의 지평선 y. 그 위는 하늘(빛), 아래는 땅(잉크 점). 그리는 캔버스마다 그리기 전에 정한다
+let HZ=0;
+function flyGlow(c,x,y,a,fl,rgb,core){const r=22*a;if(r<.5)return;const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,`rgba(${rgb},${.45*fl*a})`);g.addColorStop(1,`rgba(${rgb},0)`);
+ c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2);c.fillStyle=`rgba(${core},${.9*a})`;c.beginPath();c.arc(x,y,2.2*a,0,7);c.fill()}
+// 낮의 반딧불이: 빛 대신 형광 노랑 몸에 먹색 테두리, 반짝일 때만 짧은 빛살 네 개
+function flyInk(c,x,y,a,fl,fill,ink){const r=4*a;if(r<.4)return;c.globalAlpha=a;c.fillStyle=fill;c.strokeStyle=`rgb(${ink})`;c.lineWidth=1.4;c.lineCap='round';
+ c.beginPath();c.arc(x,y,r,0,7);c.fill();c.stroke();const s=clamp((fl-.9)/.1);
+ if(s>0){c.globalAlpha=a*s;c.beginPath();for(let i=0;i<4;i++){const an=.785+i*1.5708,r0=r+3,r1=r0+2+3*s;c.moveTo(x+Math.cos(an)*r0,y+Math.sin(an)*r0);c.lineTo(x+Math.cos(an)*r1,y+Math.sin(an)*r1)}c.stroke()}
+ c.globalAlpha=1}
+function dotC(c,x,y,r,col){c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,7);c.fill()}
+function glowC(c,x,y,r,rgb,a){const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,`rgba(${rgb},${a})`);g.addColorStop(1,`rgba(${rgb},0)`);c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2)}
+const DUSK_SKY=[[0,'#1B1930'],[.65,'#3C2E4D'],[1,'#6A4858']];
+function duskSky(c,w,bottom,t){if(bottom<=0)return;const g=c.createLinearGradient(0,0,0,bottom);DUSK_SKY.forEach(([o,col])=>g.addColorStop(o,col));c.fillStyle=g;c.fillRect(0,0,w,bottom);
+ const b=c.createLinearGradient(0,bottom,0,bottom+12);b.addColorStop(0,'#6A4858');b.addColorStop(1,'rgba(106,72,88,0)');c.fillStyle=b;c.fillRect(0,bottom,w,12);
+ for(let i=0;i<6;i++){const x=w*(.1+.8*rnd(3,i,1))+Math.sin(t*.3+i)*14,y=(bottom-40)*(.2+.75*rnd(3,i,2))+Math.cos(t*.23+i*2)*8;if(y>20)glowC(c,x,y,10,'255,210,120',.08+.07*Math.sin(t*.8+i*1.7))}}
+const duskK=y=>clamp((y-(HZ-18))/16);// 0 하늘, 1 땅
+const SKINS={
+ night:{additive:true,jar:'220,240,200',jarA:.5,
+  bg(c,w,h,t){const g=c.createRadialGradient(w/2,h*.35,10,w/2,h*.4,h*.8);g.addColorStop(0,'#14241a');g.addColorStop(1,'#060a08');c.fillStyle=g;c.fillRect(0,0,w,h);
+   for(let i=0;i<7;i++){const x=w*(.1+.8*rnd(3,i,1))+Math.sin(t*.3+i)*18,y=h*(.15+.75*rnd(3,i,2))+Math.cos(t*.23+i*2)*14;glowC(c,x,y,10,'217,242,107',.08+.08*Math.sin(t*.8+i*1.7))}},
+  jarGlow(c,j){glowC(c,j.x+j.w/2,j.y+j.h*.6,j.w*.9,'217,242,107',.09)},
+  fly(c,x,y,a,fl){flyGlow(c,x,y,a,fl,'217,242,107','250,255,210')},
+  mote(c,x,y,r,a){dotC(c,x,y,r,`rgba(235,250,170,${a})`)},
+  halo(c,x,y,r,a){glowC(c,x,y,r,'217,242,107',a)}},
+ day:{additive:false,jar:'75,83,101',jarA:1,jarFill:'rgba(255,216,77,.16)',
+  bg(c,w,h){c.fillStyle='#F6F7F9';c.fillRect(0,0,w,h)},
+  jarGlow(){},
+  fly(c,x,y,a,fl){flyInk(c,x,y,a,fl,'#FFD84D','16,24,40')},
+  mote(c,x,y,r,a){dotC(c,x,y,r+.2,`rgba(16,24,40,${a})`)},
+  // 빛이 번지는 대신 먹색 고리가 한 번 퍼진다
+  halo(c,x,y,r,a){if(a<=0)return;c.strokeStyle=`rgba(16,24,40,${a})`;c.lineWidth=1.4;c.beginPath();c.arc(x,y,6+r*.5*(1-a),0,7);c.stroke()}},
+ dusk:{additive:false,jar:'236,224,242',jarA:.6,
+  bg(c,w,h,t){c.fillStyle='#F4EEE6';c.fillRect(0,0,w,h);duskSky(c,w,HZ,t)},
+  jarGlow(c,j){glowC(c,j.x+j.w/2,j.y+j.h*.6,j.w*.9,'255,210,120',.08)},
+  fly(c,x,y,a,fl){const k=duskK(y);if(k<1)flyGlow(c,x,y,a*(1-k),fl,'255,206,110','255,246,222');if(k>0)flyInk(c,x,y,a*k,fl,'#F2A93B','28,26,36')},
+  mote(c,x,y,r,a){const k=duskK(y),m=(p,q)=>Math.round(p+(q-p)*k);dotC(c,x,y,r+.2*k,`rgba(${m(255,104)},${m(226,56)},${m(160,10)},${a})`)},
+  halo(c,x,y,r,a){glowC(c,x,y,r,'255,206,110',a)}}};
+const SK=()=>SKINS[S.world==='firefly'?S.theme:'night'];
 const WORLDS={
 // 반딧불이 병: 끝낸 행동이 반딧불이가 되어 목표의 병을 채운다
 firefly:{
  jar(){const s=L.stage,w=Math.min(150,s.w*.45),h=Math.min(190,s.h*.92);return{x:W/2-w/2,y:s.y+s.h-h,w,h}},
  target(k){const j=this.jar();return[j.x+j.w/2,j.y+16]},
- bg(t){const g=ctx.createRadialGradient(W/2,Ht*.35,10,W/2,Ht*.4,Ht*.8);g.addColorStop(0,'#14241a');g.addColorStop(1,'#060a08');ctx.fillStyle=g;ctx.fillRect(0,0,W,Ht);
-  for(let i=0;i<7;i++){const x=W*(.1+.8*rnd(3,i,1))+Math.sin(t*.3+i)*18,y=Ht*(.15+.75*rnd(3,i,2))+Math.cos(t*.23+i*2)*14,a=.08+.08*Math.sin(t*.8+i*1.7);glow(x,y,10,'217,242,107',a)}},
- goal(t){const j=this.jar();
-  // 병 전체의 빛은 완료 수와 상관없이 같다(#528 결정). 반딧불이는 병 전체를 고르게 떠다닌다(#529 권장안, 확정 전)
-  glow(j.x+j.w/2,j.y+j.h*.6,j.w*.9,'217,242,107',.09);jarPath(ctx,j,.32);
-  PAST.map(()=>0).concat(S.births).slice(0,CAP).forEach((b,k)=>{if(t<b)return;const a=eo(clamp((t-b)/.6)),[x,y]=roam(j,k,t);
-   const fl=.7+.3*Math.sin(t*(.6+.4*rnd(5,k,3))+k);glow(x,y,22*a,'217,242,107',.45*fl*a);dot(x,y,2.2*a,`rgba(250,255,210,${.9*a})`)});},
- held(t){const T=L.text,ys=[T.y-6,T.y+T.h*.55];ys.forEach((y,i)=>{const x=W-30-i*16+Math.sin(t*.9+i)*4,a=eo(clamp((t-S.heldT)/.5));glow(x,y+Math.cos(t*.7+i)*4,16,'217,242,107',.45*a);dot(x,y,1.8,'rgba(250,255,210,.9)')})},
- complete(e,t){const p=clamp((t-e.t0)/e.dur),[tx,ty]=this.target();
+ bg(t){SK().bg(ctx,W,Ht,t)},
+ goal(t){const j=this.jar(),k=SK();
+  // 병 전체의 빛은 완료 수와 상관없이 같고, 반딧불이는 병 전체를 고르게 떠다닌다(#529 해결 3번)
+  k.jarGlow(ctx,j);jarPath(ctx,j,k.jarA);
+  PAST.map(()=>0).concat(S.births).slice(0,CAP).forEach((b,i)=>{if(t<b)return;const a=eo(clamp((t-b)/.6)),[x,y]=roam(j,i,t);
+   k.fly(ctx,x,y,a,S.rm?.7:.7+.3*Math.sin(t*(.6+.4*rnd(5,i,3))+i))});},
+ held(t){const T=L.text,a=eo(clamp((t-S.heldT)/.5));[T.y-6,T.y+T.h*.55].forEach((y,i)=>SK().fly(ctx,W-30-i*16+Math.sin(t*.9+i)*4,y+Math.cos(t*.7+i)*4,a*.85,S.rm?.7:.85))},
+ complete(e,t){const p=clamp((t-e.t0)/e.dur),[tx,ty]=this.target(),k=SK();
   e.pts.forEach((s,i)=>{const an=rnd(e.seed,i,1)*6.283,r=18+30*rnd(e.seed,i,2),a=eo(clamp(p/.33)),b=eio(clamp((p-.3)/.7));
    const sx=s[0]+Math.cos(an)*r*a,sy=s[1]+Math.sin(an)*r*a-12*a,bend=(rnd(e.seed,i,3)-.5)*120*Math.sin(b*Math.PI);
-   const x=sx+(tx-sx)*b+bend,y=sy+(ty-sy)*b;dot(x,y,1.5*(1-b*.6)+.3,`rgba(235,250,170,${(1-b*.5)*(1-clamp((p-.92)/.08))})`)});
-  if(p>.85)glow(tx,ty,40,'217,242,107',.5*(1-p)/.15);},
- smaller(e,t){const p=clamp((t-e.t0)/e.dur);e.pts.forEach((s,i)=>{const an=rnd(e.seed,i,1)*6.283,r=10+40*rnd(e.seed,i,2);
-   const x=s[0]+Math.cos(an)*r*eo(p),y=s[1]+Math.sin(an)*r*eo(p);dot(x,y,1.3,`rgba(235,250,170,${1-p})`)})},
+   const x=sx+(tx-sx)*b+bend,y=sy+(ty-sy)*b;k.mote(ctx,x,y,1.5*(1-b*.6)+.3,(1-b*.5)*(1-clamp((p-.92)/.08)))});
+  if(p>.85)k.halo(ctx,tx,ty,40,.5*(1-p)/.15);},
+ smaller(e,t){const p=clamp((t-e.t0)/e.dur),k=SK();e.pts.forEach((s,i)=>{const an=rnd(e.seed,i,1)*6.283,r=10+40*rnd(e.seed,i,2);
+   k.mote(ctx,s[0]+Math.cos(an)*r*eo(p),s[1]+Math.sin(an)*r*eo(p),1.3,1-p)})},
  wait(t){// 행동을 찾아 헤매는 반딧불이 한 마리. 꼬리는 같은 함수를 과거 시각으로 다시 계산한 값
-  const f=u=>[W/2+Math.sin(u*.9)*W*.32+Math.sin(u*2.3)*20,L.act.y+40+Math.sin(u*1.4)*50];
-  for(let k=14;k>=0;k--){const[x,y]=f(t-k*.05);dot(x,y,2.2-k*.12,`rgba(217,242,107,${.5-k*.03})`)}const[x,y]=f(t);glow(x,y,30,'217,242,107',.45+.2*Math.sin(t*2))},
- additive:true},
+  const f=u=>[W/2+Math.sin(u*.9)*W*.32+Math.sin(u*2.3)*20,L.act.y+40+Math.sin(u*1.4)*50],k=SK();
+  for(let i=14;i>=1;i--){const[x,y]=f(t-i*.05);k.mote(ctx,x,y,2.2-i*.12,.5-i*.03)}const[x,y]=f(t);k.fly(ctx,x,y,1,.75+.25*Math.sin(t*2))},
+ get additive(){return SK().additive}},
 
 // 별자리: 끝낸 행동이 별이 되어 목표의 별자리를 잇는다
 stars:{
@@ -260,7 +311,7 @@ line:{
 
 // ---------- 그리기 루프 ----------
 function frame(){const t=S.rm?1e3:now(),w=WORLDS[S.world];
- ctx.globalCompositeOperation='source-over';w.bg(S.rm?0:t);ctx.globalCompositeOperation=w.additive?'lighter':'source-over';
+ HZ=L.act.y-14;ctx.globalCompositeOperation='source-over';w.bg(S.rm?0:t);ctx.globalCompositeOperation=w.additive?'lighter':'source-over';
  w.goal(S.rm?1e9:t);if(S.held)w.held(S.rm?1e9:t);
  if(!S.rm){if(S.mode==='wait')w.wait(t);S.events=S.events.filter(e=>t-e.t0<e.dur);S.events.forEach(e=>w[e.kind](e,t))}
  requestAnimationFrame(frame)}
@@ -302,9 +353,10 @@ $('goalBtn').onclick=()=>{if(S.world==='firefly'){openGS();return}$('sheet').cla
 $('sheetClose').onclick=()=>{$('sheet').classList.remove('open');$('goalBtn').focus()};
 
 // ---------- 시안 조작 ----------
-function setWorld(w){S.world=w;phone.className=w;counts();document.querySelectorAll('#proto [data-w]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w===w));
- try{history.replaceState(null,'','#'+w)}catch(_){}}
-document.querySelectorAll('#proto [data-w]').forEach(b=>b.onclick=()=>setWorld(b.dataset.w));
+function setWorld(w,theme,light){S.world=w;S.theme=theme||'night';S.light=!!light;phone.className=w+' th-'+S.theme;document.body.classList.toggle('lightdev',S.light);counts();
+ document.querySelectorAll('#proto [data-w]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w===w&&(b.dataset.t||'')===(S.light?S.theme:'')));
+ try{history.replaceState(null,'',S.light?'#light-'+S.theme:'#'+w)}catch(_){}}
+document.querySelectorAll('#proto [data-w]').forEach(b=>b.onclick=()=>setWorld(b.dataset.w,b.dataset.t,!!b.dataset.t));
 $('rm').checked=S.rm;$('rm').onchange=e=>{S.rm=e.target.checked;S.events=[];if(S.rm)S.births=S.births.map(()=>0)};
 $('holdWait').onclick=e=>{S.hold=!S.hold;e.currentTarget.setAttribute('aria-pressed',S.hold);if(S.hold&&S.mode==='action'&&cur()){S.mode='done';setBtns(false);startWait()}};
 $('reset').onclick=()=>{fresh();$('note').hidden=true;counts();show(true)};
@@ -331,9 +383,11 @@ function gsFrame(){if(!G.open)return;requestAnimationFrame(gsFrame);
  const st=sc.scrollTop,vh=sc.clientHeight,t=S.rm?40:now(),dt=G.lt?Math.min(1/30,t-G.lt):0;G.lt=t;
  // 병은 내용보다 느리게 올라가며(시차) 작아지고 흐려진다. 진행률 표시가 아니라 머리 장식이 접히는 것
  const col=clamp(st/240),jw=136*(1-.22*col),jh=176*(1-.22*col),j={x:gw/2-jw/2,y:16-st*.45+8*col,w:jw,h:jh},ja=1-clamp(st/150);
- gx.globalCompositeOperation='lighter';
- {const g=gx.createRadialGradient(j.x+j.w/2,j.y+j.h*.6,0,j.x+j.w/2,j.y+j.h*.6,j.w);g.addColorStop(0,`rgba(217,242,107,${.08*ja})`);g.addColorStop(1,'rgba(217,242,107,0)');gx.fillStyle=g;gx.fillRect(j.x-j.w,j.y-j.h*.4,j.w*3,j.h*2)}
- gx.globalCompositeOperation='source-over';jarPath(gx,j,.32*ja);gx.globalCompositeOperation='lighter';
+ const K=SK(),add=K.additive?'lighter':'source-over';
+ // 해 질 녘: 병 뒤 하늘은 내용과 같이 올라간다(하늘 위에 먹색 글자가 오지 않게). 그 아래 기록 줄은 땅 쪽 표현으로 그린다
+ HZ=S.theme==='dusk'?206-st:-1e9;if(S.theme==='dusk')duskSky(gx,gw,HZ,t);
+ gx.globalCompositeOperation=add;gx.globalAlpha=ja;K.jarGlow(gx,j);gx.globalAlpha=1;
+ gx.globalCompositeOperation='source-over';gx.globalAlpha=ja;jarPath(gx,j,K.jarA);gx.globalAlpha=1;gx.globalCompositeOperation=add;
  const jc={...j,y:j.y+st},lis=[...$('recs').children].slice(0,CAP),n=lis.length;
  const rects=lis.map(li=>li.firstChild.getBoundingClientRect());// 먼저 모두 읽고 나중에 쓴다: 줄마다 강제 레이아웃을 막는다
  if(G.rmDrawn!==S.rm){G.rmDrawn=S.rm;lis.forEach((li,k)=>{li.firstChild.classList.toggle('lit',S.rm);li.firstChild.style.setProperty('--a',(.5*(1-.45*(n>1?k/(n-1):0))).toFixed(2))})}
@@ -347,13 +401,13 @@ function gsFrame(){if(!G.open)return;requestAnimationFrame(gsFrame);
    const tx=f.rel?lx+Math.sin(t*.9+k)*1.5:hx,ty=f.rel?lsy+st+Math.cos(t*.7+k)*1.5:hy,w=f.rel?6.5:5,z=.85;
    f.vx+=((tx-f.x)*w*w-2*z*w*f.vx)*dt;f.vy+=((ty-f.y)*w*w-2*z*w*f.vy)*dt;f.x+=f.vx*dt;f.y+=f.vy*dt}
   const x=f.x,y=f.y-st;if(y<-30||y>gh+30)return;
-  const a=(1-.45*(n>1?k/(n-1):0))*(f.rel?1:Math.max(ja,.15)),fl=S.rm?1:.85+.15*Math.sin(t*(.6+.4*rnd(5,k,3))+k);
-  const g=gx.createRadialGradient(x,y,0,x,y,20);g.addColorStop(0,`rgba(217,242,107,${.5*a*fl})`);g.addColorStop(1,'rgba(217,242,107,0)');gx.fillStyle=g;gx.fillRect(x-20,y-20,40,40);
-  gx.fillStyle=`rgba(250,255,210,${.95*a})`;gx.beginPath();gx.arc(x,y,2.3,0,7);gx.fill()});
+  const a=(1-.45*(n>1?k/(n-1):0))*(f.rel?1:Math.max(ja,.15)),fl=S.rm?.8:.8+.2*Math.sin(t*(.6+.4*rnd(5,k,3))+k);
+  K.fly(gx,x,y,a,fl)});
  gx.globalCompositeOperation='source-over'}
 
-setWorld(S.world);counts();show(false);layout();requestAnimationFrame(frame);
+setWorld(S.world,S.theme,S.light);counts();show(false);layout();requestAnimationFrame(frame);
 if(hsub==='sheet'&&S.world==='firefly')openGS();
+addEventListener('hashchange',()=>location.reload());// 주소창에서 해시만 바꿔도 그 후보로 연다
 </script>
 </body>
 </html>
