@@ -24,7 +24,7 @@ import tempfile
 import time
 from urllib.parse import quote
 
-VERSION = "2.13.2"
+VERSION = "2.13.3"
 START, END = b"<!-- baseline:start -->\n", b"<!-- baseline:end -->\n"
 ENV_IGNORE = (".env", ".env.*", "!.env.example", "*.pem", "*.key", "*.p12")  # the v1 core gitignore had the same
 ENV_SAMPLES = (".env", ".env.local", "a.pem", "a.key", "a.p12")
@@ -64,9 +64,9 @@ OLD_ASK = (
 # lines at the top, seed_sha256 everything (written only when missing, never checked or upgraded).
 MANAGED = {
     ".gitattributes": {"prefix_sha256": "f01ccd20df59eeae0218ed8481f7f5674731d2f9ff22a8c0b7f0193359bc3f8b"},
-    "AGENTS.md": {"block_sha256": "59d6e4ff9e36f18b8d943edea71296dabe216397bc5292057a1cc3cdef46356e"},
+    "AGENTS.md": {"block_sha256": "c71e1bc549d49a25630d0c73894af19ffe7be495c03686c08c5ed056dabc8700"},
     "CLAUDE.md": {"sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"},
-    "REVIEW.md": {"block_sha256": "3604385a7a3891473bfd660fe048327b6da7c754e0f71bd91338df4ff031348d"},
+    "REVIEW.md": {"block_sha256": "0b57fb2d13ead35645e809881e928be552765c4056ed8b6bb5efb72263c1fcd6"},
     ".github/pull_request_template.md": {"sha256": "4412728e802ba79206836f74111ad2832fc6cbfddac4322375cf1cbd64eddca2"},
     ".claude/hooks/allow_enqueue.py": {"sha256": "3ae75d0eed6fa26a512c1dc891a7d76120bd0bec86881fde3a13a6d8daa6aae4"},
     ".claude/hooks/check.py": {"sha256": "6b27ea25423c46e4cd0acd2510b7b4b1d0ee6ae6f38f8f4307a37ce6b1b3b758"},
@@ -882,10 +882,10 @@ MANAGED = {
 # The github profile's workflows of this version: consumer path -> sha256 of github/<name>. Not managed: check
 # does not need them. upgrade swaps a copy that still has these bytes for the tag's. test_baseline.py keeps them equal to github/.
 WORKFLOWS = {
-    ".github/workflows/ci.yml": "6229ea7a8b20d88e2994de08b62ee883faa25bdcae875e377fd06029541e36ae",
-    ".github/workflows/claude-review.yml": "9ed50ec028576a122712a11b7d1ec9cc8cac4784aad5687c81983c4351afb290",
-    ".github/workflows/enqueue.yml": "a18a52b1656853f6867977bbbeec62060817fc59534fb0fa9b9b04c05c05b59a",
-    ".github/workflows/merge-queue-dequeued.yml": "dca6ba80029981e7180476b2b35a22b46dce3f3834f2480496ecc47afbe365b6",
+    ".github/workflows/ci.yml": "c38fcd970d47fa11437a188dabaf49298f56adcd21aeb57e1b2b5f34a98fa381",
+    ".github/workflows/claude-review.yml": "6b8bff12dae8e860f97b7cbd6c986dddf67b7b4d7252cf7eb9166079d4bdf23d",
+    ".github/workflows/enqueue.yml": "57ee176b7a481d985763e1ada9f423650a4ee0d15227eacf6f43aaf087ce8818",
+    ".github/workflows/merge-queue-dequeued.yml": "23ddfd21c213159c134467d4e64aa4df33203cf62e2a9f34347e581df6ebc096",
 }
 SKILLS = ".claude/skills/"  # skill copies: managed files whose source is skills/ (skills-bump)
 # Codex, Antigravity and Gemini CLI read skills from .agents/skills/, not .claude/skills/. One link keeps one copy.
@@ -952,7 +952,7 @@ ENQUEUE_MARK = "<!-- baseline-enqueue:{id} result={result} -->"
 ENQUEUE_REPLY = re.compile(r"<!-- baseline-enqueue:(\d+) result=(queued|refused|error) -->\n?(.*)", re.DOTALL)
 ENQUEUE_RESULTS = {"queued": 0, "refused": 1, "error": 2}
 ACTIONS_BOT = "github-actions[bot]"
-CLOUD_WAIT, CLOUD_POLL = 100, 5  # seconds to wait for the workflow's reply, and between looks (under an agent shell's 120 s limit)
+CLOUD_WAIT, CLOUD_POLL = 100, 10  # seconds to wait for the workflow's reply, and between looks (under an agent shell's 120 s limit)
 PASSED = {"success", "neutral", "skipped"}
 PR_QUERY = ("query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest("
             "number:$number){id body createdAt userContentEdits(last:100){nodes{editedAt editor{__typename}}} "
@@ -1836,9 +1836,9 @@ def anonymous_api(path, accept):
         return 1, b"", f"토큰 없이: {error}".encode()
 
 
-def pages(path, key=None):
-    """Every item of a paginated REST list (key: the list inside an object response)."""
-    items, page = [], 1
+def pages(path, key=None, page=1):
+    """Every item of a paginated REST list (key: the list inside an object response), from page on."""
+    items = []
     while True:
         data = gh_api(f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}")
         chunk = data.get(key) if key else data
@@ -1851,13 +1851,32 @@ def pages(path, key=None):
 
 
 def contents(repo, rel, ref):
-    if repo == BASELINE_REPO and ref in GIT_TAGS:  # the tag was read over git: so are its files
-        run = bare_git(GIT_TAGS[ref], "cat-file", "blob", f"{ref}:{rel}", check=False)
-        if run.returncode:
+    if (repo, ref) in GIT_TREES:  # the commit was read over git (git_files): so are its files
+        git_dir, tree = GIT_TREES[repo, ref]
+        if rel not in tree:
             return None
-        if len(run.stdout) > MAX_READ:
-            raise OSError(f"{rel}: {MAX_READ}바이트를 넘는다")
-        return run.stdout
+        mode, oid = tree[rel]
+        if mode in ("100644", "100755"):  # REST follows a symlink, so a link (or a folder) still goes there
+            sizes = GIT_SIZES.get((repo, ref), {})
+            if oid in sizes:
+                if sizes[oid] is None:
+                    parent = rel.rpartition("/")[0]
+                    sizes.update(tree_blob_sizes(repo, tree[parent][1] if parent else ref))
+                    if sizes[oid] is None:
+                        raise OSError(f"{rel}: 크기를 확인하지 못했다")
+                if sizes[oid] > MAX_READ:
+                    raise OSError(f"{rel}: {MAX_READ}바이트를 넘는다")
+            try:
+                size = bare_git(git_dir, "cat-file", "-s", oid, repo=repo)
+            except OSError:
+                size = None
+            if size is not None:
+                if int(size.stdout) > MAX_READ:
+                    raise OSError(f"{rel}: {MAX_READ}바이트를 넘는다")
+                try:
+                    return bare_git(git_dir, "cat-file", "blob", oid, repo=repo).stdout
+                except OSError:
+                    pass  # The object could not be read. Use the same REST fallback as for a missing object.
     return gh_api(f"repos/{repo}/contents/{quote(rel)}?ref={quote(ref)}", raw=True)
 
 
@@ -1981,20 +2000,120 @@ def replace_block(data, inner):
     return b"".join(lines[:start + 1]) + inner + b"".join(lines[end:])
 
 
-GIT_TAGS = {}  # commit SHA -> bare clone of BASELINE_REPO that holds it (set by git_tag)
+GIT_TREES = {}  # (repo, commit SHA) -> (bare repo that holds it, {path: (mode, object SHA)}); see git_files
+GIT_DIRS = {}  # (GIT_HOST, repo) -> the bare repo git_files fetches its commits into
+GIT_SIZES = {}  # (repo, head SHA) -> {blob SHA: REST size or None if still unknown}
 
 
-def bare_git(git_dir, *args, check=True):
-    """git in a bare repo with no login or prompt: the public repo needs none."""
+def bare_git(git_dir, *args, check=True, stdin=None, repo=BASELINE_REPO, config=()):
+    """git in a bare repo with no prompt. BASELINE_REPO is public and gets no login. Another repo can be private:
+    git asks gh for a login only when GitHub answers 401, so a public one still goes without a token (#175)."""
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_LITERAL_PATHSPECS="1")
-    try:  # credential.helper= : an empty list, so no token or login goes with the request
-        run = subprocess.run(["git", "-c", "credential.helper=", "--git-dir", git_dir, *args],
-                             capture_output=True, env=env, timeout=120)
+    login = [] if repo == BASELINE_REPO else ["-c", "credential.helper=!gh auth git-credential"]
+    try:  # credential.helper= : an empty list, so no other helper's token or login goes with the request
+        run = subprocess.run(["git", "-c", "credential.helper=", *login, *config, "--git-dir", git_dir, *args],
+                             input=stdin, capture_output=True, env=env, timeout=120)
     except subprocess.TimeoutExpired as error:
         raise OSError(f"git {args[0]}: 120초 안에 끝나지 않았다") from error
     if check and run.returncode:
-        raise OSError(f"git {args[0]} {BASELINE_REPO}: {run.stderr.decode('utf-8', 'replace').strip()}")
+        raise OSError(f"git {args[0]} {repo}: {run.stderr.decode('utf-8', 'replace').strip()}")
     return run
+
+
+def git_tree(git_dir, sha, repo):
+    """{path: (mode, object SHA)} of every file and folder in commit sha. Reads no blob."""
+    listing = bare_git(git_dir, "ls-tree", "-r", "-t", "-z", sha, repo=repo).stdout.decode("utf-8", "surrogateescape")
+    tree = {}
+    for record in filter(None, listing.split("\0")):
+        meta, path = record.split("\t", 1)
+        mode, _, oid = meta.split(" ")
+        tree[path] = (mode, oid)
+    return tree
+
+
+def repo_git_dir(repo):
+    """The bare repo git_files and git_changes fetch repo into, made on first use."""
+    if (GIT_HOST, repo) not in GIT_DIRS:
+        import atexit
+        git_dir = tempfile.mkdtemp(prefix="baseline-read-")
+        atexit.register(shutil.rmtree, git_dir, True)
+        bare_git(git_dir, "init", "-q", "--bare", repo=repo)
+        bare_git(git_dir, "remote", "add", "origin", f"{GIT_HOST}/{repo}.git", repo=repo)
+        GIT_DIRS[GIT_HOST, repo] = git_dir
+    return GIT_DIRS[GIT_HOST, repo]
+
+
+def git_changes(repo, base, head):
+    """(paths, names, commit count) of a PR over git, or None when git cannot read it (REST then). paths: what the diff
+    base...head changes, as the PR's file list. names adds every path a commit in base..head touches, so a .env
+    added and then renamed inside the PR shows too. --no-renames lists a rename's old and new names, as REST does.
+    shortcut: fetches every commit and tree (no blob) for the merge base and the log; cheap for small repos.
+    Fetch only base..head (refs/pull/<n>/head with a depth) if a long history makes this slow."""
+    if not (SHA_RE.fullmatch(base) and SHA_RE.fullmatch(head)):  # never read as an option
+        return None
+    try:
+        git_dir = repo_git_dir(repo)
+        bare_git(git_dir, "fetch", "-q", "--no-tags", "--filter=blob:none", "origin", base, head, repo=repo)
+        listed = lambda *args: set(bare_git(git_dir, *args, repo=repo).stdout.decode(  # noqa: E731
+            "utf-8", "surrogateescape").split("\0")) - {""}
+        # --ignore-submodules=none: a user's diff.ignoreSubmodules must not hide a submodule change
+        paths = listed("diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", f"{base}...{head}")
+        count = int(bare_git(git_dir, "rev-list", "--count", f"{base}..{head}", repo=repo).stdout)
+        return paths, paths | listed("log", "--name-only", "--no-renames", "--ignore-submodules=none",
+                                     "--diff-merges=first-parent", "-z", "--format=", f"{base}..{head}"), count
+    except OSError as error:
+        print(f"{repo}: PR 변경을 git으로 읽지 못해 REST로 읽는다: {error}", file=sys.stderr)
+        return None
+
+
+def tree_blob_sizes(repo, sha, recursive=False):
+    path = f"repos/{repo}/git/trees/{sha}" + ("?recursive=1" if recursive else "")
+    try:
+        response = gh_api(path)
+    except ValueError as error:
+        raise OSError(f"{path}: 트리를 읽지 못했다") from error
+    if not isinstance(response, dict) or not isinstance(response.get("tree"), list):
+        raise OSError(f"{path}: 트리 목록이 아니다")
+    return {e["sha"]: e["size"] for e in response["tree"] if isinstance(e, dict) and e.get("type") == "blob"
+            and isinstance(e.get("sha"), str) and type(e.get("size")) is int and e["size"] >= 0}
+
+
+def git_files(repo, sha, paths=None, limit=False):
+    """Read commit sha of repo over git, so contents() reads its files with no REST call: one fetch of the
+    commit's trees, then one fetch of the blobs of paths (every file when None) not here yet. Reading a blob
+    one by one would fetch it alone, once per file. When git fails, contents() keeps reading over REST.
+    limit: check missing blob sizes against MAX_READ before fetching. If the recursive tree does not give a size,
+    contents() reads the containing tree on demand."""
+    if not re.fullmatch(r"[0-9a-f]{40}", sha or ""):  # a branch name stays on REST; also never read as an option
+        return
+    try:
+        if (repo, sha) not in GIT_TREES:
+            git_dir = repo_git_dir(repo)
+            if bare_git(git_dir, "cat-file", "-e", f"{sha}^{{commit}}", check=False, repo=repo).returncode:
+                bare_git(git_dir, "fetch", "-q", "--no-tags", "--depth=1", "--filter=blob:none", "origin", sha, repo=repo)
+            GIT_TREES[repo, sha] = git_dir, git_tree(git_dir, sha, repo)
+        git_dir, tree = GIT_TREES[repo, sha]
+        if paths == ():  # the caller only needed the tree
+            return
+        if limit:  # keep the size guard even if listing the local objects fails
+            GIT_SIZES[repo, sha] = dict.fromkeys(oid for mode, oid in tree.values() if mode in ("100644", "100755"))
+        # --missing=print lists the blobs not here without fetching them
+        listed = bare_git(git_dir, "rev-list", "--objects", "--no-object-names", "--no-walk", "--missing=print",
+                          sha, repo=repo).stdout.decode("ascii")
+        missing = {line[1:].strip() for line in listed.splitlines() if line.startswith("?")}
+        want = sorted({oid for path, (mode, oid) in tree.items() if oid in missing and (paths is None or path in paths)})
+        if limit:
+            sizes = GIT_SIZES[repo, sha] = dict.fromkeys(missing)
+            if missing:  # contents() may read a blob outside paths
+                sizes.update(tree_blob_sizes(repo, sha, recursive=True))
+                want = [oid for oid in want if sizes.get(oid) is not None and sizes[oid] <= MAX_READ]
+        if want:  # noop: send no commits we have, or GitHub leaves out the blobs the filter left out
+            bare_git(git_dir, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "origin",
+                     "--stdin", stdin="".join(f"{oid}\n" for oid in want).encode(), repo=repo,
+                     config=("-c", "fetch.negotiationAlgorithm=noop"))
+    except OSError as error:
+        problem = "파일을 미리 받지 못했다" if limit else "git으로 읽지 못해 REST로 읽는다"
+        print(f"{repo}@{sha[:7]}: {problem}: {error}", file=sys.stderr)
 
 
 def git_tag(tag):
@@ -2018,7 +2137,7 @@ def git_tag(tag):
         raise OSError(f"태그 {tag}: ls-remote의 커밋 {want}과 받은 커밋 {sha}가 다르다")
     if bare_git(git_dir, "merge-base", "--is-ancestor", sha, "refs/heads/main", check=False).returncode:
         raise OSError(f"태그 {tag}가 {BASELINE_REPO} main에 없는 커밋이다")
-    GIT_TAGS[sha] = git_dir
+    GIT_TREES[BASELINE_REPO, sha] = git_dir, git_tree(git_dir, sha, BASELINE_REPO)
     return sha
 
 
@@ -2055,7 +2174,9 @@ def pristine_block_file(rel, version, want):
     match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version)
     if not match:
         raise OSError(f"{rel}: 판 {version!r}의 원본 관리 블록을 찾지 못했다")
-    data = contents(BASELINE_REPO, repo_rel(rel), tag_commit(TAG.format(version)))
+    path, sha = repo_rel(rel), tag_commit(TAG.format(version))
+    git_files(BASELINE_REPO, sha, {path})
+    data = contents(BASELINE_REPO, path, sha)
     if data is None or digest(data, "block_sha256") != want:
         raise OSError(f"{rel}: 원본 관리 블록을 읽지 못했다")
     return data
@@ -2190,6 +2311,7 @@ def upgrade(root, tag_name):
                     or recorded.get("version") == version):
         raise ValueError("판을 올리지 않는다")
     sha = tag_commit(tag)
+    git_files(BASELINE_REPO, sha)  # every managed file of the tag in one fetch, not one REST call each
     source = contents(BASELINE_REPO, "baseline.py", sha)
     managed = embedded_managed(source) if source is not None else None
     if source is None or managed is None:
@@ -2384,6 +2506,7 @@ def upgrade_problem(paths, old, new, repo=None):
         sha = tag_commit(tag)
     except (OSError, KeyError, TypeError) as error:
         return f"태그 {tag}를 읽지 못했다: {error}"
+    git_files(BASELINE_REPO, sha)
     source = contents(BASELINE_REPO, "baseline.py", sha)
     managed = embedded_managed(source) if source is not None else None
     if managed is None:
@@ -2527,31 +2650,211 @@ def pr_target(pr, remote):
     return repo, pr
 
 
-def preflight(repo, number, remote):
-    """The report, or None when the head or base moved during the run."""
-    pr = gh_api(f"repos/{repo}/pulls/{number}")
-    head, base = pr["head"]["sha"], pr["base"]["sha"]
-    fork = (pr["head"].get("repo") or {}).get("full_name") != pr["base"]["repo"]["full_name"]
-    files = pages(f"repos/{repo}/pulls/{number}/files")
-    commits = pages(f"repos/{repo}/pulls/{number}/commits")
-    if len(files) >= 3000 or len(commits) >= 250:
-        raise OSError("REST가 보여 주는 한도(파일 3000개, 커밋 250개)에 닿아 다 볼 수 없다")
-    paths = {p for f in files for p in (f["filename"], f.get("previous_filename")) if p}
-    names = set(paths)
-    for commit in commits:  # a .env added and renamed inside the PR shows only in its commit
-        changed = pages(f"repos/{repo}/commits/{commit['sha']}", "files")
-        if len(changed) >= 3000:
-            raise OSError(f"커밋 {commit['sha']}의 파일이 REST 한도(3000개)에 닿아 다 볼 수 없다")
-        names |= {p for f in changed for p in (f["filename"], f.get("previous_filename")) if p}
+class PRReads:
+    """The reads a PRSnapshot makes, over the REST and git helpers. Each looks its helper up at call time, so a test
+    that patches gh_api, pages or bare_git still reaches it. Tests pass an in-memory one instead."""
+
+    def get(self, path):
+        return gh_api(path)
+
+    def pages(self, path, *args):
+        return pages(path, *args)
+
+    def changes(self, repo, base, head):
+        return git_changes(repo, base, head)
+
+    def fetch(self, repo, sha, paths, limit=False):
+        git_files(repo, sha, paths, limit=limit)
+
+    def tree(self, repo, sha):
+        """{path: (mode, object SHA)} of a commit git has read, else None."""
+        return GIT_TREES[repo, sha][1] if (repo, sha) in GIT_TREES else None
+
+    def file(self, repo, rel, ref):
+        return contents(repo, rel, ref)
+
+    def log(self, repo, base, head):
+        """{SHA: (parents, [{"filename": path}])} of the commits base..head, as REST's commit reads give them, from the
+        repo git_changes fetched. {} when git cannot read them, so the caller reads each commit over REST.
+        --raw -z puts each path after a `:` record, so a path is never read as a commit line."""
+        git_dir = GIT_DIRS.get((GIT_HOST, repo))
+        if not (git_dir and SHA_RE.fullmatch(base or "") and SHA_RE.fullmatch(head)):  # never read as an option
+            return {}
+        try:
+            out = bare_git(git_dir, "log", "--raw", "--no-renames", "--no-show-signature",
+                           "--ignore-submodules=none", "--diff-merges=first-parent",
+                           "-z", "--format=%H %P", f"{base}..{head}", repo=repo).stdout.decode("utf-8", "surrogateescape")
+        except OSError:
+            return {}
+        found, tokens, i = {}, out.split("\0"), 0
+        while i < len(tokens) and tokens[i]:
+            sha, *parents = tokens[i].split()
+            files, i = [], i + 1
+            while i + 1 < len(tokens) and tokens[i].lstrip("\n").startswith(":"):
+                files.append({"filename": tokens[i + 1]})
+                i += 2
+            found[sha] = parents, files
+        return found
+
+
+PR_READS = PRReads()
+REST_LIMIT = "REST가 보여 주는 한도(파일 3000개, 커밋 250개)에 닿아 다 볼 수 없다"
+
+
+class PRSnapshot:
+    """One pull request as one command reads it (GLOSSARY 「PR 스냅숏」). Each read happens once, on first ask, and is
+    kept. head and base stay as first read; moved() says whether the PR has moved on since. io: the reads (PRReads)."""
+
+    def __init__(self, repo, number, pr=None, io=None):
+        self.repo, self.number, self.io = repo, number, io or PR_READS
+        self.pr = pr or self.io.get(f"repos/{repo}/pulls/{number}")
+        self.head, self.base = self.pr["head"]["sha"], self.pr["base"]["sha"]
+        self.fork = (self.pr["head"].get("repo") or {}).get("full_name") != self.pr["base"]["repo"]["full_name"]
+        self.over_git = None  # changes() sets it: whether git read the changes, so the trees and files are there too
+        self.compared = {}  # reported head -> the compare answer from it to head
+        self._changes = self._files = self._commits = self._count = self._commit_files = self._linked = None
+        self._read, self._logs, self._rest_commits = {}, {}, {}
+
+    def changes(self):
+        """(paths, names): what the diff base...head changes, as the PR's file list, and that plus every path a commit
+        touches, so a .env added and then renamed inside the PR shows too. git first: a fixed number of REST calls,
+        whatever the PR's size. Raises at the REST limits that later reads of the commit list would hit."""
+        if self._changes is None:
+            found = self.io.changes(self.repo, self.base, self.head)
+            self.over_git = bool(found)
+            if found:
+                paths, names, self._count = found
+                if self._count >= 250:  # the REST limit of the commit list that review-status and enqueue read later
+                    raise OSError(REST_LIMIT)
+            else:
+                files = self.files()
+                commits = self._commits = self.io.pages(f"repos/{self.repo}/pulls/{self.number}/commits")
+                if len(files) >= 3000 or len(commits) >= 250:
+                    raise OSError(REST_LIMIT)
+                paths = {p for f in files for p in (f["filename"], f.get("previous_filename")) if p}
+                names = set(paths)
+                self._commit_files = {}
+                for commit in commits:  # a .env added and renamed inside the PR shows only in its commit
+                    sha = commit["sha"]
+                    path = f"repos/{self.repo}/commits/{sha}"
+                    first = self.io.get(f"{path}?per_page=100&page=1")
+                    changed = self._commit_pages(path, first)
+                    if len(changed) >= 3000:
+                        raise OSError(f"커밋 {sha}의 파일이 REST 한도(3000개)에 닿아 다 볼 수 없다")
+                    self._commit_files[sha] = first.get("parents"), changed
+                    names |= {p for f in changed for p in (f["filename"], f.get("previous_filename")) if p}
+            self._changes = paths, names
+        return self._changes
+
+    def files(self):
+        """The PR's file list as REST gives it (at most 3000)."""
+        if self._files is None:
+            self._files = self.io.pages(f"repos/{self.repo}/pulls/{self.number}/files")
+        return self._files
+
+    def commits(self):
+        """The PR's commits over git's count, with the GitHub accounts git does not have: one compare call (which lists
+        up to 250 commits, where pulls/<n>/commits needs a page per 100), falling back to the paged list when compare
+        does not list them all."""
+        if self._commits is None:
+            try:
+                compared = self.io.get(f"repos/{self.repo}/compare/{self.base}...{self.head}")
+            except (OSError, ValueError):
+                compared = {}
+            commits = compared.get("commits") if isinstance(compared, dict) else None
+            if (not isinstance(commits, list) or compared.get("total_commits") != len(commits)
+                    or (self._count is not None and self._count != len(commits))):
+                commits = self.io.pages(f"repos/{self.repo}/pulls/{self.number}/commits")
+            self._commits = commits
+        return self._commits
+
+    def linked(self):
+        """The symlink and submodule paths of base and head. The contents API follows symlinks, so the bytes alone
+        cannot show a link or a submodule. Both sides count: a PR that turns a link into a file changes what the link
+        used to reach."""
+        if self._linked is not None:
+            return self._linked
+        linked = set()
+        for sha in (self.base, self.head):
+            if self.over_git:
+                self.io.fetch(self.repo, sha, ())  # the tree only: no blob yet, as a .env hit reads nothing
+            tree = self.io.tree(self.repo, sha)
+            if tree is not None:
+                linked |= {path for path, (mode, _) in tree.items() if mode in ("120000", "160000")}
+                continue
+            tree = self.io.get(f"repos/{self.repo}/git/trees/{sha}?recursive=1")
+            if tree.get("truncated"):
+                raise OSError("트리가 커서 REST가 다 보여 주지 않는다")
+            linked |= {e["path"] for e in tree["tree"] if e["mode"] in ("120000", "160000")}
+        self._linked = linked
+        return linked
+
+    def prefetch(self, paths):
+        """Fetch paths of base and head in one git fetch each, not one REST call each, when git read the changes.
+        read() reads files outside them on demand."""
+        for sha in (self.base, self.head) if self.over_git else ():
+            self.io.fetch(self.repo, sha, paths, limit=sha == self.head)
+
+    def read(self, ref, rel):
+        """The bytes of rel at ref, or None when it is not there."""
+        if (ref, rel) not in self._read:
+            self._read[ref, rel] = self.io.file(self.repo, rel, ref)
+        return self._read[ref, rel]
+
+    def compare(self, reported):
+        """(The SHAs of the commits from the reviewed head to head, None) or (None, why they cannot stand as POLICY §5
+        exceptions). The compare answer stays in compared."""
+        if not reported or not SHA_RE.fullmatch(reported):
+            return None, "「리뷰한 head」가 40자 SHA가 아니다"
+        if reported == self.head:
+            return None, "「리뷰한 head」가 지금 head다. 뒤 커밋이 없다"
+        if reported not in self.compared:
+            self.compared[reported] = self.io.get(f"repos/{self.repo}/compare/{reported}...{self.head}")
+        compared = self.compared[reported]
+        if compared.get("status") != "ahead":
+            return None, f"「리뷰한 head」가 지금 head의 조상이 아니다({compared.get('status')}). 새 head를 다시 리뷰받는다"
+        commits = [c["sha"] for c in compared.get("commits") or []]
+        if not commits:  # ahead with no commit listed: nothing could stand as the exception, so do not pass it
+            return None, "리뷰한 head 뒤 커밋 목록이 비어 있다"
+        if compared.get("total_commits", len(commits)) > len(commits):  # compare lists at most 250 commits
+            return None, f"리뷰한 head 뒤 커밋 {compared['total_commits']}개를 다 읽지 못했다"
+        return commits, None
+
+    def commit(self, sha, since):
+        """(parents, changed files) of a commit after since: changes()'s REST read, else git log since..head, else REST.
+        A merge's files past the first page are not read: docs_after_review refuses a merge first."""
+        if not self._commit_files and since not in self._logs:
+            self._logs[since] = self.io.log(self.repo, since, self.head)
+        known = self._commit_files or self._logs[since]
+        if sha in known:
+            return known[sha]
+        if sha not in self._rest_commits:
+            path = f"repos/{self.repo}/commits/{sha}"
+            first = self.io.get(f"{path}?per_page=100&page=1")
+            parents = first.get("parents")
+            self._rest_commits[sha] = parents, self._commit_pages(path, first) if len(parents or []) == 1 else first.get("files")
+        return self._rest_commits[sha]
+
+    def _commit_pages(self, path, first):
+        """The changed files of a commit, starting with its already-read first page."""
+        changed = first.get("files")
+        if not isinstance(changed, list):
+            raise ValueError(f"{path}: 파일 목록이 아니다")
+        return changed + self.io.pages(path, "files", 2) if len(changed) >= 100 else changed
+
+    def moved(self, head_only=False):
+        """Read the PR again (pr is then that read) and say whether its head or base is not this snapshot's.
+        head_only: only the head counts, for a write that a base move does not make wrong."""
+        self.pr = self.io.get(f"repos/{self.repo}/pulls/{self.number}")
+        return self.pr["head"]["sha"] != self.head or not head_only and self.pr["base"]["sha"] != self.base
+
+
+def preflight(snap, remote):
+    """The report, or None when the head or base moved during the run. snap.pr is then the PR as last read."""
+    repo, number, pr, head, base, fork = snap.repo, snap.number, snap.pr, snap.head, snap.base, snap.fork
+    paths, names = snap.changes()
     hits, examples = env_file_names(names)
-    # The contents API follows symlinks, so the bytes alone cannot show a link or a submodule.
-    # Both sides count: a PR that turns a link into a file changes what the link used to reach.
-    linked = set()
-    for sha in (base, head):
-        tree = gh_api(f"repos/{repo}/git/trees/{sha}?recursive=1")
-        if tree.get("truncated"):
-            raise OSError("트리가 커서 REST가 다 보여 주지 않는다")
-        linked |= {e["path"] for e in tree["tree"] if e["mode"] in ("120000", "160000")}
+    linked = snap.linked()
     links = sorted({q for p in paths for q in ("/".join(p.split("/")[:i + 1]) for i in range(p.count("/") + 1))
                     if q in linked})
     report = {"pr": int(number), "fork": fork, "head": head, "base": base, "branch": pr["head"]["ref"],
@@ -2560,15 +2863,13 @@ def preflight(repo, number, remote):
               "fetch_argv": None, "diff_argv": None}
     if not hits:
         # Grade inputs come from base: the PR cannot list itself out of the sensitive paths.
-        cache = {}
-
-        def read(ref):
-            def get(rel):
-                if (rel, ref) not in cache:
-                    cache[rel, ref] = contents(repo, rel, ref)
-                return cache[rel, ref]
-            return get
-        old, new = read(base), read(head)
+        # The files grading reads, in one fetch per side, not one REST call each. An asset PR downloads no asset;
+        # contents() reads files outside the batch on demand.
+        read = paths & (set(MANAGED) | {"AGENTS.md"})
+        if ".baseline/baseline.json" in paths:  # what the upgrade exception reads; an asset it stops at is read alone
+            read |= {p for p in paths if p.startswith((".baseline/", ".claude/", ".github/", "docs/agents/"))}
+        snap.prefetch(read | {"REVIEW.md"})  # base: the branch the PR merges into
+        old, new = (lambda rel: snap.read(base, rel)), (lambda rel: snap.read(head, rel))
         patterns = sensitive_patterns(old("REVIEW.md"))
         reasons = [f"민감한 파일: {p}" for p in sorted(paths) if is_sensitive(p, patterns)]
         reasons += [f"symlink·submodule: {p}" for p in links]
@@ -2600,7 +2901,11 @@ def preflight(repo, number, remote):
         if reasons and not links and ".baseline/baseline.json" in paths:
             exceptions.append(("upgrade", upgrade_problem(paths, old, new, repo)))
         if reasons and pr["user"]["login"] == BOT:
-            exceptions.append(("Dependabot", dependabot_problem(repo, pr, fork, files)))
+            files = snap.files()
+            # The exception reads each file's patch from REST, which lists at most 3000: only a list that holds every path counts.
+            listed = {p for f in files for p in (f["filename"], f.get("previous_filename")) if p}
+            exceptions.append(("Dependabot", dependabot_problem(repo, pr, fork, files)
+                               if len(files) < 3000 and paths <= listed else "변경 파일 목록을 다 읽지 못했다(REST 한도 3000개)"))
         passed = [name for name, problem in exceptions if problem is None and not links]
         if passed:
             report["grade"], reasons = "쉬움", [f"{passed[0]} 예외"]
@@ -2615,15 +2920,12 @@ def preflight(repo, number, remote):
         report["fetch_argv"] = ["git", "fetch", "--no-tags", remote, base,
                                 f"+refs/pull/{number}/head:refs/review-preflight/{remote}/pr/{number}"]
         report["diff_argv"] = ["git", "diff", f"{base}...{head}", "--", ".", ":!.env*", ":!**/.env*"]
-    now = gh_api(f"repos/{repo}/pulls/{number}")
-    if now["head"]["sha"] != head or now["base"]["sha"] != base:
-        return None
-    return report
+    return None if snap.moved() else report
 
 
 def cmd_review_preflight(args):
     try:
-        report = preflight(*pr_target(args.pr, args.remote), args.remote)
+        report = preflight(PRSnapshot(*pr_target(args.pr, args.remote)), args.remote)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"review-preflight: 실행 실패: {error}", file=sys.stderr)
         return 2
@@ -2729,11 +3031,17 @@ def required_checks(repo, branch):
     return need
 
 
-def ci_problems(repo, sha, need):
+def sha_checks(repo, sha):
+    """(check runs, commit statuses) of sha: ci_problems and bot_review_runs both read them, so read them once."""
+    return (pages(f"repos/{repo}/commits/{sha}/check-runs?filter=latest", "check_runs"),
+            pages(f"repos/{repo}/commits/{sha}/status", "statuses"))
+
+
+def ci_problems(repo, sha, need, checks=None):
     if not need:
         return ["필수 CI가 정해져 있지 않다"]
-    runs = pages(f"repos/{repo}/commits/{sha}/check-runs?filter=latest", "check_runs")
-    statuses = {s["context"]: s["state"] for s in pages(f"repos/{repo}/commits/{sha}/status", "statuses")}
+    runs, statuses = checks or sha_checks(repo, sha)
+    statuses = {s["context"]: s["state"] for s in statuses}
     problems = []
     for context, app in sorted(need, key=lambda n: (n[0], str(n[1]))):
         mine = [r for r in runs if r["name"] == context and (app in (None, -1) or (r.get("app") or {}).get("id") == app)]
@@ -2802,7 +3110,7 @@ def enqueue_traffic(comment):
                 or (body.startswith("<!-- baseline-enqueue:") and (comment.get("user") or {}).get("login") == ACTIONS_BOT))
 
 
-def external_reviews(repo, number, reported, reviews, settled=frozenset()):
+def external_reviews(repo, number, reported, reviews, settled=frozenset(), comments=None):
     """Reviews and comments written after the review report, or edited by a person after it: nobody judged them.
 
     An edit to a bot's comment does not count: CodeRabbit rewrites its summary comment after every body edit,
@@ -2812,15 +3120,16 @@ def external_reviews(repo, number, reported, reviews, settled=frozenset()):
     not count either, nor a bot review holding only such replies: CodeRabbit answers the reviewer's judgment after
     the report, each answer its own review (#216). A thread's first comment always counts, so resolving a new
     thread does not hide its finding. shortcut: a new finding a bot posts as a reply inside a resolved thread goes
-    unseen; reopen such threads if that happens."""
-    line_comments = pages(f"repos/{repo}/pulls/{number}/comments")
+    unseen; reopen such threads if that happens. comments: (line comments, issue comments) the caller already read."""
+    line_comments, issue_comments = comments or (pages(f"repos/{repo}/pulls/{number}/comments"),
+                                                 pages(f"repos/{repo}/issues/{number}/comments"))
     by_review = {}
     for c in line_comments:
         by_review.setdefault(c.get("pull_request_review_id"), []).append(c.get("id") in settled)
     items = [(r.get("submitted_at"), r) for r in reviews
              if not (is_bot(r.get("user")) and not (r.get("body") or "").strip()  # a review body is a finding
                      and by_review.get(r.get("id")) and all(by_review[r.get("id")]))]
-    for path, found in (("pulls", line_comments), ("issues", pages(f"repos/{repo}/issues/{number}/comments"))):
+    for path, found in (("pulls", line_comments), ("issues", issue_comments)):
         for c in found:
             if is_bot(c.get("user")) and path == "pulls" and c.get("id") in settled:
                 continue
@@ -2859,18 +3168,19 @@ def parse_time(text):
         return None
 
 
-def bot_review_runs(repo, sha):
+def bot_review_runs(repo, sha, checks=None):
     """[(name, state, since)] of the CodeRabbit check runs and commit statuses of sha. state: 진행 중, 통과, 건너뜀, 리뷰 없음, 실패.
 
     A skipped or neutral check (auto review off, rate limit) is not a review: it never counts as 통과."""
     found = []
-    for run in pages(f"repos/{repo}/commits/{sha}/check-runs?filter=latest", "check_runs"):
+    runs, statuses = checks or sha_checks(repo, sha)
+    for run in runs:
         if BOT_REVIEW in (run.get("name") or "").lower():
             found.append((run["name"], "진행 중" if run.get("status") != "completed"
                           else "건너뜀" if run.get("conclusion") == "skipped"
                           else "리뷰 없음" if run.get("conclusion") == "neutral"  # the bot did not review (seen on a rate limit)
                           else "통과" if run.get("conclusion") in PASSED else "실패", parse_time(run.get("started_at"))))
-    for status in pages(f"repos/{repo}/commits/{sha}/status", "statuses"):
+    for status in statuses:
         if BOT_REVIEW in (status.get("context") or "").lower():
             found.append((status["context"], {"pending": "진행 중", "success": "통과"}.get(status.get("state"), "실패"),
                           parse_time(status.get("created_at"))))
@@ -2896,19 +3206,20 @@ def bot_review_requested(comments):
     return any(BOT_REQUEST.search(c.get("body") or "") for c in comments if not is_bot(c.get("user")))
 
 
-def open_review_threads(repo, number):
+def open_review_threads(repo, number, comments=None, node=None):
     """[(first comment id, path, line, login, comment URL)] of the review threads not resolved yet.
 
     The comment text is left out: it is written by anyone and this output is read by an agent."""
     if os.environ.get("CLAUDE_CODE_REMOTE") == "true":  # the proxy blocks GraphQL: its REST route for threads
         resolved = {cid: t["resolved"] for t in gh_api(f"repos/{repo}/pulls/{number}/ccr/review_threads") for cid in t["comment_ids"]}
-    else:
+    else:  # node: PR_QUERY's pullRequest the caller already read
         owner, name = repo.split("/")
-        threads = gh_graphql(PR_QUERY, owner=owner, name=name, number=int(number))["repository"]["pullRequest"]["reviewThreads"]
+        threads = (node or gh_graphql(PR_QUERY, owner=owner, name=name, number=int(number))["repository"]["pullRequest"])["reviewThreads"]
         if threads["totalCount"] > len(threads["nodes"]):  # first:100 only: do not call a PR ready on a partial list
             raise OSError(f"리뷰 스레드가 {threads['totalCount']}개라 처음 {len(threads['nodes'])}개만 읽었다. GitHub 화면에서 본다")
         resolved = {c["databaseId"]: t["isResolved"] for t in threads["nodes"] for c in t["comments"]["nodes"]}
-    firsts = [c for c in pages(f"repos/{repo}/pulls/{number}/comments") if not c.get("in_reply_to_id")]
+    comments = pages(f"repos/{repo}/pulls/{number}/comments") if comments is None else comments
+    firsts = [c for c in comments if not c.get("in_reply_to_id")]
     unknown = [c["id"] for c in firsts if c["id"] not in resolved]
     if unknown:  # a cut-off thread list would count these as resolved: do not call the PR ready on it
         raise OSError(f"스레드 목록에 없는 리뷰 댓글이 {len(unknown)}개다(목록이 잘렸을 수 있다). GitHub 화면에서 본다")
@@ -2923,25 +3234,22 @@ def cmd_review_status(args):
     A bot review that fails, never starts or runs longer than BOT_WAIT never holds the PR (a free plan's limit)."""
     try:
         repo, number = pr_target(args.pr, args.remote)
-        report = preflight(repo, number, args.remote)
+        snap = PRSnapshot(repo, number)
+        report = preflight(snap, args.remote)
         if report is None:
             raise OSError("head나 base가 실행 중에 바뀌었다. 다시 실행한다")
         if report["env_file_hits"]:
             raise OSError("비밀값 파일 이름이 있어 판정하지 않는다")
-        head = report["head"]
-        runs, threads = bot_review_runs(repo, head), open_review_threads(repo, number)
-        ci = ci_problems(repo, head, required_checks(repo, report["base_branch"]))
-        pr = gh_api(f"repos/{repo}/pulls/{number}")  # the head must still be the one everything above was read at
-        if pr["head"]["sha"] != head:
-            raise OSError(f"실행 중에 head가 {pr['head']['sha']}로 바뀌었다. 다시 실행한다")
-        if pr["base"]["ref"] != report["base_branch"] or pr["base"]["sha"] != report["base"]:
-            raise OSError(f"실행 중에 base가 {pr['base']['ref']}로 바뀌었다({pr['base']['sha']}). 다시 실행한다")
+        head, pr = report["head"], snap.pr  # pr: preflight's last read, at this head and base; moved() below reads again
+        node = None if os.environ.get("CLAUDE_CODE_REMOTE") == "true" else gh_graphql(  # the proxy blocks GraphQL
+            PR_QUERY, owner=repo.split("/")[0], name=repo.split("/")[1], number=int(number))["repository"]["pullRequest"]
+        checks, line_comments = sha_checks(repo, head), pages(f"repos/{repo}/pulls/{number}/comments")
+        runs, threads = bot_review_runs(repo, head, checks), open_review_threads(repo, number, line_comments, node)
+        ci = ci_problems(repo, head, required_checks(repo, report["base_branch"]), checks)
         reviews = pages(f"repos/{repo}/pulls/{number}/reviews")
         blocked = changes_requested(reviews)
         issue_comments = pages(f"repos/{repo}/issues/{number}/comments")
-        node = None if os.environ.get("CLAUDE_CODE_REMOTE") == "true" else gh_graphql(  # the proxy blocks GraphQL
-            PR_QUERY, owner=repo.split("/")[0], name=repo.split("/")[1], number=int(number))["repository"]["pullRequest"]
-        commits = pages(f"repos/{repo}/pulls/{number}/commits")  # preflight refused 250 or more
+        commits = snap.commits()
         shas = {c["sha"] for c in commits}
         crossed, failed = cross_counted(head, shas, issue_comments, reviews)  # a failed app is not counted (POLICY §3)
         earlier = cross_earlier(head, shas, issue_comments, reviews)
@@ -2950,20 +3258,22 @@ def cmd_review_status(args):
         reported, extra = fields["리뷰한 head"], None  # extra: the commits after the reviewed head (POLICY §5 exception check below)
         docs = None  # easy PRs: why the commits after the reviewed head are not docs only; None counts as reviewed (POLICY §5)
         if grade == "어려움" and reported != head:
-            extra, _ = after_review(repo, reported, head)
+            extra, _ = snap.compare(reported)
         if grade == "쉬움" and reported != head:
-            docs = docs_after_review(repo, reported, head, report["base"])
+            docs = docs_after_review(snap, reported)
         requested, bot_config = False, False
         if grade == "어려움" and not any(state in BOT_RAN for _, state, _ in runs):
-            bot_config = contents(repo, ".coderabbit.yaml", report["base"]) is not None
+            bot_config = snap.read(report["base"], ".coderabbit.yaml") is not None
             requested = bot_review_requested(issue_comments)
-        last = gh_api(f"repos/{repo}/pulls/{number}")  # read again after the last call: a push during the reads above is caught too
+        moved = snap.moved()  # read again after the last call: a push during the reads above is caught too
+        last = snap.pr
         if last["head"]["sha"] != head:
             raise OSError(f"실행 중에 head가 {last['head']['sha']}로 바뀌었다. 다시 실행한다")
-        if last["base"]["ref"] != report["base_branch"] or last["base"]["sha"] != report["base"]:
+        if moved or last["base"]["ref"] != report["base_branch"]:
             raise OSError(f"실행 중에 base가 {last['base']['ref']}로 바뀌었다({last['base']['sha']}). 다시 실행한다")
         if (last.get("body") or "") != (pr.get("body") or ""):
             raise OSError("실행 중에 PR 본문이 바뀌었다. 다시 실행한다")
+        pr = last  # its state and draft are the latest
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
         print(f"review-status: 실행 실패: {error}", file=sys.stderr)
         return 2
@@ -3081,7 +3391,7 @@ def cmd_review_status(args):
             notes.append("클라우드는 본문 수정 시각을 읽지 못해 보고 뒤의 외부 리뷰를 판정하지 않는다. enqueue workflow가 판정한다")
         else:
             try:
-                late = late_external_reviews(repo, number, node, reviews)
+                late = late_external_reviews(repo, number, node, reviews, (line_comments, issue_comments))
             except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
                 print(f"review-status: 실행 실패: {error}", file=sys.stderr)
                 return 2
@@ -3364,17 +3674,18 @@ def cmd_cross_review(args):
     try:
         repo, number = pr_target(args.pr, args.remote)
         login = gh_api("user")["login"]  # fails when gh is not logged in
-        report = preflight(repo, number, args.remote)
+        snap = PRSnapshot(repo, number)
+        report = preflight(snap, args.remote)
         if report is None:
             raise OSError("head나 base가 실행 중에 바뀌었다. 다시 실행한다")
         if report["env_file_hits"]:
             raise OSError("비밀값 파일 이름이 있어 판정하지 않는다")
         head = report["head"]
-        pr = gh_api(f"repos/{repo}/pulls/{number}")
+        pr = snap.pr  # preflight's last read
         body = pr.get("body") or ""
         fields = review_fields(body)
         grade = max(report["grade"], fields["등급"] if fields["등급"] in GRADES else "문서", key=GRADES.index)
-        commits = pages(f"repos/{repo}/pulls/{number}/commits")
+        commits = snap.commits()
         families = implementation_families(commits, section(body.encode("utf-8"), "Review"))
         comments, reviews = pages(f"repos/{repo}/issues/{number}/comments"), pages(f"repos/{repo}/pulls/{number}/reviews")
         found, failed = cross_counted(head, {c["sha"] for c in commits}, comments, reviews)
@@ -3427,7 +3738,7 @@ def cmd_cross_review(args):
         print(f"cross-review: --dry-run이라 달지 않는다. 달 댓글:\n{body}")
         return 0
     try:
-        if gh_api(f"repos/{repo}/pulls/{number}")["head"]["sha"] != head:
+        if snap.moved(head_only=True):
             raise OSError("실행 중에 head가 바뀌었다. 다시 실행한다")
         posted = github_post(f"repos/{repo}/issues/{number}/comments", {"body": body})
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
@@ -3443,12 +3754,13 @@ def cmd_bot_review(args):
     asked once per PR, not again from round 2 (a request by anyone else does not count, so nobody can block it)."""
     try:
         repo, number = pr_target(args.pr, args.remote)
-        report = preflight(repo, number, args.remote)
+        snap = PRSnapshot(repo, number)
+        report = preflight(snap, args.remote)
         if report is None:
             raise OSError("head나 base가 실행 중에 바뀌었다. 다시 실행한다")
         if report["env_file_hits"]:
             raise OSError("비밀값 파일 이름이 있어 판정하지 않는다")
-        fields = review_fields(gh_api(f"repos/{repo}/pulls/{number}").get("body") or "")
+        fields = review_fields(snap.pr.get("body") or "")
         grade = max(report["grade"], fields["등급"] if fields["등급"] in GRADES else "문서", key=GRADES.index)
         asked = [c.get("id") for c in pages(f"repos/{repo}/issues/{number}/comments")
                  if c.get("author_association") in ("OWNER", "MEMBER", "COLLABORATOR") and BOT_REQUEST.search(c.get("body") or "")]
@@ -3467,7 +3779,7 @@ def cmd_bot_review(args):
         print("bot-review: 달지 않는다: 리뷰 봇이 이 head에서 이미 돌았다(체크박스 요청 등). 리뷰 봇은 PR마다 한 번만 요청한다(POLICY §3)")
         return 0
     try:
-        if gh_api(f"repos/{repo}/pulls/{number}")["head"]["sha"] != report["head"]:
+        if snap.moved(head_only=True):
             raise OSError("실행 중에 head가 바뀌었다. 다시 실행한다")
         posted = github_post(f"repos/{repo}/issues/{number}/comments", {"body": "@coderabbitai review"})
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
@@ -3493,7 +3805,7 @@ def body_problems(body, report):
     return problems
 
 
-def late_external_reviews(repo, number, pr, reviews):
+def late_external_reviews(repo, number, pr, reviews, comments=None):
     """Easy PRs: who reviewed after the report (the last body edit by a person) without a judged thread. pr: PR_QUERY's node.
 
     enqueue and review-status share it, so both give the same verdict (#286)."""
@@ -3501,14 +3813,26 @@ def late_external_reviews(repo, number, pr, reviews):
     # The report's time is the last body edit by a person: bots (CodeRabbit) also rewrite the body.
     edits = [e["editedAt"] for e in pr["userContentEdits"]["nodes"] if (e.get("editor") or {}).get("__typename") == "User"]
     settled = {c["databaseId"] for t in threads if t["isResolved"] for c in t["comments"]["nodes"][1:]}
-    return external_reviews(repo, number, max(edits, default=pr["createdAt"]), reviews, settled)
+    return external_reviews(repo, number, max(edits, default=pr["createdAt"]), reviews, settled, comments)
 
 
 def enqueue_problems(repo, number, sha, remote, notes=None):
     """(PR node id, reasons not to queue). The checks POLICY §5 lists, all recomputed now.
 
     notes: a list that gets what does not stop the queue but the session should know (a bot review still running)."""
-    report = preflight(repo, number, remote)
+    first = gh_api(f"repos/{repo}/pulls/{number}")  # the cheap refusals first: they need no grading
+    written = review_fields(first.get("body") or "")
+    # Not when the reviewed head is sha on an easy body: grading decides if the docs-only hint below applies.
+    hinted = written["등급"] == "쉬움" and written["리뷰한 head"] == sha
+    early = [] if first["head"]["sha"] == sha or hinted else [f"head가 {sha}가 아니라 {first['head']['sha']}다"]
+    if (first["head"].get("repo") or {}).get("full_name") != first["base"]["repo"]["full_name"]:
+        early.append("fork PR이다")
+    if written["등급"] == "어려움":
+        early.append("어려움 등급이다(소유자가 GitHub 화면에서 넣는다)")
+    if early:
+        return None, early
+    snap = PRSnapshot(repo, number, first)
+    report = preflight(snap, remote)
     if report is None:
         return None, ["head나 base가 실행 중에 바뀌었다"]
     if report["env_file_hits"]:
@@ -3518,10 +3842,10 @@ def enqueue_problems(repo, number, sha, remote, notes=None):
     problems = [] if report["head"] == sha else [f"head가 {sha}가 아니라 {report['head']}다"]
     if report["fork"]:
         problems.append("fork PR이다")
-    agents = (contents(repo, "AGENTS.md", report["base"]) or b"").decode("utf-8", "replace").splitlines()
+    agents = (snap.read(snap.base, "AGENTS.md") or b"").decode("utf-8", "replace").splitlines()
     if not any(line.startswith(STANDING) and STANDING_COMMAND in line for line in agents):
         problems.append("base의 AGENTS.md에 상시 지시 줄이 없다")
-    problems += account_problems(repo, report, pages(f"repos/{repo}/pulls/{number}/commits"))
+    problems += account_problems(repo, report, snap.commits())
     fields = review_fields(pr["body"] or "")
     if fields["등급"] is not None and fields["등급"] not in GRADES:
         problems.append(f"「등급」이 {'·'.join(GRADES)} 중 하나가 아니다")
@@ -3532,10 +3856,10 @@ def enqueue_problems(repo, number, sha, remote, notes=None):
         problems.append("리뷰 보고에 「등급」이 없다" + HAND_WRITTEN)
     if grade == "쉬움" and fields["리뷰한 head"] != sha:
         # POLICY §5: only docs changed after the reviewed head, so the easy PR counts as reviewed at sha (the head).
-        why = docs_after_review(repo, fields["리뷰한 head"], sha, report["base"]) if report["head"] == sha else "head가 다르다"
+        why = docs_after_review(snap, fields["리뷰한 head"]) if report["head"] == sha else "head가 다르다"
         if why:
             problems.append(f"리뷰 보고의 「리뷰한 head」가 {sha}가 아니다({why})" + HAND_WRITTEN)
-    elif grade == "쉬움" and report["head"] != sha and docs_after_review(repo, sha, report["head"], report["base"]) is None:
+    elif grade == "쉬움" and report["head"] != sha and docs_after_review(snap, sha) is None:
         problems.append(f"리뷰한 head 뒤 커밋이 문서만 바꿨다. 지금 head {report['head']}로 다시 부른다(POLICY §5)")
     if findings_block(pr["body"] or "", required=grade == "쉬움")[0]:
         problems.append("리뷰 보고의 「남은 지적」이 「없음」 한 줄이 아니고 P2뿐인 목록도 아니다")
@@ -3547,10 +3871,11 @@ def enqueue_problems(repo, number, sha, remote, notes=None):
             f"(스레드 첫 댓글 id: {', '.join(ids)}). 지적마다 수용·거절·범위 밖 이슈 중 하나로 판정해 "
             f"`review-report <PR> --file <git rev-parse --git-path baseline-review.md가 출력한 경로> --thread {ids[0]}=<판정>`으로 답하고 해결한다. 자세한 목록은 `review-status <PR>`" if ids else ""))
     problems += body_problems(pr["body"], report)
-    problems += ci_problems(repo, report["head"], required_checks(repo, report["base_branch"]))
+    checks = sha_checks(repo, report["head"])
+    problems += ci_problems(repo, report["head"], required_checks(repo, report["base_branch"]), checks)
     if notes is not None:
         notes += [f"CodeRabbit이 아직 리뷰 중이다({name}). 기다리지 않는다. 뒤에 달리는 지적은 `review-status <PR>`로 보고 판정한다"
-                  for name, state, _ in bot_review_runs(repo, report["head"]) if state == "진행 중"]
+                  for name, state, _ in bot_review_runs(repo, report["head"], checks) if state == "진행 중"]
     reviews = pages(f"repos/{repo}/pulls/{number}/reviews")
     blocked = changes_requested(reviews)
     if blocked:
@@ -3647,14 +3972,11 @@ def cmd_enqueue_comment(args):
                               "서명은 `---` 줄과 `_Generated by [이름](https://…)_` 한 줄만 받는다"]
         elif gh_api(f"repos/{repo}/collaborators/{quote(actor, safe='')}/permission").get("permission") not in ("admin", "write"):
             code, lines = 1, [f"enqueue: 넣지 않는다: 요청한 {actor}에게 쓰기 권한이 없다"]
-        elif os.environ.get("QUEUE_TOKEN_OUTCOME") == "failure":  # a GITHUB_TOKEN entry would only time out in the queue
-            code, lines = 2, ["enqueue: 실행 실패: 큐 토큰(GitHub App)을 만들지 못했다. App 설치·권한과 "
-                              "ENQUEUE_APP_PRIVATE_KEY를 확인한다"]
+        elif os.environ.get("QUEUE_TOKEN_OUTCOME") == "failure" or not os.environ.get("BASELINE_QUEUE_TOKEN"):
+            code, lines = 2, ["enqueue: 실행 실패: 큐 토큰(GitHub App)을 쓸 수 없다. App 설치·권한과 Actions 변수 "
+                              "ENQUEUE_APP_CLIENT_ID, secret ENQUEUE_APP_PRIVATE_KEY를 확인한다(github/README.md 「큐 토큰」)"]
         else:
             code, lines = enqueue_now(repo, number, found[1], "origin")
-            if not code and not os.environ.get("BASELINE_QUEUE_TOKEN"):
-                lines.append("enqueue: 알림: 큐 토큰 없이 GITHUB_TOKEN으로 넣었다. merge_group CI가 돌지 않아 "
-                             "큐 시간 제한 뒤 빠진다. 웹에서 넣거나 ENQUEUE_APP_CLIENT_ID를 설정한다")
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
         code, lines = 2, [f"enqueue: 실행 실패: {error}"]
     result = next(name for name, value in ENQUEUE_RESULTS.items() if value == code)
@@ -3735,7 +4057,7 @@ def scope_problems(text, paths):
     return problems
 
 
-def cite_problems(repo, head, text, paths):
+def cite_problems(snap, text, paths):
     """Findings that cite `path:line` outside the head version of a changed file: the position drifted."""
     items = finding_items(section(("## Review\n" + text).encode("utf-8"), "Review"))
     problems, length = [], {}
@@ -3745,7 +4067,7 @@ def cite_problems(repo, head, text, paths):
                 continue
             if path not in length:
                 try:
-                    data = contents(repo, path, head)
+                    data = snap.read(snap.head, path)
                 except OSError:  # too large to read: the position stays unchecked
                     data = None
                 length[path] = None if data is None else len(data.splitlines())  # None: deleted in the PR
@@ -3813,32 +4135,15 @@ def excepted(commits, written):
     return named
 
 
-def after_review(repo, reported, head):
-    """The SHAs of the commits from the reviewed head to head, or a reason they cannot stand as POLICY §5 exceptions."""
-    if not reported or not SHA_RE.fullmatch(reported):
-        return None, "「리뷰한 head」가 40자 SHA가 아니다"
-    if reported == head:
-        return None, "「리뷰한 head」가 지금 head다. 뒤 커밋이 없다"
-    compared = gh_api(f"repos/{repo}/compare/{reported}...{head}")
-    if compared.get("status") != "ahead":
-        return None, f"「리뷰한 head」가 지금 head의 조상이 아니다({compared.get('status')}). 새 head를 다시 리뷰받는다"
-    commits = [c["sha"] for c in compared.get("commits") or []]
-    if not commits:  # ahead with no commit listed: nothing could stand as the exception, so do not pass it
-        return None, "리뷰한 head 뒤 커밋 목록이 비어 있다"
-    if compared.get("total_commits", len(commits)) > len(commits):  # compare lists at most 250 commits
-        return None, f"리뷰한 head 뒤 커밋 {compared['total_commits']}개를 다 읽지 못했다"
-    return commits, None
-
-
-def docs_after_review(repo, reported, head, base):
+def docs_after_review(snap, reported):
     """POLICY §5: None when every file the commits after an easy PR's reviewed head touch grades as 문서, else why not.
 
     Grade inputs come from base, as in preflight. Any doubt (not an ancestor, a cut list, a failed read) asks for a review."""
     try:
-        commits, why = after_review(repo, reported, head)
+        commits, why = snap.compare(reported)
         if why:
             return why
-        patterns = sensitive_patterns(contents(repo, "REVIEW.md", base))
+        patterns = sensitive_patterns(snap.read(snap.base, "REVIEW.md"))
 
         def not_doc(files, where):
             for path in (p for f in files for p in (f["filename"], f.get("previous_filename")) if p):
@@ -3847,16 +4152,16 @@ def docs_after_review(repo, reported, head, base):
             return None
 
         # The net diff: compare lists at most 300 files and only without paging, so 300 is a cut list.
-        net = gh_api(f"repos/{repo}/compare/{reported}...{head}").get("files")
+        net = snap.compared[reported].get("files")
         if not isinstance(net, list) or len(net) >= 300:
             return "리뷰한 head 뒤 바뀐 파일 목록을 다 읽지 못했다"
         why = not_doc(net, "리뷰한 head 뒤 변경")
         if why:
             return why
         for sha in commits:  # each commit, renames' old names too: the net diff could hide a file changed and changed back
-            if len(gh_api(f"repos/{repo}/commits/{sha}").get("parents") or []) != 1:  # a merge brings in unreviewed work
+            parents, changed = snap.commit(sha, reported)
+            if len(parents or []) != 1:  # a merge brings in unreviewed work
                 return f"리뷰한 head 뒤 커밋 {sha[:7]}이 merge 커밋이다"
-            changed = pages(f"repos/{repo}/commits/{sha}", "files")
             if len(changed) >= 3000:
                 return f"커밋 {sha[:7]}의 파일이 REST 한도(3000개)에 닿아 다 볼 수 없다"
             why = not_doc(changed, f"리뷰한 head 뒤 커밋 {sha[:7]}")
@@ -3885,14 +4190,14 @@ def owner_decision(text):
     return "\n".join(lines), moved
 
 
-def exception_problems(repo, text, head, given, grade):
+def exception_problems(snap, text, given, grade):
     """(why `review-report --exception` cannot add these lines to the report text, {full SHA: reason} to write).
 
     given: {SHA as typed: reason}. grade: the higher of the diff's grade and the report's, as review-status reads it."""
     if grade != "어려움":
         return ["재리뷰 예외는 어려움 PR만 쓴다. 쉬움 PR은 리뷰한 head 뒤 변경이 문서뿐이면 도구가 리뷰한 것으로 보고, "
                 "아니면 새 head를 다시 리뷰받는다(POLICY §5)"], {}
-    commits, why = after_review(repo, review_fields("## Review\n" + text)["리뷰한 head"], head)
+    commits, why = snap.compare(review_fields("## Review\n" + text)["리뷰한 head"])
     if why:
         return [why], {}
     problems, resolved = [], {}
@@ -3950,24 +4255,20 @@ def cmd_review_report(args):
                 raise ValueError(f"--thread는 <댓글 id>=<판정>이다: {item!r}")
             judged.append((int(cid), reply.strip()))
         repo, number = pr_target(args.pr, args.remote)
-        pr = gh_api(f"repos/{repo}/pulls/{number}")
-        head = pr["head"]["sha"]
-        files = pages(f"repos/{repo}/pulls/{number}/files")
-        if len(files) >= 3000:
-            raise OSError("REST가 보여 주는 한도(파일 3000개)에 닿아 변경 파일을 다 셀 수 없다")
-        paths = {f["filename"] for f in files}
+        snap = PRSnapshot(repo, number)
+        head = snap.head
         report = None
         if given or args.owner_decision:  # POLICY §3·§5: the reviewer's report stays; only exception lines and labels change
-            checked = preflight(repo, number, args.remote)
+            checked = preflight(snap, args.remote)
             if checked is None or checked["head"] != head:
                 raise OSError("head나 base가 실행 중에 바뀌었다. 다시 실행한다")
             if checked["env_file_hits"]:
                 raise OSError("비밀값 파일 이름이 있어 쓰지 않는다")
-            _, report, _, _ = review_parts(gh_api(f"repos/{repo}/pulls/{number}").get("body") or "")
+            _, report, _, _ = review_parts(snap.pr.get("body") or "")
             text = "\n\n".join(report)
             fields = review_fields("## Review\n" + text)
             grade = max(checked["grade"], fields["등급"] if fields["등급"] in GRADES else "문서", key=GRADES.index)
-            problems, resolved = exception_problems(repo, text, head, given, grade) if given else ([], {})
+            problems, resolved = exception_problems(snap, text, given, grade) if given else ([], {})
             if args.owner_decision:
                 text, moved = owner_decision(text)
                 problems += (["소유자 판단은 어려움 PR만 쓴다(쉬움·문서 PR은 소유자가 diff를 읽지 않는다, POLICY §3)"] if grade != "어려움"
@@ -3979,11 +4280,15 @@ def cmd_review_report(args):
             # A blank line, unless the lines join earlier exception lines: a list item or its continuation would swallow them
             text += "\n" if EXCEPTION_RE.fullmatch(text.split("\n")[-1].strip()) else "\n\n"
             text += "".join(f"재리뷰 예외: {sha} {reason}\n" for sha, reason in resolved.items())
-        else:
+        else:  # the file list only here: preflight above lists the files its own way
+            files = snap.files()
+            if len(files) >= 3000:
+                raise OSError("REST가 보여 주는 한도(파일 3000개)에 닿아 변경 파일을 다 셀 수 없다")
+            paths = {f["filename"] for f in files}
             reviewed = review_fields("## Review\n" + text)["리뷰한 head"]
             # POLICY §5: a report on an earlier head stands when the commits after it changed only docs
-            at = reviewed if reviewed != head and docs_after_review(repo, reviewed, head, pr["base"]["sha"]) is None else head
-            problems = report_problems(text, at) + scope_problems(text, paths) + cite_problems(repo, head, text, paths)
+            at = reviewed if reviewed != head and docs_after_review(snap, reviewed) is None else head
+            problems = report_problems(text, at) + scope_problems(text, paths) + cite_problems(snap, text, paths)
         if problems:
             for problem in problems:
                 print(f"review-report: 쓰지 않는다: {problem}")
@@ -4008,13 +4313,19 @@ def cmd_review_report(args):
             # with read or triage access and an organization member without write access).
             wanted = set(judged)
             posted = set()
+            permissions = {}
             for c in comments.values():
                 key = (c.get("in_reply_to_id"), (c.get("body") or "").strip())
                 login = (c.get("user") or {}).get("login")
-                if key in wanted and login and not is_bot(c.get("user")) and (
-                        c.get("author_association") in ("OWNER", "MEMBER", "COLLABORATOR") if cloud else
-                        gh_api(f"repos/{repo}/collaborators/{quote(login, safe='')}/permission").get("permission")
-                        in ("admin", "write")):
+                if key not in wanted or not login or is_bot(c.get("user")):
+                    continue
+                if cloud:
+                    may_write = c.get("author_association") in ("OWNER", "MEMBER", "COLLABORATOR")
+                else:
+                    if login not in permissions:
+                        permissions[login] = gh_api(f"repos/{repo}/collaborators/{quote(login, safe='')}/permission").get("permission")
+                    may_write = permissions[login] in ("admin", "write")
+                if may_write:
                     posted.add(key)
         if judged:  # {first comment id of the thread: {"id": GraphQL id (local only), "resolved": bool}}
             if cloud:  # the proxy's REST routes for review threads (GraphQL is blocked)
@@ -4059,8 +4370,9 @@ def cmd_review_report(args):
                 print(f"review-report: 댓글 {cid}{said} 해결했다")
         except (OSError, subprocess.SubprocessError) as error:
             raise OSError(f"{error} (이미 답한 댓글: {', '.join(answered) or '없음'}. 본문은 쓰지 않았다)") from error
-        pr = gh_api(f"repos/{repo}/pulls/{number}")  # read again: bots rewrite the body while threads are answered
-        if pr["head"]["sha"] != head:
+        moved = snap.moved(head_only=True)  # read again: bots rewrite the body while threads are answered
+        pr = snap.pr
+        if moved:
             print(f"review-report: 쓰지 않는다: 실행 중에 head가 {pr['head']['sha']}로 바뀌었다")
             return 1
         if report is not None and review_parts(pr["body"] or "")[1] != report:  # do not write over a newer report
@@ -4406,6 +4718,7 @@ def skills_bump(root, check, now):
             raise OSError("git이 변경을 숨기는 파일이 있어 쓰지 않는다: " + "; ".join(hidden or [flags.stderr.decode(errors="replace").strip()]))
         writes = {}  # download and verify everything before the first write
         for name, src, (tag, commit), names, files in updates:
+            git_files(src["repo"], commit, {path for path, _ in files.values()} | {src["plugin"]})
             for rel, (path, entry) in files.items():
                 data = contents(src["repo"], path, commit)
                 if data is None or blob_sha(data) != entry["sha"]:

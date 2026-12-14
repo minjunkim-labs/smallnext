@@ -21,8 +21,8 @@
 # GitHub also dequeues a PR that leaves the queue to merge: this repository's PR timelines show removed_from_merge_queue
 # one second before merged, so the payload can still say not merged. The step re-reads the PR for about 30 seconds and
 # stays quiet once it is merged (checked 2026-12-05 on repo-baseline PRs #325 and #334, not by running this workflow).
-# Not documented, so not checked: the reason values. Not run in a real repository yet. The workflow file of a
-# `pull_request` run comes from the PR's merge ref, so a PR can change it.
+# Not documented, so not checked: the reason values. The workflow file of a `pull_request` run comes from the PR's
+# merge ref, so a PR can change it.
 name: merge-queue-dequeued
 
 on:
@@ -105,4 +105,4 @@ jobs:
             echo
             echo "다음: 원인을 고친 뒤 큐에 다시 넣는다. 일시 실패면 실행을 재실행하고 다시 넣는다."
           } > body.md
-          gh api "repos/$REPO/issues/$PR/comments" -F body=@body.md
+          gh api "repos/$REPO/issues/$PR/comments" -F body=@body.md --silent

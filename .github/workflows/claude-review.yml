@@ -25,8 +25,11 @@ jobs:
       ${{ github.event.issue.pull_request
       && startsWith(github.event.comment.body, '@claude review')
       && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) }}
+    # One group per comment, as in enqueue.yml: a group keeps one waiting job, so a group shared by a PR's comments would
+    # cancel a waiting request, which then writes no state comment. Runs on one PR may overlap; each writes the state
+    # comment of its own marker head, and a completed one for a head counts.
     concurrency:
-      group: claude-review-${{ github.event.issue.number }}
+      group: claude-review-${{ github.event.comment.id }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -60,13 +63,15 @@ jobs:
         run: |
           sha=$(printf '%s' "$BODY" | sed -n 's/.*<!-- baseline:cross-review head=\([0-9a-f]\{40\}\) .*/\1/p' | head -n 1)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: ${{ steps.access.outputs.write == 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
       # A push after the request would make the action review the new head under the old head's marker: skip it then (state: failed).
       - name: PR head still the marker's
         id: current
+        if: ${{ steps.access.outputs.write == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
