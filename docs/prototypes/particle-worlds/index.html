@@ -186,7 +186,7 @@ function sampleText(){const el=$('actText'),tn=el.firstChild;if(!tn)return[];
 function dot(x,y,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill()}
 function glow(x,y,r,rgb,a){const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,`rgba(${rgb},${a})`);g.addColorStop(1,`rgba(${rgb},0)`);ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2)}
 
-function jarPath(c,j,alpha,rgb){const r=18,nk=j.w*.28,n=j.w*.15;c.strokeStyle=`rgba(${rgb||SK().jar},${alpha})`;c.lineWidth=1.5;c.beginPath();
+function jarPath(c,j,alpha,rgb){const r=18,nk=j.w*.28,n=j.w*.15;const js=!rgb&&SK().jarStroke;c.strokeStyle=js?js(c,j,alpha):`rgba(${rgb||SK().jar},${alpha})`;c.lineWidth=1.5;c.beginPath();
  c.moveTo(j.x+j.w/2-nk,j.y);c.lineTo(j.x+j.w/2-nk,j.y+n);c.quadraticCurveTo(j.x,j.y+n+6,j.x,j.y+n*2.6);c.lineTo(j.x,j.y+j.h-r);c.quadraticCurveTo(j.x,j.y+j.h,j.x+r,j.y+j.h);
  c.lineTo(j.x+j.w-r,j.y+j.h);c.quadraticCurveTo(j.x+j.w,j.y+j.h,j.x+j.w,j.y+j.h-r);c.lineTo(j.x+j.w,j.y+n*2.6);c.quadraticCurveTo(j.x+j.w,j.y+n+6,j.x+j.w/2+nk,j.y+n);c.lineTo(j.x+j.w/2+nk,j.y);const fl=SK().jarFill;if(fl){c.closePath();c.fillStyle=fl;c.fill()}c.stroke();
  c.beginPath();c.moveTo(j.x+j.w/2-nk-6,j.y-2);c.lineTo(j.x+j.w/2+nk+6,j.y-2);c.stroke()}
@@ -206,11 +206,12 @@ function flyInk(c,x,y,a,fl,fill,ink){const r=4*a;if(r<.4)return;c.globalAlpha=a;
  c.globalAlpha=1}
 function dotC(c,x,y,r,col){c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,7);c.fill()}
 function glowC(c,x,y,r,rgb,a){const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,`rgba(${rgb},${a})`);g.addColorStop(1,`rgba(${rgb},0)`);c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2)}
-const DUSK_SKY=[[0,'#1B1930'],[.65,'#3C2E4D'],[1,'#6A4858']];
-function duskSky(c,w,bottom,t){if(bottom<=0)return;const g=c.createLinearGradient(0,0,0,bottom);DUSK_SKY.forEach(([o,col])=>g.addColorStop(o,col));c.fillStyle=g;c.fillRect(0,0,w,bottom);
- const b=c.createLinearGradient(0,bottom,0,bottom+12);b.addColorStop(0,'#6A4858');b.addColorStop(1,'rgba(106,72,88,0)');c.fillStyle=b;c.fillRect(0,bottom,w,12);
- for(let i=0;i<6;i++){const x=w*(.1+.8*rnd(3,i,1))+Math.sin(t*.3+i)*14,y=(bottom-40)*(.2+.75*rnd(3,i,2))+Math.cos(t*.23+i*2)*8;if(y>20)glowC(c,x,y,10,'255,210,120',.08+.07*Math.sin(t*.8+i*1.7))}}
-const duskK=y=>clamp((y-(HZ-18))/16);// 0 하늘, 1 땅
+// 하늘은 끊김 없이 땅 색까지 이어진다(소유자 의견: 경계가 끊겨 보임). 병 아래쪽은 노을빛이 되고, 그 아래에서 글자 바탕과 같은 색이 된다
+const DUSK_SKY=[[0,'#1B1930'],[.4,'#3C2E4D'],[.66,'#7A5266'],[.78,'#A87175'],[.88,'#C7907F'],[.95,'#E2B9A6']];
+function duskSky(c,w,bottom,t,end){if(bottom<=0)return;const g=c.createLinearGradient(0,0,0,bottom);DUSK_SKY.forEach(([o,col])=>g.addColorStop(o,col));g.addColorStop(1,end||'#F4EEE6');c.fillStyle=g;c.fillRect(0,0,w,bottom);
+ for(let i=0;i<6;i++){const x=w*(.1+.8*rnd(3,i,1))+Math.sin(t*.3+i)*14,y=bottom*.55*(.2+.75*rnd(3,i,2))+Math.cos(t*.23+i*2)*8;if(y>20)glowC(c,x,y,10,'255,210,120',.08+.07*Math.sin(t*.8+i*1.7))}}
+// 0 하늘(빛), 1 밝은 노을·땅(테두리 있는 점). 바뀌는 곳은 밝은 선과 어두운 선의 대비가 뒤집히는 #A87175(지평선의 78%) 근처
+const duskK=y=>HZ<=0?1:clamp((y-HZ*.73)/(HZ*.1));
 const SKINS={
  night:{additive:true,jar:'220,240,200',jarA:.5,
   bg(c,w,h,t){const g=c.createRadialGradient(w/2,h*.35,10,w/2,h*.4,h*.8);g.addColorStop(0,'#14241a');g.addColorStop(1,'#060a08');c.fillStyle=g;c.fillRect(0,0,w,h);
@@ -226,7 +227,8 @@ const SKINS={
   mote(c,x,y,r,a){dotC(c,x,y,r+.2,`rgba(16,24,40,${a})`)},
   // 빛이 번지는 대신 먹색 고리가 한 번 퍼진다
   halo(c,x,y,r,a){if(a<=0)return;c.strokeStyle=`rgba(16,24,40,${a})`;c.lineWidth=1.4;c.beginPath();c.arc(x,y,6+r*.5*(1-a),0,7);c.stroke()}},
- dusk:{additive:false,jar:'236,224,242',jarA:.6,
+ dusk:{additive:false,jar:'236,224,242',jarA:1,
+  jarStroke(c,j,a){const f=clamp((HZ*.78-j.y)/j.h),g=c.createLinearGradient(0,j.y,0,j.y+j.h);g.addColorStop(0,`rgba(236,224,242,${a})`);g.addColorStop(clamp(f-.05),`rgba(236,224,242,${a})`);g.addColorStop(clamp(f+.05),`rgba(42,34,54,${a})`);g.addColorStop(1,`rgba(42,34,54,${a})`);return g},
   bg(c,w,h,t){c.fillStyle='#F4EEE6';c.fillRect(0,0,w,h);duskSky(c,w,HZ,t)},
   jarGlow(c,j){glowC(c,j.x+j.w/2,j.y+j.h*.6,j.w*.9,'255,210,120',.08)},
   fly(c,x,y,a,fl){const k=duskK(y);if(k<1)flyGlow(c,x,y,a*(1-k),fl,'255,206,110','255,246,222');if(k>0)flyInk(c,x,y,a*k,fl,'#F2A93B','28,26,36')},
@@ -311,7 +313,7 @@ line:{
 
 // ---------- 그리기 루프 ----------
 function frame(){const t=S.rm?1e3:now(),w=WORLDS[S.world];
- HZ=L.act.y-14;ctx.globalCompositeOperation='source-over';w.bg(S.rm?0:t);ctx.globalCompositeOperation=w.additive?'lighter':'source-over';
+ HZ=L.act.y-6;ctx.globalCompositeOperation='source-over';w.bg(S.rm?0:t);ctx.globalCompositeOperation=w.additive?'lighter':'source-over';
  w.goal(S.rm?1e9:t);if(S.held)w.held(S.rm?1e9:t);
  if(!S.rm){if(S.mode==='wait')w.wait(t);S.events=S.events.filter(e=>t-e.t0<e.dur);S.events.forEach(e=>w[e.kind](e,t))}
  requestAnimationFrame(frame)}
@@ -385,7 +387,7 @@ function gsFrame(){if(!G.open)return;requestAnimationFrame(gsFrame);
  const col=clamp(st/240),jw=136*(1-.22*col),jh=176*(1-.22*col),j={x:gw/2-jw/2,y:16-st*.45+8*col,w:jw,h:jh},ja=1-clamp(st/150);
  const K=SK(),add=K.additive?'lighter':'source-over';
  // 해 질 녘: 병 뒤 하늘은 내용과 같이 올라간다(하늘 위에 먹색 글자가 오지 않게). 그 아래 기록 줄은 땅 쪽 표현으로 그린다
- HZ=S.theme==='dusk'?206-st:-1e9;if(S.theme==='dusk')duskSky(gx,gw,HZ,t);
+ HZ=S.theme==='dusk'?216-st:-1e9;if(S.theme==='dusk')duskSky(gx,gw,HZ,t,'#FFFBF6');
  gx.globalCompositeOperation=add;gx.globalAlpha=ja;K.jarGlow(gx,j);gx.globalAlpha=1;
  gx.globalCompositeOperation='source-over';gx.globalAlpha=ja;jarPath(gx,j,K.jarA);gx.globalAlpha=1;gx.globalCompositeOperation=add;
  const jc={...j,y:j.y+st},lis=[...$('recs').children].slice(0,CAP),n=lis.length;
