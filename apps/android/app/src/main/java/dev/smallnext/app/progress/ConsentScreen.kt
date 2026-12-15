@@ -95,7 +95,7 @@ internal fun AIConsentContent(
         }
     }
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(FireflySpacing.screenX),
         Arrangement.spacedBy(16.dp),
     ) {
         Heading(R.string.ai_consent_title, MaterialTheme.typography.titleLarge)
@@ -141,10 +141,10 @@ internal fun AIConsentContent(
                         // 누른 때의 안내에 맞춰 지운다. 삭제하는 동안 화면이 다시 만들어져도 같은 범위를 끝낸다.
                         model.delete(withAccount = hasAccount, account = account, deleteLocalData = deleteLocalData)
                     },
-                    Modifier.heightIn(min = 48.dp),
+                    Modifier.heightIn(min = FireflySpacing.touchMin),
                 ) { Text(stringResource(R.string.delete)) }
             },
-            dismissButton = { TextButton({ confirming = false }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel)) } },
+            dismissButton = { TextButton({ confirming = false }, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
@@ -166,7 +166,7 @@ private fun ConsentMessage.resource() = when (this) {
 internal fun PrivacyPolicyLink(url: String, uriHandler: UriHandler = LocalUriHandler.current) {
     TextButton(
         { runCatching { uriHandler.openUri(url) } },
-        Modifier.heightIn(min = 48.dp),
+        Modifier.heightIn(min = FireflySpacing.touchMin),
     ) { Text(stringResource(R.string.privacy_policy)) }
 }
 
@@ -180,9 +180,10 @@ internal fun DestructiveButton(
 ) {
     OutlinedButton(
         onClick,
-        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        Modifier.fillMaxWidth().heightIn(min = FireflySpacing.touchMin)
             .then(if (clickLabel != null) Modifier.semantics { this.onClick(label = clickLabel, action = null) } else Modifier),
         enabled,
+        shape = FireflyShapes.button,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
     ) { Text(stringResource(title)) }
 }
