@@ -1,6 +1,5 @@
 package dev.smallnext.app.progress
 
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,7 +19,6 @@ import androidx.compose.ui.graphics.RadialGradientShader
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -81,14 +79,9 @@ object FireflyMotion {
     const val JAR_CAP = 24
 }
 
-/** 기존 카드 전환과 분할에 쓰는 값이다. iOS `Motion`·`SplitGhostView`와 같은 값이다. */
+/** 화면 교체 전환 값이다. */
 object Motion {
     const val NEXT_CARD_MILLIS = FireflyMotion.SCREEN_FADE_MILLIS
-    /** 분할 직전 카드의 위·아래 조각이 갈라지며 사라지는 시간과 곡선, 조각마다 끝 위치다. */
-    const val SPLIT_MILLIS = 340
-    val SPLIT_EASING = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
-    val SPLIT_TOP = DpOffset((-6).dp, (-9).dp)
-    val SPLIT_BOTTOM = DpOffset(12.dp, 24.dp)
 }
 
 /** 글꼴 역할이다. 글꼴 파일은 번들하지 않고 시스템 고딕만 쓴다(명조 없음). */

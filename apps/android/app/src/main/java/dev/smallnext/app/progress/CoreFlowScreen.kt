@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
@@ -87,6 +88,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -119,6 +121,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -195,7 +198,8 @@ private fun ConsentGate(flow: ProgressFlow, consent: AIConsent?, privacyPolicyUr
 @Composable
 internal fun CoreFlowScreen(
     flow: ProgressFlow,
-    reduceMotion: Boolean = remember { animationsRemoved() },
+    // null이면 효과를 시작할 때마다 기기의 애니메이터 배율을 다시 읽는다. 테스트는 값을 정해 넘긴다.
+    reduceMotion: Boolean? = null,
     privacyPolicyUrl: String? = null,
     consent: AIConsent? = null,
     consentModel: ConsentModel? = null,
@@ -211,7 +215,16 @@ internal fun CoreFlowScreen(
     var shownGoalId by remember { mutableStateOf(state.goal?.id) }
     var shownDeferred by remember { mutableStateOf(state.goal?.deferredActions.orEmpty()) }
     val screen = state.screen
-    var splitGhost by remember { mutableStateOf<SplitGhost?>(null) }
+    val view = LocalView.current
+    // 효과를 시작할 때 읽는 모션 줄이기다. 세션 중 바꾼 설정도 다음 효과부터 따른다.
+    val reduced = { reduceMotion ?: animationsRemoved() }
+    val anchors = remember { EffectAnchors() }
+    // 완료 연출 동안에는 다음 화면 대신 `하나 끝났어요.`를 보인다. 진행 모델은 기다리지 않는다.
+    var completion by remember { mutableStateOf<Completion?>(null) }
+    var arrived by remember { mutableStateOf(false) }
+    var scatter by remember { mutableStateOf<Scatter?>(null) }
+    val completedNow = state.goals.firstOrNull { it.id == state.goal?.id }?.completedActionCount ?: 0
+    var shownCompleted by remember { mutableStateOf(completedNow) }
     // 되돌린 원래 행동이다. 이 행동이 현재 행동인 동안 작은 행동이 보류로 간 것을 알린다.
     var undoneActionId by remember { mutableStateOf<Long?>(null) }
     // 같은 문장이 이어져도 다시 읽히도록 보이지 않는 문자로 값을 바꾼다.
@@ -229,15 +242,43 @@ internal fun CoreFlowScreen(
             )?.let(announce)
             val old = (shown as? ProgressScreen.CurrentAction)?.card
             val new = (screen as? ProgressScreen.CurrentAction)?.card
-            if (old != null && new != null && old.id != new.id) {
-                if (new.origin?.id == old.id && !reduceMotion) splitGhost = SplitGhost(old.task, new.id)
-                if (old.origin?.id == new.id) undoneActionId = new.id
+            // 같은 목표에서 보이던 행동이 사라지며 완료 수가 하나 늘었으면 그 행동을 완료한 것이다.
+            if (sameGoal && old != null && new?.id != old.id && completedNow == shownCompleted + 1) {
+                arrived = false
+                completion = Completion(old.id, anchors.text, anchors.jar, shownCompleted, reduced())
+            } else {
+                if (old != null && new != null && old.id != new.id) {
+                    if (new.origin?.id == old.id) {
+                        if (!reduced()) scatter = Scatter(old.id, anchors.text)
+                        Haptics.light(view)
+                    }
+                    if (old.origin?.id == new.id) undoneActionId = new.id
+                }
+                // 기다리던 다음 행동이 도착했다. 완료 연출 중이면 연출이 끝날 때 울린다.
+                if (new != null && completion == null && shown is ProgressScreen.AwaitingNextAction) Haptics.light(view)
             }
             if (new?.id != undoneActionId) undoneActionId = null
         }
         shown = screen
+        shownCompleted = completedNow
         shownGoalId = state.goal?.id
         shownDeferred = state.goal?.deferredActions.orEmpty()
+    }
+    // 완료: 불티가 병에 닿는 순간 새 점과 햅틱, 연출이 끝나면 다음 화면. 모션 줄이기면 바로 새 점과 햅틱, 약 1초 뒤 다음 화면이다.
+    LaunchedEffect(completion) {
+        val running = completion ?: return@LaunchedEffect
+        if (!running.reduced) delay((FireflyMotion.COMPLETE_MILLIS * FireflyMotion.COMPLETE_ARRIVE).toLong())
+        arrived = true
+        Haptics.complete(view)
+        delay(if (running.reduced) REDUCED_COMPLETION_MILLIS else (FireflyMotion.COMPLETE_MILLIS * (1 - FireflyMotion.COMPLETE_ARRIVE)).toLong())
+        completion = null
+        // 연출 중에 도착한 다음 행동은 지금 보인다.
+        if (flow.state.value.screen is ProgressScreen.CurrentAction) Haptics.light(view)
+    }
+    LaunchedEffect(scatter) {
+        if (scatter == null) return@LaunchedEffect
+        delay(FireflyMotion.SMALLER_MILLIS.toLong())
+        scatter = null
     }
     val focusManager = LocalFocusManager.current
     // 이 화면의 입력 컴포저블이 자기 입력을 등록하는 곳이다. 입력 상태는 각 컴포저블이 가지고 있어 여기서 읽을 수 없기 때문이다.
@@ -327,7 +368,7 @@ internal fun CoreFlowScreen(
     val compactHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } < COMPACT_HEIGHT.dp
     // 답 입력은 높아서 본문에 둔다. 질문이 나타나면 고정을 풀고 질문으로 스크롤한다.
     val asking = (screen as? ProgressScreen.CurrentAction)?.smaller is SmallerStatus.Question
-    val pinned = screen is ProgressScreen.CurrentAction && !largeText && !compactHeight && !asking
+    val pinned = screen is ProgressScreen.CurrentAction && !largeText && !compactHeight && !asking && completion == null
     val scroll = rememberScrollState()
     val currentCardId = (screen as? ProgressScreen.CurrentAction)?.card?.id
     // 누른 카드의 ID를 넘겨 그사이 바뀐 카드에는 실행하지 않는다.
@@ -384,27 +425,33 @@ internal fun CoreFlowScreen(
             // 상태별 화면을 위쪽에 맞춰 교체한다. 이동 없이 투명도 전환만 쓴다.
             CompositionLocalProvider(LocalScreenDrafts provides screenDrafts) {
                 AnimatedContent(
-                    screen,
+                    completion ?: screen,
                     contentAlignment = Alignment.TopStart,
                     transitionSpec = { fadeIn(tween(Motion.NEXT_CARD_MILLIS)) togetherWith fadeOut(tween(Motion.NEXT_CARD_MILLIS)) },
                     label = "screen",
-                    contentKey = { it.key },
-                ) { target ->
-                    when (target) {
+                    contentKey = { if (it is Completion) "completion-${it.actionId}" else (it as ProgressScreen).key },
+                ) { shownTarget ->
+                    if (shownTarget is Completion) {
+                        CompletionStage(shownTarget, arrived, bodyHeight, shownTarget.reduced, anchors)
+                        return@AnimatedContent
+                    }
+                    when (val target = shownTarget as ProgressScreen) {
                         ProgressScreen.GoalInput -> GoalInputContent(state.goalInput, { input -> save { flow.updateGoalInput(input) } }) { input ->
                             // 누른 순간의 입력을 저장하고 검사하는 일을 한 명령으로 한다. 사이에 다른 입력이 끼어들지 않는다.
                             run { flow.prepareGoal(input) }
                         }
                         is ProgressScreen.PreparingGoal -> PreparingGoalContent(target, state.goal, state.suggestionInput, flow, run, save)
-                        is ProgressScreen.AwaitingFirstAction ->
+                        is ProgressScreen.AwaitingFirstAction -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            if (target.problem == null) WaitingFirefly(reduced(), Modifier.fillMaxWidth().height(96.dp).testTag(WAITING_FIREFLY))
                             SuggestionStatus(R.string.preparing_first_action, target.problem, flow, run)
+                        }
                         is ProgressScreen.CurrentAction -> ActionContent(
                             target.card,
                             smallerStatus = target.smaller,
                             commandsInBody = !pinned,
                             availableHeight = bodyHeight,
                             completed = completed ?: 0,
-                            reduceMotion = reduceMotion,
+                            reduceMotion = reduced(),
                             undone = undoneActionId == target.card.id,
                             notesOpen = notesFor == target.card.id,
                             setNotesOpen = { open -> notesFor = target.card.id.takeIf { open } },
@@ -420,9 +467,11 @@ internal fun CoreFlowScreen(
                             saveDraft = saveDraft,
                             cardCommands = cardCommands,
                             draftInputs = draftInputs,
+                            anchors = anchors,
                         ) { completeCard(target.card.id) }
                         is ProgressScreen.AwaitingNextAction -> Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
                             Heading(R.string.next_action_title, MaterialTheme.typography.titleLarge)
+                            if (target.problem == null) WaitingFirefly(reduced(), Modifier.fillMaxWidth().height(96.dp).testTag(WAITING_FIREFLY))
                             SuggestionStatus(R.string.preparing_next_action, target.problem, flow, run)
                         }
                         is ProgressScreen.OnHold -> OnHoldContent(target, flow, run, resume)
@@ -436,6 +485,9 @@ internal fun CoreFlowScreen(
             goalInputProblem?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
         }
         }
+        // 불티 층은 화면 위에 겹치지만 터치를 받지 않고 접근성 트리에서 빠진다.
+        completion?.takeIf { !it.reduced }?.let { running -> EmberLayer(running) { seconds, origin -> drawCompletion(running, anchors.jar, seconds, origin) } }
+        scatter?.let { running -> EmberLayer(running) { seconds, origin -> drawScatter(running, seconds, origin) } }
     }
     val consentState = consentModel?.state?.collectAsState()?.value ?: ConsentState()
     val withdrawing = consentState.withdrawing
@@ -679,7 +731,7 @@ private fun GoalViewSheet(
 
 internal const val PINNED_COMMANDS = "pinnedCommands"
 internal const val ANNOUNCEMENT = "announcement"
-internal const val SPLIT_GHOST = "splitGhost"
+internal const val WAITING_FIREFLY = "waitingFirefly"
 
 /**
  * [reserve]와 [content] 중 큰 높이를 차지한다. [reserve]는 투명하고 의미 트리에서 지워 보이지도 읽히지도 않는다.
@@ -720,37 +772,6 @@ internal fun SmallerSection(
             is SmallerStatus.Problem -> {
                 Text(stringResource(status.problem.reason), style = MaterialTheme.typography.bodyLarge)
                 CommandButton(R.string.smaller, enabled, prominent = false, minHeight = minHeight, onClick = smaller)
-            }
-        }
-    }
-}
-
-/** 분할 직전 카드다. 같은 할 일이어도 새로 만든 값마다 다시 움직인다(값 동등성을 쓰지 않는다). */
-internal class SplitGhost(val task: String, val cardId: Long)
-
-/** 분할 직전 카드의 위·아래 두 조각이 갈라지며 사라진다. 접근성 트리에서는 숨긴다. */
-@Composable
-private fun BoxScope.SplitGhostView(ghost: SplitGhost, onFinish: () -> Unit) {
-    val progress = remember(ghost) { Animatable(0f) }
-    val finish by rememberUpdatedState(onFinish)
-    LaunchedEffect(ghost) {
-        progress.animateTo(1f, tween(Motion.SPLIT_MILLIS, easing = Motion.SPLIT_EASING))
-        finish()
-    }
-    val density = LocalDensity.current
-    Box(Modifier.matchParentSize().testTag(SPLIT_GHOST).semantics { hideFromAccessibility() }.graphicsLayer { alpha = 0.85f * (1 - progress.value) }) {
-        for ((offset, top) in listOf(Motion.SPLIT_TOP to true, Motion.SPLIT_BOTTOM to false)) {
-            Card(
-                Modifier.matchParentSize().graphicsLayer {
-                    translationX = with(density) { offset.x.toPx() } * progress.value
-                    translationY = with(density) { offset.y.toPx() } * progress.value
-                }.drawWithContent {
-                    val edge = size.height * 0.48f
-                    if (top) clipRect(bottom = edge) { this@drawWithContent.drawContent() }
-                    else clipRect(top = size.height - edge) { this@drawWithContent.drawContent() }
-                },
-            ) {
-                Text(ghost.task, Modifier.padding(FireflySpacing.sectionGap), style = FireflyType.action)
             }
         }
     }

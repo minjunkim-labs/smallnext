@@ -1,6 +1,8 @@
 package dev.smallnext.app.progress
 
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -17,7 +19,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import kotlin.math.pow
 import kotlin.math.sin
 
@@ -105,7 +109,15 @@ internal fun FireflyJar(completed: Int, reduceMotion: Boolean, modifier: Modifie
         // 끝없는 움직임이라 무한 애니메이션 프레임을 쓴다. 화면 테스트는 이 루프를 멈춰 화면이 쉬는 상태로 본다.
         LaunchedEffect(Unit) { while (true) withInfiniteAnimationFrameNanos { frame = it } }
     }
-    Canvas(modifier.clearAndSetSemantics {}) {
+    // 새 목표의 빈 병은 어둠에서 떠오른다. 입자·햅틱은 없다. 모션 줄이기면 바로 보인다.
+    val rise = remember { Animatable(if (!reduceMotion && completed == 0) 0f else 1f) }
+    LaunchedEffect(Unit) { if (rise.value < 1f) rise.animateTo(1f, tween(FireflyMotion.EMPTY_JAR_FADE_MILLIS)) }
+    Canvas(
+        modifier.graphicsLayer {
+            alpha = rise.value
+            translationY = (1 - rise.value) * 12.dp.toPx()
+        }.clearAndSetSemantics {},
+    ) {
         val seconds = if (reduceMotion) 0.0 else frame / 1e9
         val unit = density
         val jar = Rect(0f, 2 * unit, size.width, size.height)
