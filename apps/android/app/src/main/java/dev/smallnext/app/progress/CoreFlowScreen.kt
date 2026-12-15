@@ -121,6 +121,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -204,7 +205,9 @@ internal fun CoreFlowScreen(
     consent: AIConsent? = null,
     consentModel: ConsentModel? = null,
 ) {
-    val state by flow.state.collectAsState()
+    // 진행 흐름은 백그라운드 스레드에서 상태를 바꾼다. 수집을 메인 스레드에서 해 재구성이 늘 메인 스레드에서 돌게 한다.
+    // 앱에서는 이미 메인이지만, 화면 테스트의 시계는 이 값이 바뀐 스레드에서 재구성을 이어 갈 수 있다.
+    val state by flow.state.collectAsState(context = Dispatchers.Main)
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var storageFailed by remember { mutableStateOf(false) }
