@@ -107,7 +107,7 @@ struct CoreFlowView: View {
         .background { nightBackground.ignoresSafeArea() }
         // 스크롤한 내용이 상태 표시줄 글자와 겹치지 않게 가린다.
         .safeAreaInset(edge: .top, spacing: 0) {
-            Color.clear.frame(height: 0).background(isActionScreen ? FireflyColor.nightDeep : FireflyColor.night)
+            Color.clear.frame(height: 0).background(commandsPinned ? FireflyColor.nightDeep : FireflyColor.night)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if case .currentAction(_, let smaller) = flow.screen, pinsCommands(smaller) {
@@ -776,17 +776,12 @@ struct CoreFlowView: View {
         Capsule()
             .fill(FireflyColor.line)
             .frame(width: 36, height: 4)
-            .frame(maxWidth: .infinity, minHeight: 24)
+            .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 8).onEnded { value in
                 if value.translation.height < -24 { showingNotes = true }
             })
             .accessibilityHidden(true)
-    }
-
-    private var isActionScreen: Bool {
-        if case .currentAction = flow.screen { return true }
-        return false
     }
 
     /// 선택한 목표의 완료한 행동 누적 수다. 새 저장 필드 없이 목표 목록의 값을 쓴다.
@@ -795,11 +790,11 @@ struct CoreFlowView: View {
         return flow.goals.first { $0.id == id }?.completedActionCount
     }
 
-    /// 밤 바탕이다. 실행 화면은 위 약 38% 지점의 night-glow에서 가장자리 night-deep으로 퍼진다.
-    /// 입력란과 윤곽 버튼이 화면 위쪽에 오는 다른 화면은 선 대비를 지키려고 평평한 night를 쓴다(DESIGN Colors).
+    /// 밤 바탕이다. 하단 막대가 고정되면 위 약 38% 지점의 night-glow에서 가장자리 night-deep으로 퍼진다.
+    /// 질문 입력란이나 윤곽 버튼이 본문과 함께 스크롤될 때는 선 대비를 지키려고 평평한 night를 쓴다(DESIGN Colors).
     @ViewBuilder
     private var nightBackground: some View {
-        if isActionScreen {
+        if commandsPinned {
             GeometryReader { proxy in
                 RadialGradient(colors: [FireflyColor.nightGlow, FireflyColor.nightDeep],
                                center: UnitPoint(x: 0.5, y: 0.38), startRadius: 0,
