@@ -17,6 +17,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -134,20 +135,23 @@ class SuggestionStatusScreenTest {
         val provider = SuspendedProvider()
         val flow = awaitingFirstAction(provider)
         show(flow)
-        waitForText("첫 행동을 준비하고 있어요.")
+        waitForText("다음 행동을 찾고 있어요.")
         compose.waitUntil(5_000) { provider.requests.get() == 1 }
         button("다시 시도").assertDoesNotExist()
-        compose.onNode(hasContentDescription("첫 행동을 준비하고 있어요.") and hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        compose.onNode(hasContentDescription("다음 행동을 찾고 있어요.") and hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
         button("취소").assertHeightIsAtLeast(48.dp).performScrollTo().performClick()
-        waitForText("행동 제안을 취소했어요.")
-        assertAnnounced("행동 제안을 취소했어요.")
+        waitForText("행동 제안을 취소했어요. 다시 시도해 주세요.")
+        assertAnnounced("행동 제안을 취소했어요. 다시 시도해 주세요.")
+        // 오류는 대기 제목 대신 제목이 된다.
+        compose.onNode(hasText("행동 제안을 취소했어요. 다시 시도해 주세요.") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
+        compose.onAllNodes(hasText("다음 행동을 찾고 있어요.")).assertCountEquals(0)
         runBlocking { flow.awaitSuggestion() }
         assertTrue(provider.cancelled)
 
         button("취소").assertDoesNotExist()
         button("다시 시도").assertHeightIsAtLeast(48.dp).performScrollTo().performClick()
-        waitForText("첫 행동을 준비하고 있어요.")
-        assertAnnounced("첫 행동을 준비하고 있어요.")
+        waitForText("다음 행동을 찾고 있어요.")
+        assertAnnounced("다음 행동을 찾고 있어요.")
         compose.waitUntil(5_000) { provider.requests.get() == 2 }
     }
 
@@ -158,19 +162,19 @@ class SuggestionStatusScreenTest {
         val provider = ScriptedProvider(listOf(failure, Result.success(Action(first))), gated = true)
         val flow = awaitingFirstAction(provider)
         show(flow, fontScale = 2f)
-        waitForText("첫 행동을 준비하고 있어요.")
-        assertFullyLaidOut("첫 행동을 준비하고 있어요.")
+        waitForText("다음 행동을 찾고 있어요.")
+        assertFullyLaidOut("다음 행동을 찾고 있어요.")
         button("취소").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
 
         provider.release()
-        waitForText("연결이 끊겨 행동을 받지 못했어요.")
-        assertAnnounced("연결이 끊겨 행동을 받지 못했어요.")
-        assertFullyLaidOut("연결이 끊겨 행동을 받지 못했어요.")
+        waitForText("연결이 끊겨 행동을 받지 못했어요. 다시 시도해 주세요.")
+        assertAnnounced("연결이 끊겨 행동을 받지 못했어요. 다시 시도해 주세요.")
+        assertFullyLaidOut("연결이 끊겨 행동을 받지 못했어요. 다시 시도해 주세요.")
         Thread.sleep(50)
         assertEquals(1, provider.requests.size)
 
         button("다시 시도").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
-        waitForText("첫 행동을 준비하고 있어요.")
+        waitForText("다음 행동을 찾고 있어요.")
         provider.release()
         waitForText(first.task)
         assertEquals(2, provider.requests.size)
@@ -182,12 +186,12 @@ class SuggestionStatusScreenTest {
         val provider = ScriptedProvider(Action(first), gated = true)
         val flow = awaitingFirstAction(provider)
         show(flow)
-        waitForText("첫 행동을 준비하고 있어요.")
+        waitForText("다음 행동을 찾고 있어요.")
         compose.waitUntil(5_000) { provider.requests.size == 1 }
 
         compose.activityRule.scenario.recreate()
         compose.activityRule.scenario.onActivity { it.setContent { SmallnextTheme { CoreFlowScreen(flow) } } }
-        waitForText("첫 행동을 준비하고 있어요.")
+        waitForText("다음 행동을 찾고 있어요.")
         button("취소").assertExists()
         provider.release()
         waitForText(first.task)

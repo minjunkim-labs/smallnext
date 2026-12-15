@@ -468,10 +468,7 @@ internal fun CoreFlowScreen(
                             run { flow.prepareGoal(input) }
                         }
                         is ProgressScreen.PreparingGoal -> PreparingGoalContent(target, state.goal, state.suggestionInput, flow, run, save, reduced())
-                        is ProgressScreen.AwaitingFirstAction -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            if (target.problem == null) WaitingFirefly(reduced(), Modifier.fillMaxWidth().height(96.dp).testTag(WAITING_FIREFLY))
-                            SuggestionStatus(R.string.preparing_first_action, target.problem, flow, run)
-                        }
+                        is ProgressScreen.AwaitingFirstAction -> WaitingStatus(target.problem, reduced(), flow, run)
                         is ProgressScreen.CurrentAction -> ActionContent(
                             target.card,
                             smallerStatus = target.smaller,
@@ -497,12 +494,8 @@ internal fun CoreFlowScreen(
                             draftInputs = draftInputs,
                             anchors = anchors,
                         ) { completeCard(target.card.id) }
-                        is ProgressScreen.AwaitingNextAction -> Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
-                            Heading(R.string.next_action_title, MaterialTheme.typography.titleLarge)
-                            if (target.problem == null) WaitingFirefly(reduced(), Modifier.fillMaxWidth().height(96.dp).testTag(WAITING_FIREFLY))
-                            SuggestionStatus(R.string.preparing_next_action, target.problem, flow, run)
-                        }
-                        is ProgressScreen.OnHold -> OnHoldContent(target, flow, run, resume)
+                        is ProgressScreen.AwaitingNextAction -> WaitingStatus(target.problem, reduced(), flow, run)
+                        is ProgressScreen.OnHold -> OnHoldContent(target, reduced(), flow, run, resume)
                         is ProgressScreen.InsufficientInfo -> InsufficientInfoContent(target, state, flow, run, announce, clearProblem = { goalInputProblem = null }) { showingGoals = true }
                         is ProgressScreen.ActionQuestion -> ActionQuestionContent(target, state.suggestionInput, flow, run, save) { showingGoals = true }
                         is ProgressScreen.StoppedGoal -> StoppedGoalContent(target.card)
@@ -1203,6 +1196,34 @@ private fun SuggestionStatus(@StringRes waiting: Int, problem: SuggestionProblem
     }
 }
 
+/**
+ * 행동을 기다리는 화면의 제목과 상태다. 기다리면 제목 `다음 행동을 찾고 있어요.`와 헤매는 반딧불이, 이름이 붙은 진행 표시, `취소`가 보인다.
+ * 제안 실패·연결 문제가 있으면 대기 제목을 쓰지 않고 원인과 다음 행동을 제목으로 둔다. 그 아래에 `다시 시도`가 온다.
+ */
+@Composable
+private fun WaitingStatus(problem: SuggestionProblem?, reduceMotion: Boolean, flow: ProgressFlow, run: (suspend () -> Unit) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
+        if (problem != null) {
+            Text(
+                stringResource(R.string.problem_title, stringResource(problem.reason)),
+                Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
+            )
+            CommandButton(R.string.retry) { run(flow::retrySuggestion) }
+        } else {
+            val message = stringResource(R.string.next_action_title)
+            Heading(R.string.next_action_title, MaterialTheme.typography.titleLarge)
+            WaitingFirefly(reduceMotion, Modifier.fillMaxWidth().height(96.dp).testTag(WAITING_FIREFLY))
+            // 진행 표시만으로 상태를 알리지 않는다. 제목과 같은 문장을 진행 표시의 이름으로도 붙인다.
+            CircularProgressIndicator(Modifier.semantics { contentDescription = message })
+            CommandButton(R.string.cancel, prominent = false) { run(flow::cancelSuggestion) }
+        }
+    }
+}
+
+private fun waitingTitle(resources: Resources, problem: SuggestionProblem?): String =
+    problem?.let { resources.getString(R.string.problem_title, resources.getString(it.reason)) } ?: resources.getString(R.string.next_action_title)
+
 @Composable
 internal fun Heading(@StringRes text: Int, style: androidx.compose.ui.text.TextStyle, modifier: Modifier = Modifier) {
     Text(stringResource(text), modifier.semantics { heading() }, style = style)
@@ -1259,14 +1280,16 @@ private fun StoppedGoalContent(card: ActionCard?) {
 
 /** 대체 행동을 기다리거나 받지 못한 상태와 보류한 행동 목록이다. 다른 목표로 자동 이동하지 않는다. */
 @Composable
-private fun OnHoldContent(screen: ProgressScreen.OnHold, flow: ProgressFlow, run: (suspend () -> Unit) -> Unit, resume: (Long) -> Unit) {
+private fun OnHoldContent(screen: ProgressScreen.OnHold, reduceMotion: Boolean, flow: ProgressFlow, run: (suspend () -> Unit) -> Unit, resume: (Long) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
-        Heading(if (screen.status == HoldStatus.NoAction) R.string.on_hold_title else R.string.next_action_title, MaterialTheme.typography.titleLarge)
-        if (screen.status == HoldStatus.NoAction) {
-            Text(stringResource(R.string.on_hold_no_action), style = MaterialTheme.typography.bodyLarge)
-            CommandButton(R.string.find_another_action, prominent = false) { run(flow::retrySuggestion) }
-        } else {
-            SuggestionStatus(R.string.preparing_next_action, screen.problem, flow, run)
+        when (val status = screen.status) {
+            HoldStatus.NoAction -> {
+                Heading(R.string.on_hold_title, MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.on_hold_no_action), style = MaterialTheme.typography.bodyLarge)
+                CommandButton(R.string.find_another_action, prominent = false) { run(flow::retrySuggestion) }
+            }
+            HoldStatus.Waiting -> WaitingStatus(null, reduceMotion, flow, run)
+            is HoldStatus.Problem -> WaitingStatus(status.problem, reduceMotion, flow, run)
         }
         Heading(R.string.deferred_actions, MaterialTheme.typography.titleMedium)
         for (action in screen.deferred) {
@@ -1345,17 +1368,16 @@ internal fun announcement(old: ProgressScreen, new: ProgressScreen, oldDeferred:
                 val oldCard = (old as? ProgressScreen.CurrentAction)?.card
                 if (oldCard != null) add(resources.getString(if (new.deferred.any { it.id == oldCard.id }) R.string.announce_deferred else R.string.announce_completed))
                 add(
-                    resources.getString(
-                        when (val status = new.status) {
-                            HoldStatus.Waiting -> R.string.preparing_next_action
-                            is HoldStatus.Problem -> status.problem.reason
-                            HoldStatus.NoAction -> R.string.announce_on_hold
-                        },
-                    ),
+                    when (val status = new.status) {
+                        HoldStatus.Waiting -> waitingTitle(resources, null)
+                        is HoldStatus.Problem -> waitingTitle(resources, status.problem)
+                        HoldStatus.NoAction -> resources.getString(R.string.announce_on_hold)
+                    },
                 )
             }
-            is ProgressScreen.AwaitingFirstAction -> add(resources.getString(new.problem?.reason ?: R.string.preparing_first_action))
-            is ProgressScreen.AwaitingNextAction -> add(resources.getString(new.problem?.reason ?: R.string.preparing_next_action))
+            // 화면 제목과 같은 문장을 읽는다.
+            is ProgressScreen.AwaitingFirstAction -> add(waitingTitle(resources, new.problem))
+            is ProgressScreen.AwaitingNextAction -> add(waitingTitle(resources, new.problem))
             // 질문은 초점을 옮겨 읽힌다. iOS는 초점을 옮기지 않고 질문을 안내한다.
             is ProgressScreen.PreparingGoal -> if (new.problem != null || new.question == null) add(
                 resources.getString(

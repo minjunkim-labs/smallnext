@@ -51,7 +51,7 @@ class CoreFlowActivityTest {
         launch(coreFlow = true).use { scenario ->
             waitFor("목표를 한 문장으로 적어 주세요.")
             compose.onNode(hasSetTextAction()).performTextInput("이력서 정리하기")
-            compose.onNodeWithText("목표 정리").performScrollTo().performClick()
+            compose.onNodeWithText("첫 행동 받기").performScrollTo().performClick()
             waitFor("확인하고 시작")
             compose.onNodeWithText("확인하고 시작").performScrollTo().performClick()
             waitFor("이력서 파일 하나 열기")
