@@ -36,14 +36,12 @@
     <string name="preparing_next_action">다음 행동을 준비하고 있어요.</string>
     <string name="retry">다시 시도</string>
     <string name="cancel">취소</string>
-    <string name="current_action_title">지금 할 행동</string>
-    <string name="estimated_minutes">약 %1$d분 · 예상</string>
+    <string name="estimated_minutes">약 %1$d분</string>
+    <string name="done_when">끝나면: %1$s</string>
+    <string name="completed_count">%1$d개 완료</string>
+    <string name="notes">설명·메모</string>
     <string name="complete">완료</string>
-    <string name="target_name">대상: %1$s</string>
-    <string name="details_and_materials">설명과 자료</string>
     <!-- 접기 버튼의 TalkBack 상태다. iOS DisclosureGroup은 시스템이 읽는다. -->
-    <string name="expanded">펼침</string>
-    <string name="collapsed">접힘</string>
     <string name="previous_results">앞서 남긴 결과</string>
     <string name="action_results">이 행동에 남긴 결과</string>
     <string name="action_result_input">행동 결과 입력</string>
@@ -60,7 +58,6 @@
     <string name="preparing_smaller">더 쉬운 행동을 준비하고 있어요.</string>
     <string name="smaller_question_prompt">가장 먼저 막히는 지점</string>
     <string name="answer">답하기</string>
-    <string name="more">더 보기</string>
     <string name="undo_split">되돌리기</string>
     <string name="split_origin">‘%1$s’의 일부예요. 같은 작업의 남은 범위는 그대로 두었어요.</string>
     <string name="undo_notice">나눴던 작은 행동은 보류에 남겼어요. 목표 보기에서 재개할 수 있어요.</string>

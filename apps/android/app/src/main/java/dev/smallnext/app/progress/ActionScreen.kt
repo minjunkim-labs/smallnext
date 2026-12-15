@@ -1,0 +1,365 @@
+package dev.smallnext.app.progress
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import dev.smallnext.app.R
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+internal const val FIREFLY_JAR = "fireflyJar"
+internal const val NOTES_HANDLE = "notesHandle"
+
+/** 병이 보이는 가장 작은 높이다. 공간이 이보다 작으면 병을 숨긴다(DESIGN 큰 글꼴). */
+private val JAR_MIN_HEIGHT = 72.dp
+
+/**
+ * 실행 화면이다. 위에서 아래로 병 자리, 행동 글, `약 N분`·`끝나면:`, 더 작게 안내와 `되돌리기`, `설명·메모`가 온다.
+ * 대상 설명·자료·결과·결과 메모는 [ActionNotesSheet]에 있다. 입력 초안은 시트 밖(이 화면)이 가져 시트를 닫아도 남는다.
+ * [availableHeight]는 머리줄 아래 보이는 높이다. 병은 행동 글과 겹치지 않게 남는 공간에 맞춰 줄고, 모자라면 숨는다.
+ */
+@Composable
+internal fun ActionContent(
+    card: ActionCard,
+    smallerStatus: SmallerStatus?,
+    commandsInBody: Boolean,
+    availableHeight: Dp,
+    completed: Int,
+    reduceMotion: Boolean,
+    undone: Boolean,
+    notesOpen: Boolean,
+    setNotesOpen: (Boolean) -> Unit,
+    suggestionInput: SuggestionInput?,
+    smaller: () -> Unit,
+    cancel: () -> Unit,
+    undo: () -> Unit,
+    defer: () -> Unit,
+    save: (suspend () -> Unit) -> Unit,
+    storageFailed: Boolean,
+    flow: ProgressFlow,
+    run: (suspend () -> Unit) -> Unit,
+    saveDraft: (String, Long) -> Job,
+    cardCommands: Mutex,
+    draftInputs: MutableMap<Long, String>,
+    complete: () -> Unit,
+) {
+    var draftText by rememberSaveable(card.id) { mutableStateOf(card.draft) }
+    // 기록하는 동안 버튼을 꺼 연타로 같은 결과가 두 번 기록되지 않게 한다.
+    var recording by remember(card.id) { mutableStateOf(false) }
+    // 마지막 자동 저장이다. 결과를 기록하기 전에 끝나기를 기다려, 늦은 초안 저장이 기록한 결과를 초안으로 되살리지 않게 한다.
+    val lastSave = remember(card.id) { arrayOfNulls<Job>(1) }
+    // 화면을 다시 만들면 입력란은 복구되지만 끝나지 않은 자동 저장은 취소된다. 복구한 입력을 다시 저장한다.
+    LaunchedEffect(card.id) {
+        if (draftText != card.draft) lastSave[0] = saveDraft(draftText, card.id)
+    }
+    JarAbove(availableHeight, jar = { FireflyJar(completed, reduceMotion, it.testTag(FIREFLY_JAR)) }) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val quiet = card.origin != null
+            Text(
+                card.task,
+                Modifier.fillMaxWidth().semantics { heading() },
+                style = (if (quiet) FireflyType.actionQuiet else FireflyType.action).copy(
+                    lineBreak = LineBreak.Heading,
+                    // 행동 글의 빛 번짐은 약하게 둔다. 남은 범위 안내가 함께 보일 때는 두지 않는다.
+                    shadow = if (quiet) null else Shadow(FireflyColors.firefly.copy(alpha = .28f), blurRadius = 18f),
+                ),
+                color = FireflyColors.ink,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Secondary(stringResource(R.string.estimated_minutes, card.estimatedMinutes))
+                Secondary(stringResource(R.string.done_when, card.doneWhen))
+            }
+            if (undone) Secondary(stringResource(R.string.undo_notice))
+            // '되돌리기'는 되돌릴 분할 원본이 있을 때만 보인다(기존 메뉴와 같은 조건).
+            card.origin?.let {
+                Secondary(stringResource(R.string.split_origin, it.task))
+                QuietButton(R.string.undo_split, onClick = undo)
+            }
+            QuietButton(R.string.notes) { setNotesOpen(true) }
+            if (commandsInBody) {
+                Column(Modifier.padding(top = 12.dp), Arrangement.spacedBy(12.dp)) {
+                    CommandButton(R.string.complete, onClick = complete)
+                    if (smallerStatus is SmallerStatus.Question) {
+                        QuestionAnswer(smallerStatus.question, R.string.smaller_question_prompt, suggestionInput, flow, run, save)
+                    } else {
+                        SmallerSection(smallerStatus, smaller, cancel)
+                    }
+                    CommandButton(R.string.defer, prominent = false, onClick = defer)
+                }
+            }
+        }
+    }
+    if (notesOpen) {
+        ActionNotesSheet(
+            card,
+            draftText,
+            onDraftChange = { text ->
+                // 사라지는 카드에 늦게 들어온 입력은 받지 않는다.
+                if ((flow.state.value.screen as? ProgressScreen.CurrentAction)?.card?.id == card.id) {
+                    draftText = text
+                    lastSave[0] = saveDraft(text, card.id)
+                }
+            },
+            recording = recording,
+            record = {
+                // 다시 그리기 전에 들어온 두 번째 탭도 막는다.
+                if (!recording) {
+                    val text = draftText
+                    recording = true
+                    run {
+                        try {
+                            cardCommands.withLock {
+                                lastSave[0]?.join()
+                                flow.recordResult(text, card.id)
+                                // 기록하는 동안 더 적은 내용은 초안으로 남긴다.
+                                if (draftText == text) {
+                                    draftText = ""
+                                    draftInputs[card.id] = ""
+                                }
+                            }
+                        } finally {
+                            recording = false
+                        }
+                    }
+                }
+            },
+            saveAgain = if (storageFailed && draftText != card.draft) ({ lastSave[0] = saveDraft(draftText, card.id) }) else null,
+            onDismiss = { setNotesOpen(false) },
+        )
+    }
+}
+
+/**
+ * [content] 위에 병을 둔다. 병은 [availableHeight]에서 [content]를 뺀 남는 공간의 가운데 아래쪽에 놓인다.
+ * 크기는 너비 `min(150, 폭 × 0.45)`, 높이 `min(190, 공간 × 0.92)`이고 높이가 [JAR_MIN_HEIGHT]보다 작으면 병을 숨긴다.
+ */
+@Composable
+private fun JarAbove(availableHeight: Dp, jar: @Composable (Modifier) -> Unit, content: @Composable () -> Unit) {
+    Layout(content = { Box { jar(Modifier.fillMaxSize()) }; Box { content() } }) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val rest = measurables[1].measure(loose)
+        val gap = 16.dp.roundToPx()
+        val space = availableHeight.roundToPx() - rest.height - gap
+        val jarHeight = minOf(190.dp.toPx(), space * .92f).toInt()
+        val jarWidth = minOf(150.dp.toPx(), constraints.maxWidth * .45f).toInt()
+        val shown = jarHeight >= JAR_MIN_HEIGHT.roundToPx()
+        val jarPlaceable = if (shown) measurables[0].measure(Constraints.fixed(jarWidth, jarHeight)) else null
+        val top = if (shown) space + gap else 0
+        layout(constraints.maxWidth, top + rest.height) {
+            jarPlaceable?.placeRelative((constraints.maxWidth - jarWidth) / 2, space - jarHeight)
+            rest.placeRelative(0, top)
+        }
+    }
+}
+
+/**
+ * `설명·메모` 시트다. 대상 이름(없으면 `설명·메모`)이 제목이고, 설명, 자료 링크, 앞서 남긴 결과, 이 행동의 결과 메모 입력과 `결과 남기기`를 담는다.
+ * 입력은 [onDraftChange]로 바로 자동 저장된다. 저장에 실패했으면 [saveAgain]이 `입력 다시 저장`을 보인다.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ActionNotesSheet(
+    card: ActionCard,
+    draftText: String,
+    onDraftChange: (String) -> Unit,
+    recording: Boolean,
+    record: () -> Unit,
+    saveAgain: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    // 시트는 별도 창이라 안에서 읽은 처리기는 이 화면의 것과 다를 수 있다. 바깥에서 읽어 넘긴다.
+    val uriHandler = LocalUriHandler.current
+    ModalBottomSheet(onDismissRequest = onDismiss, shape = FireflyShapes.sheet, containerColor = FireflyColors.sheet) {
+        NotesBody(card, draftText, onDraftChange, recording, record, saveAgain, uriHandler, onDismiss)
+    }
+}
+
+@Composable
+private fun NotesBody(
+    card: ActionCard,
+    draftText: String,
+    onDraftChange: (String) -> Unit,
+    recording: Boolean,
+    record: () -> Unit,
+    saveAgain: (() -> Unit)?,
+    uriHandler: UriHandler,
+    onDismiss: () -> Unit,
+) {
+    Column(
+        Modifier.verticalScroll(rememberScrollState()).padding(start = FireflySpacing.screenX, end = FireflySpacing.screenX, bottom = 24.dp),
+        Arrangement.spacedBy(16.dp),
+    ) {
+        Text(card.targetName ?: stringResource(R.string.notes), Modifier.semantics { heading() }, style = FireflyType.sheetTitle)
+        card.targetDescription?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+        // 기기 브라우저로 연다. 열 앱이 없어도 화면을 닫지 않는다.
+        for (link in card.materialLinks.filter(CandidatePolicy::isWebLink)) {
+            TextButton({ runCatching { uriHandler.openUri(link) } }, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(link) }
+        }
+        NotesResults(R.string.previous_results, card.previousResults)
+        NotesResults(R.string.action_results, card.results)
+        OutlinedTextField(
+            draftText,
+            onDraftChange,
+            Modifier.fillMaxWidth(),
+            // 편집란의 contentDescription은 TalkBack이 입력한 글 대신 읽을 수 있어 레이블로 둔다.
+            label = { Text(stringResource(R.string.action_result_input)) },
+            placeholder = { Text(stringResource(R.string.action_result_placeholder)) },
+            minLines = 3,
+            maxLines = 8,
+        )
+        Secondary(stringResource(R.string.draft_autosaved))
+        CommandButton(R.string.record_result, enabled = draftText.isNotBlank() && !recording, prominent = false, onClick = record)
+        if (saveAgain != null) {
+            Text(stringResource(R.string.storage_failed), style = MaterialTheme.typography.bodyLarge)
+            CommandButton(R.string.save_draft_again, prominent = false, onClick = saveAgain)
+        }
+        CommandButton(R.string.close, prominent = false, onClick = onDismiss)
+    }
+}
+
+@Composable
+private fun NotesResults(@StringRes title: Int, results: List<ActionResult>) {
+    if (results.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Secondary(stringResource(title))
+        results.forEach { Text(it.body, style = MaterialTheme.typography.bodyLarge) }
+    }
+}
+
+@Composable
+private fun Secondary(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = FireflyColors.inkSecondary)
+}
+
+/** 테두리 없는 글자 버튼이다. 행동 글 근처는 그러데이션이 밝아 선 색 테두리가 3:1을 못 지키므로 테두리를 두지 않는다. */
+@Composable
+private fun QuietButton(@StringRes title: Int, onClick: () -> Unit) {
+    TextButton(onClick, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(stringResource(title), color = FireflyColors.ink) }
+}
+
+/**
+ * 하단 고정 막대다. `완료`(약 1.6배 넓게), `더 작게`, `나중에`가 한 줄에 있다.
+ * 더 작게를 기다리거나 실패하면 막대 위 줄에 상태와 `취소`가 나온다. 그 줄의 높이를 미리 잡아 버튼이 움직이지 않고, `취소`는 `더 작게` 자리에 오지 않는다(#64).
+ * 막대 위 손잡이를 끌어올리면 `설명·메모` 시트가 열린다. 같은 시트는 화면의 `설명·메모` 버튼으로도 연다.
+ */
+@Composable
+internal fun ActionBar(
+    smallerStatus: SmallerStatus?,
+    storageFailed: Boolean,
+    complete: () -> Unit,
+    smaller: () -> Unit,
+    cancel: () -> Unit,
+    defer: () -> Unit,
+    openNotes: () -> Unit,
+) {
+    Column(Modifier.padding(horizontal = FireflySpacing.screenX).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
+        NotesHandle(openNotes)
+        if (storageFailed) Text(stringResource(R.string.storage_failed), style = MaterialTheme.typography.bodyLarge)
+        ReservingHeight({ SmallerLine(SmallerStatus.Waiting, {}, enabled = false) }) { SmallerLine(smallerStatus, cancel) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(complete, Modifier.weight(1.6f).heightIn(min = FireflySpacing.barButton), shape = FireflyShapes.button) {
+                Text(stringResource(R.string.complete))
+            }
+            BarOutline(R.string.smaller, Modifier.weight(1f), enabled = smallerStatus != SmallerStatus.Waiting, onClick = smaller)
+            BarOutline(R.string.defer, Modifier.weight(1f), onClick = defer)
+        }
+    }
+}
+
+@Composable
+private fun BarOutline(@StringRes title: Int, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick,
+        modifier.heightIn(min = FireflySpacing.barButton),
+        enabled,
+        shape = FireflyShapes.button,
+        border = BorderStroke(1.dp, FireflyColors.line),
+        // 좁은 화면(320dp)에서도 글자가 잘리지 않게 좌우 여백을 줄인다. 모자라면 줄바꿈하고 버튼이 높아진다.
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+    ) { Text(stringResource(title), color = FireflyColors.ink, textAlign = TextAlign.Center) }
+}
+
+/** 더 작게를 기다리는 동안의 진행 표시·문구·`취소`, 또는 실패 이유다. 상태가 없으면 비어 있다. */
+@Composable
+private fun SmallerLine(status: SmallerStatus?, cancel: () -> Unit, enabled: Boolean = true) {
+    when (status) {
+        SmallerStatus.Waiting -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val message = stringResource(R.string.preparing_smaller)
+            Row(Modifier.weight(1f).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(24.dp))
+                Text(message, style = MaterialTheme.typography.bodyMedium)
+            }
+            TextButton(cancel, Modifier.heightIn(min = FireflySpacing.touchMin), enabled) { Text(stringResource(R.string.cancel), color = FireflyColors.ink) }
+        }
+        is SmallerStatus.Problem -> Text(stringResource(status.problem.reason), style = MaterialTheme.typography.bodyMedium)
+        is SmallerStatus.Question, null -> Unit
+    }
+}
+
+/** 끌어올리면 `설명·메모` 시트를 여는 손잡이다. 장식이라 읽지 않는다. 같은 동작은 보이는 `설명·메모` 버튼이 한다. */
+@Composable
+private fun NotesHandle(open: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().height(24.dp).testTag(NOTES_HANDLE).clearAndSetSemantics {}.pointerInput(Unit) {
+            var dragged = 0f
+            detectVerticalDragGestures(
+                onDragStart = { dragged = 0f },
+                onDragEnd = { if (dragged < -24.dp.toPx()) open() },
+            ) { _, amount -> dragged += amount }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.width(36.dp).height(4.dp).background(FireflyColors.line, RoundedCornerShape(2.dp)))
+    }
+}
