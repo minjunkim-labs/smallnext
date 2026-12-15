@@ -51,6 +51,22 @@ struct Tuning: Codable, Equatable, Sendable {
     var hapticComplete = "success"   // success | doubleTap | none
     var hapticSmaller = "light"      // light | none
     var hapticArrive = "light"       // light | none
+
+    /// 후보 세 벌: calm(차분), lively(화려), 그 밖은 기본값.
+    static func preset(_ name: String) -> Tuning {
+        var t = Tuning()
+        switch name {
+        case "calm":
+            t.completeSeconds = 1.8; t.arriveAt = 0.86; t.doneTextDelay = 0.5; t.textFadeSeconds = 0.26
+            t.smallerSeconds = 0.9; t.waitSpeed = 0.7; t.roamAmount = 0.6; t.flickerSpeed = 0.7; t.glowRadius = 18
+        case "lively":
+            t.completeSeconds = 1.0; t.arriveAt = 0.78; t.doneTextDelay = 0.3; t.textFadeSeconds = 0.14
+            t.smallerSeconds = 0.55; t.waitSpeed = 1.4; t.roamAmount = 1.5; t.flickerSpeed = 1.4; t.glowRadius = 28
+            t.sampleStep = 2; t.maxParticles = 720
+        default: break
+        }
+        return t
+    }
 }
 
 struct Act { let t: String; let m: Int; let c: String; let s: (t: String, m: Int, c: String) }
@@ -321,6 +337,8 @@ struct FireflyPrototypeView: View {
             // 측정 자동화용: `xcrun simctl launch <기기> dev.smallnext.app -stress [-forceRM]`
             let args = ProcessInfo.processInfo.arguments
             rig.forceRM = args.contains("-forceRM"); rig.stress = args.contains("-stress")
+            // 후보 비교용: `-preset calm|lively` (없으면 기본값)
+            if let i = args.firstIndex(of: "-preset"), i + 1 < args.count { rig.tn = Tuning.preset(args[i + 1]) }
         }
         .task(id: rig.stress) { await stressLoop() }
     }
