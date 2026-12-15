@@ -134,6 +134,7 @@ struct FireflyButtonStyle: ButtonStyle {
     enum Kind { case primary, outline, destructive }
     let kind: Kind
     var height = FireflySpacing.touchMin
+    var horizontalPadding = FireflySpacing.content
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -141,7 +142,7 @@ struct FireflyButtonStyle: ButtonStyle {
         configuration.label
             .font(.headline)
             .multilineTextAlignment(.center)
-            .padding(.horizontal, FireflySpacing.content)
+            .padding(.horizontal, horizontalPadding)
             .padding(.vertical, FireflySpacing.compact)
             .frame(maxWidth: .infinity, minHeight: height)
             .foregroundStyle(kind == .primary ? FireflyColor.onFirefly
@@ -155,13 +156,15 @@ struct FireflyButtonStyle: ButtonStyle {
 }
 
 /// 머리줄과 문장 속 링크 같은 글자 버튼이다. 글자 크기와 관계없이 터치 영역이 48pt 이상이다.
+/// 조용한 버튼(`목표`, `되돌리기`, `설명·메모`)은 본문색이다. 행동 글 근처는 그러데이션이 밝아 선 색 테두리를 두지 않는다.
 struct FireflyTextButtonStyle: ButtonStyle {
+    var color = FireflyColor.firefly
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
-            .foregroundStyle(FireflyColor.firefly)
+            .foregroundStyle(color)
             .frame(minWidth: FireflySpacing.touchMin, minHeight: FireflySpacing.touchMin)
             .contentShape(Rectangle())
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
@@ -176,6 +179,7 @@ extension ButtonStyle where Self == FireflyButtonStyle {
 
 extension ButtonStyle where Self == FireflyTextButtonStyle {
     static var fireflyText: FireflyTextButtonStyle { FireflyTextButtonStyle() }
+    static var fireflyQuiet: FireflyTextButtonStyle { FireflyTextButtonStyle(color: FireflyColor.ink) }
 }
 
 private extension Color {
