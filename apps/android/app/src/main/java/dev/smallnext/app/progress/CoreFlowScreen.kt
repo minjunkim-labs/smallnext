@@ -340,7 +340,7 @@ internal fun CoreFlowScreen(
     val goalCommand = { command: suspend () -> Unit -> currentCardId?.let { id -> cardCommand(id, command) } ?: run(command) }
     val cancel = { run(flow::cancelSuggestion) }
     // `설명·메모` 시트를 연 행동이다. 다른 행동으로 바뀌면 닫힌다.
-    var notesFor by rememberSaveable { mutableStateOf<Long?>(null) }
+    var notesFor by rememberSaveable(currentCardId) { mutableStateOf<Long?>(null) }
     val completed = state.goals.firstOrNull { it.id == state.goal?.id }?.completedActionCount
     var headerHeight by remember { mutableStateOf(0) }
     Scaffold(
@@ -432,7 +432,7 @@ internal fun CoreFlowScreen(
                     }
                 }
             }
-            if (storageFailed && !pinned && notesFor != currentCardId) StorageFailure()
+            if (storageFailed && !pinned && (currentCardId == null || notesFor != currentCardId)) StorageFailure()
             goalInputProblem?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
         }
         }
@@ -1152,7 +1152,7 @@ private fun PreparingGoalContent(
 }
 
 @Composable
-private fun ResultSection(@StringRes title: Int, results: List<ActionResult>) {
+internal fun ResultSection(@StringRes title: Int, results: List<ActionResult>) {
     if (results.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.compact)) {
         Text(stringResource(title), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1183,7 +1183,7 @@ internal fun Heading(@StringRes text: Int, style: androidx.compose.ui.text.TextS
 }
 
 @Composable
-private fun StorageFailure() {
+internal fun StorageFailure() {
     Text(stringResource(R.string.storage_failed), style = MaterialTheme.typography.bodyLarge)
 }
 
