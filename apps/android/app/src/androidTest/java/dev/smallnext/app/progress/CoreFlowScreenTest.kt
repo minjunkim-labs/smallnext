@@ -35,6 +35,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -553,6 +555,40 @@ class CoreFlowScreenTest {
         runBlocking { flow.retrySuggestion() }
         assertEquals(1L, count("SELECT COUNT(*) FROM action_note WHERE NOT is_draft"))
         assertEquals(0L, count("SELECT COUNT(*) FROM action_note WHERE is_draft"))
+    }
+
+    @Test
+    fun recordingFailureIsVisibleEvenWhenDraftIsSaved() {
+        val flow = flowWithCard(first)
+        show(flow)
+        waitForText(first.task)
+        resultField.performScrollTo().performTextInput("저장한 초안")
+        compose.waitUntil(5_000) { (flow.state.value.screen as? ProgressScreen.CurrentAction)?.card?.draft == "저장한 초안" }
+        sql("CREATE TRIGGER reject_result BEFORE INSERT ON action_note WHEN NEW.is_draft = 0 BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+        compose.onNodeWithText("결과 남기기").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("저장하지 못했어요. 다시 시도해 주세요.")
+        compose.onNodeWithText("입력 다시 저장").assertDoesNotExist()
+        sql("DROP TRIGGER reject_result")
+        compose.onNodeWithText("결과 남기기").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) { count("SELECT COUNT(*) FROM action_note WHERE NOT is_draft") == 1L }
+    }
+
+    @Test
+    fun draggingNotesHandleUsesCurrentCardAfterSplit() {
+        val flow = flowWithCard(first, small)
+        show(flow)
+        waitForText(first.task)
+        fun dragOpen() {
+            compose.onNodeWithTag(NOTES_HANDLE, useUnmergedTree = true).performTouchInput {
+                swipeUp(startY = centerY, endY = centerY - 96.dp.toPx())
+            }
+            waitForText("결과 남기기")
+        }
+        dragOpen()
+        closeNotes()
+        compose.onNodeWithText("더 작게").performClick()
+        waitForText(small.task)
+        dragOpen()
     }
 
     // 초안 저장 실패: 문구를 보이고 첫 실패만 알린다. 입력은 그대로 두고 '입력 다시 저장'으로 다시 저장한다.
@@ -1685,6 +1721,7 @@ class CoreFlowScreenTest {
         sql("CREATE TRIGGER reject_draft BEFORE INSERT ON app_metadata WHEN NEW.key LIKE 'supplemental_context:%' BEGIN SELECT RAISE(ABORT, 'test failure'); END")
         supplementalField.performTextInput("회전 전 초안")
         compose.waitForIdle()
+        waitForText("저장하지 못했어요. 다시 시도해 주세요.")
         assertEquals(null, flow.state.value.supplemental?.draftText)
         sql("DROP TRIGGER reject_draft")
         restoration.emulateSavedInstanceStateRestore()

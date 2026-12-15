@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -174,6 +175,7 @@ internal fun ActionContent(
                     }
                 }
             },
+            storageFailed = storageFailed,
             saveAgain = if (storageFailed && draftText != card.draft) ({ lastSave[0] = saveDraft(draftText, card.id) }) else null,
             onDismiss = { setNotesOpen(false) },
         )
@@ -215,13 +217,14 @@ private fun ActionNotesSheet(
     onDraftChange: (String) -> Unit,
     recording: Boolean,
     record: () -> Unit,
+    storageFailed: Boolean,
     saveAgain: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     // 시트는 별도 창이라 안에서 읽은 처리기는 이 화면의 것과 다를 수 있다. 바깥에서 읽어 넘긴다.
     val uriHandler = LocalUriHandler.current
     ModalBottomSheet(onDismissRequest = onDismiss, shape = FireflyShapes.sheet, containerColor = FireflyColors.sheet) {
-        NotesBody(card, draftText, onDraftChange, recording, record, saveAgain, uriHandler, onDismiss)
+        NotesBody(card, draftText, onDraftChange, recording, record, storageFailed, saveAgain, uriHandler, onDismiss)
     }
 }
 
@@ -232,6 +235,7 @@ private fun NotesBody(
     onDraftChange: (String) -> Unit,
     recording: Boolean,
     record: () -> Unit,
+    storageFailed: Boolean,
     saveAgain: (() -> Unit)?,
     uriHandler: UriHandler,
     onDismiss: () -> Unit,
@@ -246,8 +250,8 @@ private fun NotesBody(
         for (link in card.materialLinks.filter(CandidatePolicy::isWebLink)) {
             TextButton({ runCatching { uriHandler.openUri(link) } }, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(link) }
         }
-        NotesResults(R.string.previous_results, card.previousResults)
-        NotesResults(R.string.action_results, card.results)
+        ResultSection(R.string.previous_results, card.previousResults)
+        ResultSection(R.string.action_results, card.results)
         OutlinedTextField(
             draftText,
             onDraftChange,
@@ -260,20 +264,11 @@ private fun NotesBody(
         )
         Secondary(stringResource(R.string.draft_autosaved))
         CommandButton(R.string.record_result, enabled = draftText.isNotBlank() && !recording, prominent = false, onClick = record)
+        if (storageFailed) StorageFailure()
         if (saveAgain != null) {
-            Text(stringResource(R.string.storage_failed), style = MaterialTheme.typography.bodyLarge)
             CommandButton(R.string.save_draft_again, prominent = false, onClick = saveAgain)
         }
         CommandButton(R.string.close, prominent = false, onClick = onDismiss)
-    }
-}
-
-@Composable
-private fun NotesResults(@StringRes title: Int, results: List<ActionResult>) {
-    if (results.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Secondary(stringResource(title))
-        results.forEach { Text(it.body, style = MaterialTheme.typography.bodyLarge) }
     }
 }
 
@@ -305,7 +300,7 @@ internal fun ActionBar(
 ) {
     Column(Modifier.padding(horizontal = FireflySpacing.screenX).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
         NotesHandle(openNotes)
-        if (storageFailed) Text(stringResource(R.string.storage_failed), style = MaterialTheme.typography.bodyLarge)
+        if (storageFailed) StorageFailure()
         ReservingHeight({ SmallerLine(SmallerStatus.Waiting, {}, enabled = false) }) { SmallerLine(smallerStatus, cancel) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(complete, Modifier.weight(1.6f).heightIn(min = FireflySpacing.barButton), shape = FireflyShapes.button) {
@@ -350,12 +345,13 @@ private fun SmallerLine(status: SmallerStatus?, cancel: () -> Unit, enabled: Boo
 /** 끌어올리면 `설명·메모` 시트를 여는 손잡이다. 장식이라 읽지 않는다. 같은 동작은 보이는 `설명·메모` 버튼이 한다. */
 @Composable
 private fun NotesHandle(open: () -> Unit) {
+    val openCurrent by rememberUpdatedState(open)
     Box(
         Modifier.fillMaxWidth().height(24.dp).testTag(NOTES_HANDLE).clearAndSetSemantics {}.pointerInput(Unit) {
             var dragged = 0f
             detectVerticalDragGestures(
                 onDragStart = { dragged = 0f },
-                onDragEnd = { if (dragged < -24.dp.toPx()) open() },
+                onDragEnd = { if (dragged < -24.dp.toPx()) openCurrent() },
             ) { _, amount -> dragged += amount }
         },
         contentAlignment = Alignment.Center,
