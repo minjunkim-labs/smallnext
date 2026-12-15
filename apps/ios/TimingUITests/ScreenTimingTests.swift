@@ -507,6 +507,27 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertEqual(termination(elapsed: 59, budget: 60, screenshotHash: "hash"), "observed")
     }
 
+    /// 늘 밤 토큰으로 바꾼 버튼이 라벨 그대로 48pt 이상의 터치 영역을 갖는다.
+    func testLocalCoreFlowFireflyButtonsKeepLabelsAndTouchTargets() {
+        continueAfterFailure = false
+        let app = localApp()
+        newGoal(app)
+        for label in ["목표 목록", "목표 정리"] { assertTouchTarget(app.buttons[label], label) }
+        startLocalGoal(app, goal: "터치 영역 확인 \(UUID().uuidString)", firstAction: "목표와 관련된 첫 자료 하나 열기")
+        XCTAssertTrue(app.staticTexts["지금 할 행동"].exists)
+        for label in ["목표 목록", "목표 보기", "더 보기", "완료", "더 작게"] { assertTouchTarget(app.buttons[label], label) }
+        XCTAssertNotNil(attach(app, name: "local-core-firefly-action"))
+        app.buttons["목표 보기"].tap()
+        for label in ["문구 수정", "목표 중단", "목표 삭제"] { assertTouchTarget(app.buttons[label], label) }
+        XCTAssertNotNil(attach(app, name: "local-core-firefly-goal"))
+    }
+
+    private func assertTouchTarget(_ element: XCUIElement, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), label, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(element.frame.height, 48, label, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(element.frame.width, 48, label, file: file, line: line)
+    }
+
     private func localApp() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-ios_core_flow", "YES", "-user_server_ai", "NO", "-suggestion_timing", "NO"]
