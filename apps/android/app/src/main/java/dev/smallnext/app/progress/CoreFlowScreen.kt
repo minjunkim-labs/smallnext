@@ -232,15 +232,16 @@ internal fun CoreFlowScreen(
     var undoneActionId by remember { mutableStateOf<Long?>(null) }
     // 같은 문장이 이어져도 다시 읽히도록 보이지 않는 문자로 값을 바꾼다.
     val announce = { message: String -> announcement = if (announcement == message) "$message\u200B" else message }
-    LaunchedEffect(screen) {
+    // 같은 화면 값이어도 목표가 바뀌면 다시 본다.
+    LaunchedEffect(screen, state.goal?.id) {
+        val sameGoal = shownGoalId == state.goal?.id
+        // 다른 목표로 옮기거나, 진행 화면(현재 행동·다음 행동 대기)을 떠나면(예: 목표 중단·삭제) 이전 연출을 끝낸다.
+        if (!sameGoal || (screen !is ProgressScreen.CurrentAction && screen !is ProgressScreen.AwaitingNextAction)) {
+            completion = null
+            scatter = null
+        }
         if (shown != screen) {
             // 목표가 바뀌면 이전 목표의 화면은 비교하지 않는다. 다른 목표의 행동을 완료·보류했다고 읽지 않도록 새 화면만 알린다.
-            val sameGoal = shownGoalId == state.goal?.id
-            // 다른 목표로 옮기거나 목표를 중단·삭제하면 이전 목표의 연출을 끝낸다.
-            if (!sameGoal) {
-                completion = null
-                scatter = null
-            }
             announcement(
                 if (sameGoal) shown else ProgressScreen.GoalInput,
                 screen,
@@ -253,7 +254,8 @@ internal fun CoreFlowScreen(
             // 같은 목표에서 보이던 행동이 사라지며 완료 수가 하나 늘었으면 그 행동을 완료한 것이다.
             if (sameGoal && old != null && new?.id != old.id && completedNow == shownCompleted + 1) {
                 arrived = false
-                completion = Completion(old.id, anchors.text, shownCompleted, reduced())
+                // 병이 숨은 동안(큰 글꼴)에는 모션 줄이기처럼 불티 없이 문구와 햅틱만 남긴다(DESIGN 큰 글꼴).
+                completion = Completion(old.id, anchors.text, shownCompleted, reduced() || anchors.jar == null)
             } else {
                 if (old != null && new != null && old.id != new.id) {
                     if (new.origin?.id == old.id) {

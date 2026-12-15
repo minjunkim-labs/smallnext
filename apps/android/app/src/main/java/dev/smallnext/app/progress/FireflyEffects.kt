@@ -127,7 +127,7 @@ internal fun EmberLayer(key: Any, draw: DrawScope.(seconds: Double, origin: Offs
 /** 완료 불티를 그린다. 병 입구는 병 상자 위쪽 가운데다. */
 internal fun DrawScope.drawCompletion(completion: Completion, jarNow: Rect?, seconds: Double, origin: Offset) {
     val text = completion.text?.translate(-origin) ?: return
-    // 큰 글꼴 등으로 병을 숨겼으면 불티는 글 가운데에 모였다가 그 자리에서 사라진다.
+    // 병이 숨으면 완료 연출은 불티 없이 시작한다. 연출 중에 병이 사라지면 글 가운데에서 사라진다.
     val jar = jarNow?.translate(-origin)
     val mouth = jar?.let { Offset(it.center.x, it.top + it.height * .3f) } ?: text.center
     val t = seconds * 1000 / FireflyMotion.COMPLETE_MILLIS

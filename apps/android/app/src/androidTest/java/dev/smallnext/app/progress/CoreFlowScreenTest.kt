@@ -788,6 +788,43 @@ class CoreFlowScreenTest {
         compose.waitUntil(5_000) { !embersShown }
     }
 
+    // 완료 연출 중에 목표를 중단하면 연출을 끝내고 중단한 목표 화면을 바로 보인다.
+    @Test
+    fun stoppingTheGoalEndsTheCompletion() {
+        val flow = flowWithCard(first, second)
+        show(flow)
+        waitForText(first.task)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
+        }
+        runBlocking { flow.stopGoal() }
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { !embersShown }
+    }
+
+    // 병이 숨은 큰 글꼴의 완료: 모션 줄이기처럼 불티 없이 `하나 끝났어요.`만 보인다.
+    @Test
+    fun hiddenJarCompletionShowsDoneTextWithoutEmbers() {
+        val flow = flowWithCard(first, second)
+        show(flow, fontScale = 2f)
+        waitForText(first.task)
+        compose.onNodeWithText("완료").performScrollTo()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            assertFalse(embersShown)
+            compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.mainClock.advanceTimeBy(REDUCED_COMPLETION_MILLIS + 200)
+        compose.mainClock.autoAdvance = true
+        waitForText(second.task)
+    }
+
     // 모션 줄이기의 완료: 불티 없이 `하나 끝났어요.`가 보이고 약 1초 뒤 다음 행동이 나온다.
     @Test
     fun reducedMotionCompletionShowsDoneTextWithoutEmbers() {
