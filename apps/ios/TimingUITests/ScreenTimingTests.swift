@@ -526,7 +526,13 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["지금 할 행동"].exists)
         XCTAssertNotNil(attach(app, name: "action-empty-jar"))
         app.buttons["완료"].tap()
+        // 완료 직후에만 `하나 끝났어요.`가 나오고, 연출 동안 막대는 누를 수 없다.
+        XCTAssertTrue(app.staticTexts["하나 끝났어요."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["완료"].isEnabled)
+        XCTAssertNotNil(attach(app, name: "action-completion"))
         XCTAssertTrue(app.staticTexts[next].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["하나 끝났어요."].exists)
+        XCTAssertTrue(app.buttons["완료"].isEnabled)
         XCTAssertTrue(app.staticTexts["완료한 행동 1개"].waitForExistence(timeout: 10))
         XCTAssertNotNil(attach(app, name: "action-one-done"))
         app.buttons["더 작게"].tap()
@@ -542,6 +548,7 @@ final class ScreenTimingTests: XCTestCase {
         app.buttons["나중에"].tap()
         XCTAssertTrue(app.staticTexts[next].waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.buttons["완료"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["하나 끝났어요."].exists)
     }
 
     /// 가장 큰 접근성 글꼴에서도 행동 글이 머리줄 아래 첫 화면에 있다(병은 줄거나 숨는다).

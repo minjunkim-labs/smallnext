@@ -53,6 +53,10 @@ enum FireflyMotion {
     static let sampleStep: CGFloat = 3
     static let maxParticles = 420
     static let jarCap = 24
+    /// 상한 뒤 완료에 병 안의 무리가 한 번 함께 반짝이는 시간이다(Android와 같음).
+    static let sparkle = 0.6
+    /// 모션 줄이기에서 `하나 끝났어요.`를 보이는 시간이다(DESIGN '약 1초 뒤 다음 행동').
+    static let reducedCompletion = 1.0
 }
 
 /// 기존 카드 전환과 분할에 쓰는 값이다.

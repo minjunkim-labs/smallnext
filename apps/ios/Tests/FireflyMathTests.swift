@@ -17,4 +17,21 @@ final class FireflyMathTests: XCTestCase {
             XCTAssertTrue((jar.minX...jar.maxX).contains(at.x) && (jar.minY + jar.height * 0.36...jar.maxY).contains(at.y), "\(k): \(at)")
         }
     }
+
+    func testEmberCountStaysWithinDesignBounds() {
+        XCTAssertEqual(Embers.count(CGRect(x: 0, y: 0, width: 10, height: 10)), 24)
+        XCTAssertEqual(Embers.count(CGRect(x: 0, y: 0, width: 4000, height: 4000)), FireflyMotion.maxParticles)
+    }
+
+    func testCompletionEmbersGatherIntoOneFireflyThatReachesTheJar() {
+        let text = CGRect(x: 20, y: 300, width: 300, height: 60)
+        let jar = CGPoint(x: 200, y: 120)
+        let (atArrive, alpha) = Embers.completion(text, jar: jar, 0, FireflyMotion.completeArrive)
+        XCTAssertEqual(atArrive.x, jar.x, accuracy: 0.001)
+        XCTAssertEqual(atArrive.y, jar.y, accuracy: 0.001)
+        XCTAssertEqual(alpha, 1)
+        XCTAssertEqual(Embers.completion(text, jar: jar, 0, 0.9).1, 0)
+        XCTAssertEqual(Embers.completion(text, jar: jar, 5, 0.7).1, 0)
+        XCTAssertEqual(Embers.completion(text, jar: jar, 5, 0.1).1, 1)
+    }
 }

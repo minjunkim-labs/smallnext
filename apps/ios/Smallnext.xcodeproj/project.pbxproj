@@ -32,6 +32,7 @@
 		F224F8FC7FAD5CCDC4FCD8A1 /* CoreFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50528CC70F298B20C17329B6 /* CoreFlowView.swift */; };
 		F1F1F1A10000000000000001 /* FireflyTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F1F1A10000000000000002 /* FireflyTheme.swift */; };
 		F1F1F1A10000000000000003 /* FireflyJar.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F1F1A10000000000000004 /* FireflyJar.swift */; };
+		F1F1F1A10000000000000007 /* FireflyEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F1F1A10000000000000008 /* FireflyEffects.swift */; };
 		FA0B797F5754B485E6090D2A /* TurnstileAuthenticationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD7D94471284A7FC66F95BE7 /* TurnstileAuthenticationTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -66,6 +67,7 @@
 		50528CC70F298B20C17329B6 /* CoreFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreFlowView.swift; sourceTree = "<group>"; };
 		F1F1F1A10000000000000002 /* FireflyTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FireflyTheme.swift; sourceTree = "<group>"; };
 		F1F1F1A10000000000000004 /* FireflyJar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FireflyJar.swift; sourceTree = "<group>"; };
+		F1F1F1A10000000000000008 /* FireflyEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FireflyEffects.swift; sourceTree = "<group>"; };
 		53A33D531E342C70C77855BE /* AIConsentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIConsentTests.swift; sourceTree = "<group>"; };
 		F1F1F1A10000000000000006 /* FireflyMathTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FireflyMathTests.swift; sourceTree = "<group>"; };
 		7086AD8DC988475B47492A97 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -123,6 +125,7 @@
 				50528CC70F298B20C17329B6 /* CoreFlowView.swift */,
 				F1F1F1A10000000000000002 /* FireflyTheme.swift */,
 				F1F1F1A10000000000000004 /* FireflyJar.swift */,
+				F1F1F1A10000000000000008 /* FireflyEffects.swift */,
 				D404FD8D96A7865FE4901A10 /* CrashReporting.swift */,
 				23FF829BA7D4678913A15AE8 /* FirebaseClientConfiguration.swift */,
 				DF3E8B07B08AD16D7D946A22 /* SmallnextApp.swift */,
@@ -386,6 +389,7 @@
 				F224F8FC7FAD5CCDC4FCD8A1 /* CoreFlowView.swift in Sources */,
 				F1F1F1A10000000000000001 /* FireflyTheme.swift in Sources */,
 				F1F1F1A10000000000000003 /* FireflyJar.swift in Sources */,
+				F1F1F1A10000000000000007 /* FireflyEffects.swift in Sources */,
 				7FC526E773F035A32359426D /* CrashReporting.swift in Sources */,
 				7A5BE289278F6095E7EF0BCF /* FirebaseClientConfiguration.swift in Sources */,
 				30A8576C772C36E2E2FC18A4 /* SmallnextApp.swift in Sources */,
