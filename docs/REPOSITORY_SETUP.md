@@ -33,13 +33,13 @@ Release immutability는 앞으로 공개할 Release에 적용한다. Draft에서
 
 CodeQL은 [명시적인 workflow](../.github/workflows/codeql.yml)에서 Actions·Python·Rust·Kotlin·Swift를 분석한다. 기본 설정의 Android autobuild는 하위 프로젝트를 찾지 못했고 REST 언어 선택은 Rust를 거부했으므로 기본 설정을 끈다. 두 설정을 중복 실행하지 않는다.
 Kotlin은 기존 고정 Java·Android SDK와 `make android-check`를 사용한다. 분석은 배포하지 않으며 production Secret을 받지 않는다. 결과 게시에 필요한 `security-events: write`는 분석 job에만 둔다. 새 쓰기 권한은 사람이 최종 head를 승인한 뒤 main에 반영한다.
-Swift는 제품 빌드와 다른 분석 전용 환경에서 분석한다([#142](https://github.com/minjunkim-labs/smallnext/issues/142)). GitHub는 [CodeQL 2.27.2 호환성 공지](https://github.blog/changelog/2026-10-09-codeql-2-27-2-improves-c-go-rust-and-javascript-analysis/#macos-27-compatibility)와 [macOS 27·Xcode 27 후속 공지](https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4/)에서 Xcode 27의 Swift 추적 미지원을 명시하고 macOS 26 이하·Xcode 26 이하를 권한다. 그래서 Swift job은 GitHub-hosted `macos-26` runner에서 Xcode 26.6(17F113)을 고정해 iOS 앱 scheme을 simulator용으로 빌드한다. 이 빌드가 SmallnextCore 패키지와 서드파티 패키지도 함께 컴파일한다. 분석용 Xcode 고정값은 workflow에만 두고 `.ci/toolchains.json`의 제품용 고정값(Xcode 27.1)과 iOS CI는 바꾸지 않는다.
+Swift는 제품 빌드와 다른 분석 전용 환경에서 분석한다([#142](https://github.com/minjunkim-labs/smallnext/issues/142)). GitHub는 [CodeQL 2.27.2 호환성 공지](https://github.blog/changelog/2026-10-09-codeql-2-27-2-improves-c-go-rust-and-javascript-analysis/#macos-27-compatibility)와 [macOS 27·Xcode 27 후속 공지](https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4/)에서 Xcode 27의 Swift 추적 미지원을 명시하고 macOS 26 이하·Xcode 26 이하를 권한다. 그래서 Swift job은 GitHub-hosted `macos-26` runner에서 Xcode 26.6(17F113)을 고정해 iOS 앱 scheme을 simulator용으로 빌드한다. 이 빌드가 SmallnextCore 패키지와 서드파티 패키지도 함께 컴파일한다. 분석용 Xcode 고정값은 workflow에만 두고 `.ci/toolchains.json`의 제품용 고정값과 iOS CI는 바꾸지 않는다.
 
 | 항목 | 제품 빌드·iOS CI | Swift CodeQL |
 | --- | --- | --- |
 | runner | `xcode-27` | `macos-26` |
-| Xcode | 27.1 (27A9275) | 26.6 (17F113) |
-| SDK | iOS simulator 27.1 | iOS simulator 26.5 |
+| Xcode | `.ci/toolchains.json`의 `xcode`·`xcode_build` | 26.6 (17F113), workflow의 `Select analysis Xcode` 단계 |
+| SDK | `.ci/toolchains.json`의 `ios_sdk` | 그 Xcode에 든 iOS simulator SDK(확인하지 않음) |
 | 빌드 | `make ios-check`(서명 ad-hoc, 테스트 포함) | `xcodebuild build`(서명 없음, 테스트 target 제외) |
 
 미확인 범위: 분석은 Xcode 26의 Swift 컴파일러와 iOS 26 SDK로 만든 결과다. Xcode 27에서만 달라지는 컴파일 결과, iOS 27 SDK에서만 보이는 API, 테스트 코드는 분석하지 않는다. Xcode 26으로 앱이 빌드되지 않으면 Swift job은 실패로 남기고 분석 성공으로 표시하지 않는다. CodeQL이 Xcode 27을 지원하면 분석 환경을 제품 고정값으로 옮긴다.
