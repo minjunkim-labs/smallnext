@@ -755,8 +755,9 @@ class CoreFlowScreenTest {
         compose.onNodeWithTag(EMBERS, useUnmergedTree = true)
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
-        // 연출 중에는 막대가 없어 다시 누를 수 없다.
-        compose.onAllNodes(hasTestTag(PINNED_COMMANDS)).assertCountEquals(0)
+        // 연출 중에도 막대는 그 자리에 있지만 누를 수 없다.
+        compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
+        for (label in listOf("완료", "더 작게", "나중에")) compose.onNode(hasText(label) and hasClickAction()).assertIsNotEnabled()
         compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_TEXT_DELAY_MILLIS.toLong() + FireflyMotion.TEXT_FADE_MILLIS)
         compose.onNodeWithText("하나 끝났어요.").assertIsDisplayed()
         compose.onNodeWithContentDescription("완료한 행동 1개").assertExists()
@@ -765,6 +766,26 @@ class CoreFlowScreenTest {
         waitForText(second.task)
         compose.waitUntil(5_000) { !embersShown }
         compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
+        compose.onNode(hasText("완료") and hasClickAction()).assertIsEnabled()
+    }
+
+    // 완료 연출 중에 다른 목표로 옮기면 연출을 끝내고 그 목표의 화면을 바로 보인다.
+    @Test
+    fun switchingGoalsEndsTheCompletion() {
+        val flow = flowWithTwoGoals()
+        val other = flow.state.value.goals.first { it.id != flow.state.value.goal?.id }.id
+        show(flow)
+        waitForText(third.task)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
+        }
+        runBlocking { flow.selectGoal(other) }
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { !embersShown }
     }
 
     // 모션 줄이기의 완료: 불티 없이 `하나 끝났어요.`가 보이고 약 1초 뒤 다음 행동이 나온다.

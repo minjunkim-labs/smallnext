@@ -42,7 +42,7 @@ internal class EffectAnchors {
  * 완료 연출 하나다. [completedBefore]는 누르기 전의 완료 수로, 병에 닿기 전까지 병은 이 수를 보인다.
  * [reduced]는 연출을 시작할 때 읽은 모션 줄이기다.
  */
-internal data class Completion(val actionId: Long, val text: Rect?, val jar: Rect?, val completedBefore: Int, val reduced: Boolean)
+internal data class Completion(val actionId: Long, val text: Rect?, val completedBefore: Int, val reduced: Boolean)
 
 /** 더 작게 연출 하나다. 옛 행동 글 자리에서 불티가 흩어진다. */
 internal data class Scatter(val actionId: Long, val text: Rect?)
@@ -100,7 +100,8 @@ internal object Embers {
 }
 
 /** 이 요소의 화면 뿌리 기준 상자를 [set]으로 알린다. */
-internal fun Modifier.reportBounds(set: (Rect) -> Unit) = onGloballyPositioned { set(it.boundsInRoot()) }
+/** 화면 뿌리 기준 자리를 알린다. 숨긴 요소(크기 0)는 null로 알린다. */
+internal fun Modifier.reportBounds(set: (Rect?) -> Unit) = onGloballyPositioned { set(it.boundsInRoot().takeIf { r -> r.width > 0 && r.height > 0 }) }
 
 /**
  * 불티 층이다. 화면 전체를 덮지만 터치를 받지 않고 접근성 트리에서 빠진다. [key]가 바뀌면 시간을 0부터 다시 센다.
@@ -119,15 +120,16 @@ internal fun EmberLayer(key: Any, draw: DrawScope.(seconds: Double, origin: Offs
     }
     Canvas(Modifier.fillMaxSize().testTag(EMBERS).clearAndSetSemantics {}.onGloballyPositioned { layer = it }) {
         if (start < 0) return@Canvas
-        draw((now - start) / 1e9, layer?.positionInRoot() ?: Offset.Zero)
+        draw((now - start) / 1e9, layer?.takeIf { it.isAttached }?.positionInRoot() ?: Offset.Zero)
     }
 }
 
 /** 완료 불티를 그린다. 병 입구는 병 상자 위쪽 가운데다. */
 internal fun DrawScope.drawCompletion(completion: Completion, jarNow: Rect?, seconds: Double, origin: Offset) {
     val text = completion.text?.translate(-origin) ?: return
-    val jar = (jarNow ?: completion.jar)?.translate(-origin)
-    val mouth = jar?.let { Offset(it.center.x, it.top + it.height * .3f) } ?: Offset(text.center.x, text.top - 80 * density)
+    // 큰 글꼴 등으로 병을 숨겼으면 불티는 글 가운데에 모였다가 그 자리에서 사라진다.
+    val jar = jarNow?.translate(-origin)
+    val mouth = jar?.let { Offset(it.center.x, it.top + it.height * .3f) } ?: text.center
     val t = seconds * 1000 / FireflyMotion.COMPLETE_MILLIS
     val n = Embers.count(text, density)
     for (i in 0 until n) {
