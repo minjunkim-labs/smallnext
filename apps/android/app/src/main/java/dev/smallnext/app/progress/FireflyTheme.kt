@@ -70,6 +70,9 @@ object FireflyMotion {
     const val TEXT_FADE_MILLIS = 180
     const val SMALLER_MILLIS = 700
     const val EMPTY_JAR_FADE_MILLIS = 600
+
+    /** 상한 뒤 완료에 병 안의 무리가 한 번 함께 반짝이는 시간이다. */
+    const val SPARKLE_MILLIS = 600
     const val WAIT_SPEED = 1.0
     const val ROAM_AMOUNT = 1.0
     const val FLICKER_SPEED = 1.0

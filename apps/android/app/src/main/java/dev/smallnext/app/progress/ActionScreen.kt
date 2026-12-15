@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -80,6 +81,7 @@ internal fun ActionContent(
     smallerStatus: SmallerStatus?,
     commandsInBody: Boolean,
     availableHeight: Dp,
+    commandsEnabled: Boolean = true,
     completed: Int,
     reduceMotion: Boolean,
     undone: Boolean,
@@ -138,14 +140,15 @@ internal fun ActionContent(
             }
             QuietButton(R.string.notes) { setNotesOpen(true) }
             if (commandsInBody) {
-                Column(Modifier.padding(top = 12.dp), Arrangement.spacedBy(12.dp)) {
-                    CommandButton(R.string.complete, onClick = complete)
+                // 더 작게 연출이 도는 동안 본문 명령도 막대처럼 잠시 누를 수 없고 투명도 0.4로 보인다.
+                Column(Modifier.padding(top = 12.dp).alpha(if (commandsEnabled) 1f else .4f), Arrangement.spacedBy(12.dp)) {
+                    CommandButton(R.string.complete, commandsEnabled, onClick = complete)
                     if (smallerStatus is SmallerStatus.Question) {
                         QuestionAnswer(smallerStatus.question, R.string.smaller_question_prompt, suggestionInput, flow, run, save)
                     } else {
-                        SmallerSection(smallerStatus, smaller, cancel)
+                        SmallerSection(smallerStatus, smaller, cancel, commandsEnabled)
                     }
-                    CommandButton(R.string.defer, prominent = false, onClick = defer)
+                    CommandButton(R.string.defer, commandsEnabled, prominent = false, onClick = defer)
                 }
             }
         }
@@ -205,10 +208,11 @@ internal fun JarAbove(availableHeight: Dp, jar: @Composable (Modifier) -> Unit, 
         val jarHeight = minOf(190.dp.toPx(), space * .92f).toInt()
         val jarWidth = minOf(150.dp.toPx(), constraints.maxWidth * .45f).toInt()
         val shown = jarHeight >= JAR_MIN_HEIGHT.roundToPx()
-        val jarPlaceable = if (shown) measurables[0].measure(Constraints.fixed(jarWidth, jarHeight)) else null
+        // 숨긴 병도 크기 0으로 놓아 자리 보고가 null로 바뀌게 한다.
+        val jarPlaceable = measurables[0].measure(if (shown) Constraints.fixed(jarWidth, jarHeight) else Constraints.fixed(0, 0))
         val top = if (shown) space + gap else 0
         layout(constraints.maxWidth, top + rest.height) {
-            jarPlaceable?.placeRelative((constraints.maxWidth - jarWidth) / 2, space - jarHeight)
+            jarPlaceable.placeRelative(if (shown) (constraints.maxWidth - jarWidth) / 2 else 0, if (shown) space - jarHeight else 0)
             rest.placeRelative(0, top)
         }
     }
@@ -301,22 +305,23 @@ private fun QuietButton(@StringRes title: Int, onClick: () -> Unit) {
 internal fun ActionBar(
     smallerStatus: SmallerStatus?,
     storageFailed: Boolean,
+    enabled: Boolean = true,
     complete: () -> Unit,
     smaller: () -> Unit,
     cancel: () -> Unit,
     defer: () -> Unit,
     openNotes: () -> Unit,
 ) {
-    Column(Modifier.padding(horizontal = FireflySpacing.screenX).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
-        NotesHandle(openNotes)
+    Column(Modifier.padding(horizontal = FireflySpacing.screenX).padding(bottom = 12.dp).alpha(if (enabled) 1f else .4f), Arrangement.spacedBy(8.dp)) {
+        NotesHandle { if (enabled) openNotes() }
         if (storageFailed) StorageFailure()
         ReservingHeight({ SmallerLine(SmallerStatus.Waiting, {}, enabled = false) }) { SmallerLine(smallerStatus, cancel) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(complete, Modifier.weight(1.6f).heightIn(min = FireflySpacing.barButton), shape = FireflyShapes.button) {
+            Button(complete, Modifier.weight(1.6f).heightIn(min = FireflySpacing.barButton), enabled, shape = FireflyShapes.button) {
                 Text(stringResource(R.string.complete))
             }
-            BarOutline(R.string.smaller, Modifier.weight(1f), enabled = smallerStatus != SmallerStatus.Waiting, onClick = smaller)
-            BarOutline(R.string.defer, Modifier.weight(1f), onClick = defer)
+            BarOutline(R.string.smaller, Modifier.weight(1f), enabled = enabled && smallerStatus != SmallerStatus.Waiting, onClick = smaller)
+            BarOutline(R.string.defer, Modifier.weight(1f), enabled = enabled, onClick = defer)
         }
     }
 }
@@ -390,7 +395,9 @@ internal fun CompletionStage(completion: Completion, arrived: Boolean, available
         if (!reduceMotion) alpha.animateTo(1f, tween(FireflyMotion.TEXT_FADE_MILLIS, delayMillis = FireflyMotion.COMPLETE_TEXT_DELAY_MILLIS))
     }
     val count = completion.completedBefore + if (arrived) 1 else 0
-    JarAbove(availableHeight, jar = { FireflyJar(count, reduceMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }) }) {
+    // 상한을 넘긴 완료는 보이는 수가 그대로이고 병 안의 무리가 한 번 함께 반짝인다.
+    val sparkle = arrived && completion.completedBefore >= FireflyMotion.JAR_CAP
+    JarAbove(availableHeight, jar = { FireflyJar(count, reduceMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }, rise = false, sparkle = sparkle) }) {
         Text(
             stringResource(R.string.completion_done),
             Modifier.fillMaxWidth().graphicsLayer { this.alpha = alpha.value },

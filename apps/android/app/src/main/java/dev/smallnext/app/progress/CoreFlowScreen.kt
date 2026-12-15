@@ -233,6 +233,11 @@ internal fun CoreFlowScreen(
         if (shown != screen) {
             // 목표가 바뀌면 이전 목표의 화면은 비교하지 않는다. 다른 목표의 행동을 완료·보류했다고 읽지 않도록 새 화면만 알린다.
             val sameGoal = shownGoalId == state.goal?.id
+            // 다른 목표로 옮기거나 목표를 중단·삭제하면 이전 목표의 연출을 끝낸다.
+            if (!sameGoal) {
+                completion = null
+                scatter = null
+            }
             announcement(
                 if (sameGoal) shown else ProgressScreen.GoalInput,
                 screen,
@@ -245,7 +250,7 @@ internal fun CoreFlowScreen(
             // 같은 목표에서 보이던 행동이 사라지며 완료 수가 하나 늘었으면 그 행동을 완료한 것이다.
             if (sameGoal && old != null && new?.id != old.id && completedNow == shownCompleted + 1) {
                 arrived = false
-                completion = Completion(old.id, anchors.text, anchors.jar, shownCompleted, reduced())
+                completion = Completion(old.id, anchors.text, shownCompleted, reduced())
             } else {
                 if (old != null && new != null && old.id != new.id) {
                     if (new.origin?.id == old.id) {
@@ -368,7 +373,8 @@ internal fun CoreFlowScreen(
     val compactHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } < COMPACT_HEIGHT.dp
     // 답 입력은 높아서 본문에 둔다. 질문이 나타나면 고정을 풀고 질문으로 스크롤한다.
     val asking = (screen as? ProgressScreen.CurrentAction)?.smaller is SmallerStatus.Question
-    val pinned = screen is ProgressScreen.CurrentAction && !largeText && !compactHeight && !asking && completion == null
+    // 완료 연출 동안에는 다음 화면이 오기 전이라도 막대를 그 자리에 둔다(누를 수 없음).
+    val pinned = (screen is ProgressScreen.CurrentAction || completion != null) && !largeText && !compactHeight && !asking
     val scroll = rememberScrollState()
     val currentCardId = (screen as? ProgressScreen.CurrentAction)?.card?.id
     // 누른 카드의 ID를 넘겨 그사이 바뀐 카드에는 실행하지 않는다.
@@ -391,15 +397,19 @@ internal fun CoreFlowScreen(
         bottomBar = {
             if (pinned) {
                 Box(Modifier.testTag(PINNED_COMMANDS).navigationBarsPadding()) {
+                    val current = (screen as? ProgressScreen.CurrentAction)?.takeIf { completion == null }
+                    val id = current?.card?.id
                     ActionBar(
-                        screen.smaller,
+                        current?.smaller,
                         // 시트가 열려 있으면 실패 문구는 시트 안에 있다.
-                        storageFailed && notesFor != screen.card.id,
-                        complete = { completeCard(screen.card.id) },
+                        storageFailed && id != null && notesFor != id,
+                        // 완료·더 작게 연출이 도는 동안 잠시 누를 수 없고 투명도 0.4로 보인다(DESIGN).
+                        enabled = id != null && scatter == null,
+                        complete = { id?.let { completeCard(it) } },
                         smaller = smaller,
                         cancel = cancel,
-                        defer = { defer(screen.card.id) },
-                        openNotes = { notesFor = screen.card.id },
+                        defer = { id?.let { defer(it) } },
+                        openNotes = { id?.let { notesFor = it } },
                     )
                 }
             }
@@ -440,7 +450,7 @@ internal fun CoreFlowScreen(
                             // 누른 순간의 입력을 저장하고 검사하는 일을 한 명령으로 한다. 사이에 다른 입력이 끼어들지 않는다.
                             run { flow.prepareGoal(input) }
                         }
-                        is ProgressScreen.PreparingGoal -> PreparingGoalContent(target, state.goal, state.suggestionInput, flow, run, save)
+                        is ProgressScreen.PreparingGoal -> PreparingGoalContent(target, state.goal, state.suggestionInput, flow, run, save, reduced())
                         is ProgressScreen.AwaitingFirstAction -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             if (target.problem == null) WaitingFirefly(reduced(), Modifier.fillMaxWidth().height(96.dp).testTag(WAITING_FIREFLY))
                             SuggestionStatus(R.string.preparing_first_action, target.problem, flow, run)
@@ -450,6 +460,7 @@ internal fun CoreFlowScreen(
                             smallerStatus = target.smaller,
                             commandsInBody = !pinned,
                             availableHeight = bodyHeight,
+                            commandsEnabled = scatter == null,
                             completed = completed ?: 0,
                             reduceMotion = reduced(),
                             undone = undoneActionId == target.card.id,
@@ -1122,6 +1133,7 @@ private fun PreparingGoalContent(
     flow: ProgressFlow,
     run: (suspend () -> Unit) -> Unit,
     save: (suspend () -> Unit) -> Unit,
+    reduceMotion: Boolean,
 ) {
     // 이전 요청의 초안은 받지 않는다. 진행 흐름도 요청 ID로 늦은 입력을 거부한다.
     val autosave = { text: String -> input?.let { save { flow.updateSuggestionInput(text, it.requestId) } } }
@@ -1167,7 +1179,10 @@ private fun PreparingGoalContent(
                     run { flow.confirmGoal(edited) }
                 }
             }
-            else -> SuggestionStatus(R.string.preparing_goal, screen.problem, flow, run)
+            else -> {
+                if (screen.problem == null) WaitingFirefly(reduceMotion, Modifier.fillMaxWidth().height(96.dp).testTag(WAITING_FIREFLY))
+                SuggestionStatus(R.string.preparing_goal, screen.problem, flow, run)
+            }
         }
     }
 }

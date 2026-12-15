@@ -102,7 +102,7 @@ internal fun DrawScope.firefly(at: Offset, alpha: Double, flicker: Double) {
  * [reduceMotion]이면 반딧불이는 움직이지 않는 점이다.
  */
 @Composable
-internal fun FireflyJar(completed: Int, reduceMotion: Boolean, modifier: Modifier = Modifier) {
+internal fun FireflyJar(completed: Int, reduceMotion: Boolean, modifier: Modifier = Modifier, rise: Boolean = true, sparkle: Boolean = false) {
     val visible = completed.coerceIn(0, FireflyMotion.JAR_CAP)
     var frame by remember { mutableLongStateOf(0L) }
     if (!reduceMotion && visible > 0) {
@@ -110,14 +110,25 @@ internal fun FireflyJar(completed: Int, reduceMotion: Boolean, modifier: Modifie
         LaunchedEffect(Unit) { while (true) withInfiniteAnimationFrameNanos { frame = it } }
     }
     // 새 목표의 빈 병은 어둠에서 떠오른다. 입자·햅틱은 없다. 모션 줄이기면 바로 보인다.
-    val rise = remember { Animatable(if (!reduceMotion && completed == 0) 0f else 1f) }
-    LaunchedEffect(Unit) { if (rise.value < 1f) rise.animateTo(1f, tween(FireflyMotion.EMPTY_JAR_FADE_MILLIS)) }
+    // 완료 연출 화면의 병은 이미 보이던 병이라 다시 떠오르지 않는다.
+    val appear = remember { Animatable(if (rise && !reduceMotion && completed == 0) 0f else 1f) }
+    LaunchedEffect(Unit) { if (appear.value < 1f) appear.animateTo(1f, tween(FireflyMotion.EMPTY_JAR_FADE_MILLIS)) }
+    // 상한 뒤 완료의 한 번 반짝임이다. 모션 줄이기에서는 반짝이지 않는다.
+    val flash = remember { Animatable(0f) }
+    LaunchedEffect(sparkle) {
+        if (sparkle && !reduceMotion) {
+            flash.animateTo(1f, tween(FireflyMotion.SPARKLE_MILLIS / 3))
+            flash.animateTo(0f, tween(FireflyMotion.SPARKLE_MILLIS * 2 / 3))
+        }
+    }
     Canvas(
         modifier.graphicsLayer {
-            alpha = rise.value
-            translationY = (1 - rise.value) * 12.dp.toPx()
+            alpha = appear.value
+            translationY = (1 - appear.value) * 12.dp.toPx()
         }.clearAndSetSemantics {},
     ) {
+        // 숨긴 병(크기 0)은 그리지 않는다.
+        if (size.minDimension <= 0f) return@Canvas
         val seconds = if (reduceMotion) 0.0 else frame / 1e9
         val unit = density
         val jar = Rect(0f, 2 * unit, size.width, size.height)
@@ -127,7 +138,7 @@ internal fun FireflyJar(completed: Int, reduceMotion: Boolean, modifier: Modifie
         for (k in 0 until visible) {
             // 깜빡임은 0.1Hz대라 초당 3회보다 훨씬 느리다.
             val flicker = if (reduceMotion) .7 else .7 + .3 * sin(seconds * (.6 + .4 * FireflyMath.rnd(5, k, 3)) * FireflyMotion.FLICKER_SPEED + k)
-            firefly(FireflyMath.roam(jar, k, seconds, amount, unit), 1.0, flicker)
+            firefly(FireflyMath.roam(jar, k, seconds, amount, unit), 1.0, flicker + .6 * flash.value)
         }
     }
 }
