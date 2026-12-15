@@ -639,7 +639,8 @@ def _call(claude, prompt, schema, data, deadline, cancelled, output_mode="struct
                     stream.close()
                 except OSError:
                     record["cleanup_error"] = "pipe_close_failed"
-            cleanup_deadline = monotonic() + 1
+            # Orphaned descendants belong to init; a container init may reap them only after about a second.
+            cleanup_deadline = monotonic() + 5
             while True:
                 try:
                     os.killpg(child.pid, 0)
