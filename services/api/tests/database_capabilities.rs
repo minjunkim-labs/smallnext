@@ -16,7 +16,7 @@ async fn runtime_and_backup_capabilities_allow_only_required_budget_operations()
     let url = std::env::var("TEST_DATABASE_URL").expect("explicit test database required");
     let owner = PgPoolOptions::new().connect(&url).await.unwrap();
     let schema = format!("test_capabilities_{}", std::process::id());
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
         .execute(&owner)
         .await
         .unwrap();
@@ -220,7 +220,7 @@ async fn runtime_and_backup_capabilities_allow_only_required_budget_operations()
     runtime.close().await;
     backup.close().await;
     admin.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&owner)
         .await
         .unwrap();
