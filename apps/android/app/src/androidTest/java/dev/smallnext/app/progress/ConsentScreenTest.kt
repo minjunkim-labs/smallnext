@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsFocused
@@ -197,7 +198,7 @@ class ConsentScreenTest {
         waitForText(title)
         assertHeading(title)
         for (text in listOf(sending, anonymous, required)) compose.onNodeWithText(text).assertExists()
-        compose.onNodeWithText("목표 목록").assertDoesNotExist()
+        compose.onNodeWithText("목표").assertDoesNotExist()
         compose.onNodeWithText(agree).assertHeightIsAtLeast(48.dp)
             .assertClickLabel("목표와 자료를 Anthropic으로 보내는 데 동의합니다.")
         compose.onNodeWithText("개인정보 처리방침").assertHeightIsAtLeast(48.dp)
@@ -228,7 +229,7 @@ class ConsentScreenTest {
         waitForText(title)
         click(agree)
         waitUntilGone(title)
-        compose.onNodeWithText("목표 목록").assertExists()
+        compose.onNodeWithText("목표").assertExists()
         assertTrue(store.value)
     }
 
@@ -261,32 +262,32 @@ class ConsentScreenTest {
         // 플래그 OFF는 동의 게이트와 처리방침 주소를 모두 넘기지 않는다(MainActivity).
         show(flowWithGoal(), consent = null, url = null)
         waitForText(first.task)
-        click("목표 목록")
+        click("목표")
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText("AI 전송 동의 철회").assertDoesNotExist()
         compose.onNodeWithText("개인정보 처리방침").assertDoesNotExist()
     }
 
-    // 서버 AI가 켜져 있으면 목표 목록에도 처리방침 링크가 있고 기기 브라우저로 연다.
+    // 서버 AI가 켜져 있으면 목표 시트에도 처리방침 링크가 있고 기기 브라우저로 연다.
     @Test
     fun goalListShowsThePrivacyPolicyLinkWhenServerAIIsOn() {
         consent.grant()
         show(flowWithGoal())
         waitForText(first.task)
-        click("목표 목록")
+        click("목표")
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
         click("개인정보 처리방침")
         assertEquals(listOf(privacy), openedLinks)
     }
 
-    // 목표 목록의 'AI 전송 동의 철회'는 동의 화면으로 돌아간다. 기록은 지우지 않는다. 동작 레이블은 iOS 힌트와 같은 뜻이다.
+    // 목표 시트의 'AI 전송 동의 철회'는 동의 화면으로 돌아간다. 기록은 지우지 않는다. 동작 레이블은 iOS 힌트와 같은 뜻이다.
     @Test
     fun withdrawingFromTheGoalListReturnsToConsentAndKeepsRecords() {
         consent.grant()
         val flow = flowWithGoal()
         show(flow)
         waitForText(first.task)
-        click("목표 목록")
+        click("목표")
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText("AI 전송 동의 철회").performScrollTo().assertHeightIsAtLeast(48.dp)
             .assertClickLabel("이후 목표와 자료를 AI로 보내지 않습니다. 동의 화면에서 기록과 익명 계정을 삭제할 수 있습니다.")
@@ -308,7 +309,7 @@ class ConsentScreenTest {
         consent.grant()
         show(flowWithGoal())
         waitForText(first.task)
-        click("목표 목록")
+        click("목표")
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
         store.failing = true
         click("AI 전송 동의 철회")
@@ -317,9 +318,18 @@ class ConsentScreenTest {
         assertTrue(consent.isGranted())
     }
 
-    private val resultField get() = compose.onNode(hasText("행동 결과 입력") and hasSetTextAction())
+    /** 결과 입력란은 `설명·메모` 시트 안에 있다. 시트가 닫혀 있으면 연다. */
+    private val resultField: SemanticsNodeInteraction
+        get() {
+            val input = hasText("행동 결과 입력") and hasSetTextAction()
+            if (compose.onAllNodes(input).fetchSemanticsNodes().isEmpty()) {
+                compose.onNode(hasText("설명·메모") and hasClickAction()).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+                compose.waitUntil(5_000) { compose.onAllNodes(input).fetchSemanticsNodes().isNotEmpty() }
+            }
+            return compose.onNode(input)
+        }
 
-    /** 초안이 한 번 저장된 뒤 고친 입력이 저장되지 않은 상태로 목표 목록을 연다. [rejecting]이면 초안 고치기를 막는다. */
+    /** 초안이 한 번 저장된 뒤 고친 입력이 저장되지 않은 상태로 목표 시트를 연다. [rejecting]이면 초안 고치기를 막는다. */
     private fun openGoalsWithUnsavedDraft(rejecting: Boolean) {
         consent.grant()
         show(flowWithGoal())
@@ -330,7 +340,10 @@ class ConsentScreenTest {
         resultField.performTextReplacement("가나")
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("입력 다시 저장")).fetchSemanticsNodes().isNotEmpty() }
         if (!rejecting) sql("DROP TRIGGER reject_draft_update")
-        click("목표 목록")
+        // `설명·메모` 시트를 닫는다. 초안은 시트 밖에 있어 닫아도 남는다.
+        compose.onNode(hasText("닫기") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("결과 남기기")).fetchSemanticsNodes().isEmpty() }
+        click("목표")
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
     }
 
@@ -525,8 +538,8 @@ class ConsentScreenTest {
         consent.grant()
         val account = FakeAccount()
         show(emptyFlow(), account = account)
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록")).fetchSemanticsNodes().isNotEmpty() }
-        click("목표 목록")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표")).fetchSemanticsNodes().isNotEmpty() }
+        click("목표")
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
         click("AI 전송 동의 철회")
         waitForText(title)
@@ -601,8 +614,8 @@ class ConsentScreenTest {
         tap("삭제")
         waitForText(deleted)
         click(agree)
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표 목록")).fetchSemanticsNodes().isNotEmpty() }
-        click("목표 목록")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표")).fetchSemanticsNodes().isNotEmpty() }
+        click("목표")
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
         click("AI 전송 동의 철회")
         waitForText(title)
@@ -616,7 +629,7 @@ class ConsentScreenTest {
         val restoration = StateRestorationTester(compose)
         restoration.setContent(content(flowWithGoal()))
         waitForText(first.task)
-        click("목표 목록")
+        click("목표")
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
         store.failing = true
         click("AI 전송 동의 철회")
