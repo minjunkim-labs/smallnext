@@ -1721,7 +1721,7 @@ class CoreFlowScreenTest {
         sql("CREATE TRIGGER reject_draft BEFORE INSERT ON app_metadata WHEN NEW.key LIKE 'supplemental_context:%' BEGIN SELECT RAISE(ABORT, 'test failure'); END")
         supplementalField.performTextInput("회전 전 초안")
         compose.waitForIdle()
-        waitForText("저장하지 못했어요. 다시 시도해 주세요.")
+        waitForText("저장하지 못했어요. 현재 편집 내용을 유지했어요. 다시 시도해 주세요.")
         assertEquals(null, flow.state.value.supplemental?.draftText)
         sql("DROP TRIGGER reject_draft")
         restoration.emulateSavedInstanceStateRestore()
