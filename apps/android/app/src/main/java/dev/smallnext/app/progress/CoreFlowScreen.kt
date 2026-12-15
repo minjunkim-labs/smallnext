@@ -1265,7 +1265,7 @@ private fun StoppedGoalContent(card: ActionCard?) {
     }
 }
 
-/** 대체 행동을 기다리거나 받지 못한 상태와 보류한 행동 목록이다. 다른 목표로 자동 이동하지 않는다. */
+/** 대체 행동을 기다리거나 받지 못한 상태와 `나중에 할 행동` 목록이다. 다른 목표로 자동 이동하지 않는다. */
 @Composable
 private fun OnHoldContent(screen: ProgressScreen.OnHold, reduceMotion: Boolean, flow: ProgressFlow, run: (suspend () -> Unit) -> Unit, resume: (Long) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
@@ -1278,16 +1278,17 @@ private fun OnHoldContent(screen: ProgressScreen.OnHold, reduceMotion: Boolean, 
             HoldStatus.Waiting -> WaitingStatus(null, reduceMotion, flow, run)
             is HoldStatus.Problem -> WaitingStatus(status.problem, reduceMotion, flow, run)
         }
-        Heading(R.string.deferred_actions, MaterialTheme.typography.titleMedium)
+        // 다른 행동이 없으면 제목 `나중에 할 행동` 하나로 합친다. 대기·오류 화면에는 소제목으로 남긴다.
+        if (screen.status != HoldStatus.NoAction) Heading(R.string.deferred_actions, MaterialTheme.typography.titleMedium)
+        // 화면은 평평하다. 카드 대신 선으로 나눈다.
         for (action in screen.deferred) {
-            Card(Modifier.fillMaxWidth()) {
-                Box(Modifier.padding(FireflySpacing.contentGap)) { DeferredAction(action) { resume(action.id) } }
-            }
+            HorizontalDivider(color = FireflyColors.line)
+            DeferredAction(action) { resume(action.id) }
         }
     }
 }
 
-/** 보류한 행동 하나와 '재개'다. '재개'는 할 일과 함께 읽힌다. */
+/** 나중에 할 행동 하나와 '다시 시작'이다. '다시 시작'은 할 일과 함께 읽힌다. */
 @Composable
 private fun DeferredAction(action: ActionCard, resume: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.compact)) {

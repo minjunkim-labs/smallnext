@@ -1060,9 +1060,12 @@ class CoreFlowScreenTest {
         assertEquals(0L, count("SELECT COUNT(*) FROM completion"))
 
         provider.release()
-        waitForText("보류 중")
-        assertAnnounced("보류 중. 지금 할 수 있는 다른 행동이 없어요.")
-        assertHeading("보류 중")
+        waitForText("지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.")
+        assertAnnounced("나중에 할 행동. 지금 할 수 있는 다른 행동이 없어요.")
+        // 다른 행동이 없으면 제목 `나중에 할 행동` 하나로 합친다. 소제목이 겹치지 않고 `하나 끝났어요.`도 없다.
+        compose.onAllNodes(hasText("나중에 할 행동") and isHeading).assertCountEquals(1)
+        compose.onAllNodes(hasText("다음 행동을 찾고 있어요.")).assertCountEquals(0)
+        compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
         compose.onNodeWithText("지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.").assertIsDisplayed()
         compose.onNodeWithText("끝나면: ${first.doneWhen}").assertIsDisplayed()
         compose.onNodeWithText("다른 행동 다시 찾기").assertHeightIsAtLeast(48.dp)
@@ -1112,7 +1115,7 @@ class CoreFlowScreenTest {
             flow.awaitSuggestion()
         }
         show(flow, fontScale = 2f)
-        waitForText("보류 중")
+        waitForText("지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.")
         for (text in listOf("지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.", first.task, "끝나면: ${first.doneWhen}")) {
             compose.onNodeWithText(text).performScrollTo()
             assertFullyLaidOut(text)
@@ -1348,7 +1351,7 @@ class CoreFlowScreenTest {
         waitForText("진행 상태와 입력·기록을 보관했어요.")
         waitForSheetTitleGone("목표")
         assertAnnounced("목표를 중단했어요. 기록은 보관했어요.")
-        assertHeading("목표 중단")
+        assertHeading("중단한 목표")
         compose.onNodeWithText("마지막 행동").assertExists()
         compose.onNodeWithText(third.task).assertExists()
         compose.onNodeWithText("보관할 결과").assertExists()
@@ -1628,8 +1631,8 @@ class CoreFlowScreenTest {
         show(flow)
         waitForText(third.task)
         selectFirstGoalFromList()
-        waitForText("보류 중")
-        assertAnnounced("보류 중. 지금 할 수 있는 다른 행동이 없어요.")
+        waitForText("지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.")
+        assertAnnounced("나중에 할 행동. 지금 할 수 있는 다른 행동이 없어요.")
         assertFalse(announcedText(), announcedText().contains("행동을 완료했어요."))
     }
 
