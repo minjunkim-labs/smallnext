@@ -82,7 +82,8 @@ struct FireflyJar: View {
             let seconds = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
             Canvas { context, size in
                 let jar = CGRect(x: 0, y: 2, width: size.width, height: size.height - 2)
-                context.fireflyGlow(at: CGPoint(x: jar.midX, y: jar.minY + jar.height * 0.6), radius: jar.width * 0.9, alpha: 0.09)
+                // 빛 번짐이 Canvas 밖으로 나가면 잘려서 네모 경계가 보인다.
+                context.fireflyGlow(at: CGPoint(x: jar.midX, y: jar.minY + jar.height * 0.6), radius: min(jar.width / 2, jar.height * 0.4), alpha: 0.12)
                 context.stroke(FireflyMath.jarPath(jar), with: .color(FireflyColor.jarLine), lineWidth: 1.5)
                 let amount = reduceMotion ? 0 : FireflyMotion.roamAmount
                 for k in 0..<visible {
