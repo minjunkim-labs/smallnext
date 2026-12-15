@@ -7,7 +7,7 @@
     <string name="goal_heading">목표</string>
     <string name="goal_input_title">목표를 한 문장으로 적어 주세요.</string>
     <string name="goal_input_label">목표 한 문장</string>
-    <string name="prepare_goal">목표 정리</string>
+    <string name="prepare_goal">첫 행동 받기</string>
     <string name="goal_context_toggle">아는 맥락 보태기 (선택)</string>
     <string name="goal_deadline_label">기한 (선택)</string>
     <string name="goal_current_state_label">현재 상태 (선택)</string>
@@ -30,9 +30,9 @@
     <string name="confirm_goal">확인하고 시작</string>
     <string name="preparing_goal">목표를 정리하고 있어요.</string>
     <string name="check_completion_criteria">완료 조건을 확인해 주세요.</string>
-    <string name="preparing_first_action">첫 행동을 준비하고 있어요.</string>
-    <string name="next_action_title">다음 행동 대기</string>
-    <string name="preparing_next_action">다음 행동을 준비하고 있어요.</string>
+    <string name="next_action_title">다음 행동을 찾고 있어요.</string>
+    <!-- 대기 화면의 오류 제목. 사과하지 않고 원인 뒤에 다음 행동을 붙인다. -->
+    <string name="problem_title">%1$s 다시 시도해 주세요.</string>
     <string name="retry">다시 시도</string>
     <string name="cancel">취소</string>
     <string name="estimated_minutes">약 %1$d분</string>
