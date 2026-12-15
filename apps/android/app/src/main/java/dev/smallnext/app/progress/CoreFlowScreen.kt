@@ -14,7 +14,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -56,8 +55,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldLabelPosition
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -199,17 +196,6 @@ private fun ConsentGate(flow: ProgressFlow, consent: AIConsent?, privacyPolicyUr
     } else {
         AIConsentScreen(flow, consent, privacyPolicyUrl, model, account)
     }
-}
-
-@Composable
-internal fun SmallnextTheme(content: @Composable () -> Unit) {
-    // iOS smallnextAccent와 같은 값이다. 채운 버튼 글자 대비를 4.5:1 이상으로 둔다(#61).
-    val colors = if (isSystemInDarkTheme()) {
-        darkColorScheme(primary = Color(0.55f, 0.78f, 0.50f), onPrimary = Color.Black)
-    } else {
-        lightColorScheme(primary = Color(0.18f, 0.27f, 0.16f), onPrimary = Color.White)
-    }
-    MaterialTheme(colorScheme = colors, content = content)
 }
 
 /** 진행 흐름의 상태만 그린다. 진행 규칙은 [ProgressFlow]에 있다. */
@@ -368,7 +354,7 @@ internal fun CoreFlowScreen(
         bottomBar = {
             if (pinned) {
                 Surface(tonalElevation = 3.dp, modifier = Modifier.testTag(PINNED_COMMANDS)) {
-                    Column(Modifier.navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.navigationBarsPadding().padding(horizontal = FireflySpacing.screenX, vertical = 12.dp), Arrangement.spacedBy(12.dp)) {
                         // 누른 버튼 가까이에 실패를 보여준다.
                         if (storageFailed) StorageFailure()
                         // '완료'를 더 작게 상태 위에 둔다(#64).
@@ -391,7 +377,7 @@ internal fun CoreFlowScreen(
         )
         Column(
             Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
-                .verticalScroll(scroll).padding(24.dp),
+                .verticalScroll(scroll).padding(FireflySpacing.screenX),
             Arrangement.spacedBy(24.dp),
         ) {
             Header(state.goal != null, { showingGoals = true }) { showingGoal = true }
@@ -545,7 +531,7 @@ private fun GoalListSheet(
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            Modifier.verticalScroll(rememberScrollState()).padding(start = FireflySpacing.screenX, end = FireflySpacing.screenX, bottom = 24.dp),
             Arrangement.spacedBy(16.dp),
         ) {
             Heading(R.string.goal_list, MaterialTheme.typography.titleLarge)
@@ -570,7 +556,7 @@ private fun GoalListSheet(
 /** 목표 하나다. 문구·진행 중이거나 중단한 상태·완료한 행동 수·선택 표시가 한 번에 읽힌다. */
 @Composable
 private fun GoalRow(goal: GoalSummary, selected: Boolean, onClick: () -> Unit) {
-    Card(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, onClick = onClick, role = Role.Button)) {
+    Card(Modifier.fillMaxWidth().heightIn(min = FireflySpacing.touchMin).selectable(selected, onClick = onClick, role = Role.Button)) {
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
             Text(goal.statement, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             Text(
@@ -615,7 +601,7 @@ private fun GoalViewSheet(
     var confirmingDeletion by rememberSaveable(goal.id) { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onClose) {
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            Modifier.verticalScroll(rememberScrollState()).padding(start = FireflySpacing.screenX, end = FireflySpacing.screenX, bottom = 24.dp),
             Arrangement.spacedBy(16.dp),
         ) {
             Heading(R.string.goal_view, MaterialTheme.typography.titleLarge)
@@ -633,7 +619,7 @@ private fun GoalViewSheet(
                 }
             } else {
                 Text(goal.statement)
-                TextButton({ editing = true }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.edit_statement)) }
+                TextButton({ editing = true }, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(stringResource(R.string.edit_statement)) }
             }
             Heading(R.string.completion_criteria, MaterialTheme.typography.titleMedium)
             Text(goal.completionCriteria ?: stringResource(R.string.completion_criteria_missing))
@@ -658,7 +644,8 @@ private fun GoalViewSheet(
             }
             OutlinedButton(
                 { confirmingDeletion = true },
-                Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                Modifier.fillMaxWidth().heightIn(min = FireflySpacing.touchMin),
+                shape = FireflyShapes.button,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) { Text(stringResource(R.string.delete_goal)) }
             if (storageFailed) StorageFailure()
@@ -680,10 +667,10 @@ private fun GoalViewSheet(
                                 onClose()
                             }
                         },
-                        Modifier.heightIn(min = 48.dp),
+                        Modifier.heightIn(min = FireflySpacing.touchMin),
                     ) { Text(stringResource(R.string.delete)) }
                 },
-                dismissButton = { TextButton({ confirmingDeletion = false }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel)) } },
+                dismissButton = { TextButton({ confirmingDeletion = false }, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(stringResource(R.string.cancel)) } },
             )
         }
     }
@@ -950,8 +937,8 @@ private fun Header(hasGoal: Boolean, onShowGoals: () -> Unit, onShowGoal: () -> 
     Layout(
         content = {
             Heading(R.string.app_name, MaterialTheme.typography.titleMedium)
-            TextButton(onShowGoals, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.goal_list)) }
-            if (hasGoal) TextButton(onShowGoal, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.goal_view)) }
+            TextButton(onShowGoals, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(stringResource(R.string.goal_list)) }
+            if (hasGoal) TextButton(onShowGoal, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(stringResource(R.string.goal_view)) }
         },
     ) { measurables, constraints ->
         val width = constraints.maxWidth
@@ -1014,7 +1001,7 @@ private fun GoalInputContent(saved: GoalInput, save: (GoalInput) -> Unit, prepar
         GoalField(R.string.goal_input_label, statement)
         TextButton(
             { expanded = !expanded },
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
+            Modifier.fillMaxWidth().heightIn(min = FireflySpacing.touchMin).semantics {
                 if (expanded) collapse { expanded = false; true } else expand { expanded = true; true }
             },
         ) {
@@ -1201,12 +1188,12 @@ private fun ActionCardContent(
             var menuOpen by remember { mutableStateOf(false) }
             val more = stringResource(R.string.more)
             Box {
-                TextButton({ menuOpen = true }, Modifier.size(48.dp).semantics { contentDescription = more }) {
+                TextButton({ menuOpen = true }, Modifier.size(FireflySpacing.touchMin).semantics { contentDescription = more }) {
                     Text("⋯", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleLarge)
                 }
                 DropdownMenu(menuOpen, { menuOpen = false }) {
                     for ((title, command) in listOfNotNull((R.string.undo_split to undo).takeIf { card.origin != null }, R.string.defer to defer)) {
-                        DropdownMenuItem({ Text(stringResource(title)) }, { menuOpen = false; command() }, Modifier.heightIn(min = 48.dp))
+                        DropdownMenuItem({ Text(stringResource(title)) }, { menuOpen = false; command() }, Modifier.heightIn(min = FireflySpacing.touchMin))
                     }
                 }
             }
@@ -1225,7 +1212,7 @@ private fun ActionCardContent(
                     card.task,
                     Modifier.semantics { heading() },
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                 )
                 HorizontalDivider()
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1245,13 +1232,13 @@ private fun ActionCardContent(
                     val expansion = stringResource(if (detailsExpanded) R.string.expanded else R.string.collapsed)
                     TextButton(
                         { detailsExpanded = !detailsExpanded },
-                        Modifier.heightIn(min = 48.dp).semantics { stateDescription = expansion },
+                        Modifier.heightIn(min = FireflySpacing.touchMin).semantics { stateDescription = expansion },
                     ) { Text(stringResource(R.string.details_and_materials)) }
                     if (detailsExpanded) {
                         card.targetDescription?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
                         // 기기 브라우저로 연다. 열 앱이 없어도 화면을 닫지 않는다.
                         for (link in card.materialLinks.filter(CandidatePolicy::isWebLink)) {
-                            TextButton({ runCatching { uriHandler.openUri(link) } }, Modifier.heightIn(min = 48.dp)) { Text(link) }
+                            TextButton({ runCatching { uriHandler.openUri(link) } }, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(link) }
                         }
                     }
                 }
@@ -1365,15 +1352,15 @@ internal fun CommandButton(
     clickLabel: String? = null,
     onClick: () -> Unit,
 ) {
-    val modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+    val modifier = Modifier.fillMaxWidth().heightIn(min = FireflySpacing.touchMin)
         .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
         // iOS 접근성 힌트에 대응한다. TalkBack이 누르면 일어날 일을 읽는다. 동작은 버튼의 것을 그대로 쓴다.
         .then(if (clickLabel != null) Modifier.semantics { this.onClick(label = clickLabel, action = null) } else Modifier)
     val text = @Composable { Text(stringResource(title), if (label != null) Modifier.clearAndSetSemantics {} else Modifier) }
     if (prominent) {
-        Button(onClick, modifier, enabled) { text() }
+        Button(onClick, modifier, enabled, shape = FireflyShapes.button) { text() }
     } else {
-        OutlinedButton(onClick, modifier, enabled) { text() }
+        OutlinedButton(onClick, modifier, enabled, shape = FireflyShapes.button) { text() }
     }
 }
 
@@ -1431,7 +1418,7 @@ private fun DeferredAction(action: ActionCard, resume: () -> Unit) {
 
 @Composable
 private fun SecondaryButton(@StringRes title: Int, enabled: Boolean = true, onClick: () -> Unit) {
-    OutlinedButton(onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled) { Text(stringResource(title)) }
+    OutlinedButton(onClick, Modifier.fillMaxWidth().heightIn(min = FireflySpacing.touchMin), enabled, shape = FireflyShapes.button) { Text(stringResource(title)) }
 }
 
 @get:StringRes
