@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Smallnext
 
@@ -8,6 +9,19 @@ final class FireflyMathTests: XCTestCase {
         XCTAssertEqual(FireflyMath.h(1), 0.24678996880538762, accuracy: 1e-12)
         XCTAssertEqual(FireflyMath.h(12345), 0.11008880822919309, accuracy: 1e-12)
         XCTAssertEqual(FireflyMath.rnd(2, 3, 1), 0.1631054375320673, accuracy: 1e-12)
+    }
+
+    func testMovingFirefliesStayInsideShortJarShoulders() {
+        for height in [70.0, 78.0, 120.0, 188.0] {
+            let jar = CGRect(x: 0, y: 2, width: 150, height: height)
+            let outline = FireflyMath.jarPath(jar)
+            for k in 0..<FireflyMotion.jarCap {
+                for seconds in [0.0, 1.2, 6.9, 12.0, 30.0] {
+                    let point = FireflyMath.roam(jar: jar, k: k, seconds: seconds, amount: FireflyMotion.roamAmount)
+                    XCTAssertTrue(outline.contains(point), "height=\(height), k=\(k), seconds=\(seconds), point=\(point)")
+                }
+            }
+        }
     }
 
     func testStillFirefliesStayInsideTheJarBody() {

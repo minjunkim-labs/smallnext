@@ -31,7 +31,9 @@ enum FireflyMath {
     /// 넓은 어깨와 목, 둥근 바닥을 가진 병 윤곽 한 줄이다.
     static func jarPath(_ jar: CGRect) -> Path {
         Path { p in
-            let r: CGFloat = 18, neck = jar.width * 0.28, n = jar.width * 0.15, cx = jar.midX
+            let r: CGFloat = 18, neck = jar.width * 0.28, cx = jar.midX
+            // 낮은 병에서도 어깨 끝(2.6 × n)이 가장 높은 입자(몸통 시작점에서 7pt 위)를 넘지 않는다.
+            let n = min(jar.width * 0.15, max(0, jar.height * 0.36 - 7) / 2.6)
             p.move(to: CGPoint(x: cx - neck, y: jar.minY))
             p.addLine(to: CGPoint(x: cx - neck, y: jar.minY + n))
             p.addQuadCurve(to: CGPoint(x: jar.minX, y: jar.minY + n * 2.6), control: CGPoint(x: jar.minX, y: jar.minY + n + 6))
