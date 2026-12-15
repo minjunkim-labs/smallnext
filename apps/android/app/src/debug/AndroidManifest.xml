@@ -1,5 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- PROTOTYPE (#530): 시안의 "짧게 두 번" 햅틱(VibrationEffect)에만 쓴다. main에 병합하지 않는다. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <application android:usesCleartextTraffic="true"
-        tools:replace="android:usesCleartextTraffic" />
+        tools:replace="android:usesCleartextTraffic">
+        <!-- PROTOTYPE (#530): 반딧불이 병 네이티브 시안. 런처에 "반딧불이 시안"으로 따로 보인다. -->
+        <activity android:name="dev.smallnext.app.prototype.FireflyPrototypeActivity"
+            android:exported="true" android:label="반딧불이 시안"
+            android:theme="@style/Theme.Smallnext">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
 </manifest>

@@ -16,6 +16,10 @@ struct SmallnextApp: App {
 
     var body: some Scene {
         WindowGroup {
+            // PROTOTYPE (#530): Debug 빌드는 반딧불이 병 네이티브 시안을 연다. 이 브랜치는 main에 병합하지 않는다.
+            #if DEBUG
+            FireflyPrototypeView()
+            #else
             Group {
                 if let flow {
                     if FeatureFlags.userServerAI && !aiConsent {
@@ -54,6 +58,7 @@ struct SmallnextApp: App {
                     storageFailed = true
                 }
             }
+            #endif
         }
     }
 
