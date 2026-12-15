@@ -742,6 +742,66 @@ class CoreFlowScreenTest {
         resultField.performScrollTo().assertHeightIsAtLeast(48.dp)
     }
 
+    // 완료(#485): 불티가 병으로 들어가는 동안 `하나 끝났어요.`가 나오고, 불티 층은 접근성 트리에서 빠진다. 연출이 끝나면 다음 행동이 나온다.
+    @Test
+    fun completionShowsDoneTextAndEmbersThenTheNextAction() {
+        val flow = flowWithCard(first, second)
+        show(flow)
+        waitForText(first.task)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            embersShown
+        }
+        compose.onNodeWithTag(EMBERS, useUnmergedTree = true)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        // 연출 중에는 막대가 없어 다시 누를 수 없다.
+        compose.onAllNodes(hasTestTag(PINNED_COMMANDS)).assertCountEquals(0)
+        compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_TEXT_DELAY_MILLIS.toLong() + FireflyMotion.TEXT_FADE_MILLIS)
+        compose.onNodeWithText("하나 끝났어요.").assertIsDisplayed()
+        compose.onNodeWithContentDescription("완료한 행동 1개").assertExists()
+        compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_MILLIS.toLong())
+        compose.mainClock.autoAdvance = true
+        waitForText(second.task)
+        compose.waitUntil(5_000) { !embersShown }
+        compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
+    }
+
+    // 모션 줄이기의 완료: 불티 없이 `하나 끝났어요.`가 보이고 약 1초 뒤 다음 행동이 나온다.
+    @Test
+    fun reducedMotionCompletionShowsDoneTextWithoutEmbers() {
+        val flow = flowWithCard(first, second)
+        show(flow, reduceMotion = true)
+        waitForText(first.task)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            assertFalse(embersShown)
+            compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.mainClock.advanceTimeBy(REDUCED_COMPLETION_MILLIS + 200)
+        compose.mainClock.autoAdvance = true
+        waitForText(second.task)
+        compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
+    }
+
+    // AI 대기의 헤매는 반딧불이는 장식이라 접근성 트리에서 빠지고, 대기 문구와 진행 표시가 뜻을 전한다.
+    @Test
+    fun waitingFireflyIsDecorative() {
+        val (flow, provider) = gatedFlowWithCard(Action(second))
+        show(flow)
+        waitForText(first.task)
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("다음 행동을 준비하고 있어요.")
+        compose.onNodeWithTag(WAITING_FIREFLY, useUnmergedTree = true).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
+        compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
+        provider.release()
+        waitForText(second.task)
+    }
+
     // 더 작게(#353)
 
     private val small = ProposedAction("메모 제목만 확인하기", "메모 제목을 읽었다", 1)
@@ -760,10 +820,10 @@ class CoreFlowScreenTest {
         return flow to provider
     }
 
-    private val ghostIsShown get() = compose.onAllNodes(hasTestTag(SPLIT_GHOST), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    private val embersShown get() = compose.onAllNodes(hasTestTag(EMBERS), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     // '완료'는 '더 작게' 앞에 있고, 기다리는 동안 움직이지 않으며 '취소'가 '더 작게' 자리에 오지 않는다(#64).
-    // 분할·되돌리기를 TalkBack으로 알린다.
+    // 더 작게 불티는 터치를 받지 않고 접근성 트리에서 빠진다. 분할·되돌리기를 TalkBack으로 알린다.
     @Test
     fun smallerKeepsCompleteInPlaceSplitsWithHiddenMotionAndUndoes() {
         val (flow, provider) = gatedFlowWithCard(Action(small))
@@ -783,7 +843,18 @@ class CoreFlowScreenTest {
         assertTrue(bounds("취소").bottom <= complete.top && apart(bounds("취소"), smaller))
         compose.onNodeWithText("취소").assertHeightIsAtLeast(48.dp)
 
+        compose.mainClock.autoAdvance = false
         provider.release()
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            embersShown
+        }
+        compose.onNodeWithTag(EMBERS, useUnmergedTree = true)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        compose.mainClock.advanceTimeBy(FireflyMotion.SMALLER_MILLIS.toLong() + 100)
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(5_000) { !embersShown }
         waitForText(small.task)
         assertAnnounced("더 쉬운 행동으로 나눴어요. ‘${first.task}’의 일부예요. 지금 할 행동: ${small.task}")
         compose.onNodeWithText("‘${first.task}’의 일부예요. 같은 작업의 남은 범위는 그대로 두었어요.").assertIsDisplayed()
@@ -797,7 +868,7 @@ class CoreFlowScreenTest {
         assertEquals(1L, count("SELECT COUNT(*) FROM action WHERE status = 'deferred'"))
     }
 
-    // 애니메이터 배율이 0이면 분할 장식을 그리지 않는다.
+    // 모션 줄이기면 더 작게 불티를 그리지 않는다.
     @Test
     fun removedAnimationsSkipSplitMotion() {
         val (flow, provider) = gatedFlowWithCard(Action(small))
@@ -809,12 +880,12 @@ class CoreFlowScreenTest {
         provider.release()
         compose.waitUntil(5_000) {
             compose.mainClock.advanceTimeByFrame()
-            assertFalse(ghostIsShown)
+            assertFalse(embersShown)
             compose.onAllNodes(hasText(small.task)).fetchSemanticsNodes().isNotEmpty()
         }
         repeat(30) {
             compose.mainClock.advanceTimeByFrame()
-            assertFalse(ghostIsShown)
+            assertFalse(embersShown)
         }
         compose.mainClock.autoAdvance = true
     }
@@ -918,6 +989,8 @@ class CoreFlowScreenTest {
         openMenuAndDefer()
         waitForText("다음 행동을 준비하고 있어요.")
         assertAnnounced("행동을 보류했어요. 다음 행동을 준비하고 있어요.")
+        // 보류는 완료가 아니다. `하나 끝났어요.`가 나오지 않는다.
+        compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
         assertHeading("다음 행동 대기")
         assertHeading("보류한 행동")
         assertEquals(0L, count("SELECT COUNT(*) FROM completion"))
