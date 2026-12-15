@@ -211,7 +211,6 @@ internal fun CoreFlowScreen(
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var storageFailed by remember { mutableStateOf(false) }
-    var showingGoal by rememberSaveable { mutableStateOf(false) }
     var showingGoals by rememberSaveable { mutableStateOf(false) }
     var announcement by remember { mutableStateOf("") }
     var shown by remember { mutableStateOf(state.screen) }
@@ -515,14 +514,18 @@ internal fun CoreFlowScreen(
         if (withdrawalFailed && !storageFailed) announce(resources.getString(R.string.storage_failed))
     }
     val goal = state.goal
-    // 선택한 목표를 지우면 '목표 보기'를 닫는다. 닫지 않으면 다른 목표를 고를 때 시트가 다시 열린다.
-    LaunchedEffect(goal == null) { if (goal == null) showingGoal = false }
     // 시트는 별도 창이라 안에서 읽은 처리기는 이 화면의 것과 다를 수 있다. 여기서 읽어 넘긴다.
     val uriHandler = LocalUriHandler.current
     if (showingGoals) {
-        GoalListSheet(
+        GoalSheet(
             state,
+            screen,
             storageFailed || withdrawalFailed,
+            flow,
+            goalCommand,
+            run,
+            // 재개는 현재 행동이나 보류 중 화면에서만 한다(iOS `canResumeFromGoal`).
+            resume = { actionId -> showingGoals = false; resume(actionId) },
             onDismiss = { showingGoals = false },
             select = { id -> goalCommand { flow.selectGoal(id); showingGoals = false } },
             startNew = { goalCommand { flow.startNewGoal(); showingGoals = false } },
@@ -568,30 +571,25 @@ internal fun CoreFlowScreen(
                 }
             },
             withdrawing = withdrawing,
-            showGoal = { showingGoals = false; showingGoal = true }.takeIf { goal != null },
-        )
-    }
-    if (showingGoal && goal != null) {
-        GoalViewSheet(
-            goal,
-            screen,
-            storageFailed,
-            flow,
-            goalCommand,
-            run,
-            // 재개는 현재 행동이나 보류 중 화면에서만 한다(iOS `canResumeFromGoal`).
-            resume = { actionId -> showingGoal = false; resume(actionId) },
-            onClose = { showingGoal = false },
         )
     }
 }
 
-/** '목표 목록' 시트다. 저장한 모든 목표(중단한 목표 포함)에서 하나를 고르거나 새 목표를 시작한다. */
+/**
+ * `목표` 시트다. 목표 목록과 선택한 목표 보기를 하나로 합쳤다.
+ * 위에서부터 목표 고르기·`새 목표`, 선택한 목표의 문구 보기·수정, 완료 조건, `나중에 할 행동`과 `다시 시작`, `중단`, 삭제, AI 전송 동의 철회다.
+ * 삭제는 확인 대화상자를 거친다. 시스템 뒤로 가기는 대화상자를 먼저, 그다음 시트를 닫고 진행 상태를 바꾸지 않는다.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GoalListSheet(
+private fun GoalSheet(
     state: ProgressState,
+    screen: ProgressScreen,
     storageFailed: Boolean,
+    flow: ProgressFlow,
+    goalCommand: (suspend () -> Unit) -> Unit,
+    run: (suspend () -> Unit) -> Unit,
+    resume: (Long) -> Unit,
     onDismiss: () -> Unit,
     select: (Long) -> Unit,
     startNew: () -> Unit,
@@ -599,19 +597,61 @@ private fun GoalListSheet(
     uriHandler: UriHandler,
     withdraw: (() -> Unit)?,
     withdrawing: Boolean,
-    showGoal: (() -> Unit)?,
 ) {
+    val goal = state.goal
+    // 보여 주는 목표가 바뀌면 문구 수정·삭제 확인 상태는 처음으로 돌아간다. 이전 목표의 확인이 다른 목표에 남지 않는다.
+    var editing by rememberSaveable(goal?.id) { mutableStateOf(false) }
+    var confirmingDeletion by rememberSaveable(goal?.id) { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(start = FireflySpacing.screenX, end = FireflySpacing.screenX, bottom = FireflySpacing.sectionGap),
             Arrangement.spacedBy(FireflySpacing.contentGap),
         ) {
-            Heading(R.string.goal_list, FireflyType.sheetTitle)
+            Heading(R.string.goal_heading, FireflyType.sheetTitle)
             CommandButton(R.string.new_goal, onClick = startNew)
             if (state.goals.isEmpty()) Text(stringResource(R.string.no_saved_goals), style = MaterialTheme.typography.bodyLarge)
-            for (goal in state.goals) GoalRow(goal, selected = goal.id == state.goal?.id) { select(goal.id) }
-            // 목표 시트를 하나로 합치기 전(#486)까지 선택한 목표의 '목표 보기'를 여기서 연다.
-            if (showGoal != null) CommandButton(R.string.goal_view, prominent = false, onClick = showGoal)
+            for (summary in state.goals) GoalRow(summary, selected = summary.id == goal?.id) { select(summary.id) }
+            if (goal != null) {
+                HorizontalDivider(color = FireflyColors.line)
+                Heading(R.string.goal_statement_label, MaterialTheme.typography.titleMedium)
+                if (editing) {
+                    val statement = rememberTextFieldState(goal.statement)
+                    LabeledField(stringResource(R.string.goal_statement_label), statement)
+                    Text(stringResource(R.string.goal_statement_edit_guide), style = MaterialTheme.typography.bodyMedium)
+                    CommandButton(R.string.save_statement, enabled = statement.text.isNotBlank(), prominent = false) {
+                        val text = statement.text.toString()
+                        run {
+                            flow.editGoalStatement(text, goal.id)
+                            editing = false
+                        }
+                    }
+                } else {
+                    Text(goal.statement)
+                    TextButton({ editing = true }, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(stringResource(R.string.edit_statement)) }
+                }
+                Heading(R.string.completion_criteria, MaterialTheme.typography.titleMedium)
+                Text(goal.completionCriteria ?: stringResource(R.string.completion_criteria_missing))
+                if (goal.deferredActions.isNotEmpty() && (screen is ProgressScreen.CurrentAction || screen is ProgressScreen.OnHold)) {
+                    Heading(R.string.deferred_actions, MaterialTheme.typography.titleMedium)
+                    if (screen is ProgressScreen.CurrentAction) {
+                        Text(
+                            stringResource(R.string.resume_moves_current),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    for (action in goal.deferredActions) DeferredAction(action) { resume(action.id) }
+                }
+                if (screen !is ProgressScreen.StoppedGoal) {
+                    CommandButton(R.string.stop_goal, prominent = false, label = stringResource(R.string.stop_goal_label)) {
+                        goalCommand {
+                            flow.stopGoal(goal.id)
+                            onDismiss()
+                        }
+                    }
+                }
+                DestructiveButton(R.string.delete_goal) { confirmingDeletion = true }
+            }
             if (privacyPolicyUrl != null) PrivacyPolicyLink(privacyPolicyUrl, uriHandler)
             if (withdraw != null) {
                 DestructiveButton(
@@ -622,7 +662,29 @@ private fun GoalListSheet(
                 )
             }
             if (storageFailed) StorageFailure()
+            // iOS 시트의 '닫기'와 같다. 뒤로 가기·바깥 탭과 달리 화면에 보여 눈에 띈다.
             CommandButton(R.string.close, prominent = false, onClick = onDismiss)
+        }
+        if (confirmingDeletion && goal != null) {
+            AlertDialog(
+                onDismissRequest = { confirmingDeletion = false },
+                title = { Text(stringResource(R.string.delete_goal_title)) },
+                // 큰 글꼴이나 긴 문구에서 메시지가 잘리지 않게 스크롤한다.
+                text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(stringResource(R.string.delete_goal_message, goal.statement)) } },
+                confirmButton = {
+                    TextButton(
+                        {
+                            confirmingDeletion = false
+                            run {
+                                flow.deleteGoal(goal.id, confirmed = true)
+                                onDismiss()
+                            }
+                        },
+                        Modifier.heightIn(min = FireflySpacing.touchMin),
+                    ) { Text(stringResource(R.string.delete)) }
+                },
+                dismissButton = { TextButton({ confirmingDeletion = false }, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(stringResource(R.string.cancel)) } },
+            )
         }
     }
 }
@@ -630,11 +692,12 @@ private fun GoalListSheet(
 /** 목표 하나다. 문구·진행 중이거나 중단한 상태·완료한 행동 수·선택 표시가 한 번에 읽힌다. */
 @Composable
 private fun GoalRow(goal: GoalSummary, selected: Boolean, onClick: () -> Unit) {
-    Card(Modifier.fillMaxWidth().heightIn(min = FireflySpacing.touchMin).selectable(selected, onClick = onClick, role = Role.Button)) {
-        Column(Modifier.padding(FireflySpacing.contentGap), Arrangement.spacedBy(FireflySpacing.compact)) {
+    // 목표 목록은 글로만 보인다. 카드나 테두리를 두지 않는다.
+    Box(Modifier.fillMaxWidth().heightIn(min = FireflySpacing.touchMin).selectable(selected, onClick = onClick, role = Role.Button)) {
+        Column(Modifier.padding(vertical = FireflySpacing.compact), Arrangement.spacedBy(FireflySpacing.compact)) {
             Text(goal.statement, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             Text(
-                stringResource(if (goal.isStopped) R.string.goal_stopped else R.string.goal_in_progress),
+                stringResource(if (goal.isStopped) R.string.goal_status_stopped else R.string.goal_in_progress),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -650,97 +713,6 @@ private fun GoalRow(goal: GoalSummary, selected: Boolean, onClick: () -> Unit) {
                     Text(stringResource(R.string.selected_goal), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                 }
             }
-        }
-    }
-}
-
-/**
- * '목표 보기' 시트다. 선택한 목표의 문구 수정, 중단, 삭제와 보류한 행동의 재개를 한다.
- * 삭제는 확인 대화상자를 거친다. 시스템 뒤로 가기는 대화상자를 먼저, 그다음 시트를 닫고 진행 상태를 바꾸지 않는다.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun GoalViewSheet(
-    goal: GoalDetails,
-    screen: ProgressScreen,
-    storageFailed: Boolean,
-    flow: ProgressFlow,
-    goalCommand: (suspend () -> Unit) -> Unit,
-    run: (suspend () -> Unit) -> Unit,
-    resume: (Long) -> Unit,
-    onClose: () -> Unit,
-) {
-    // 보여 주는 목표가 바뀌면 문구 수정·삭제 확인 상태는 처음으로 돌아간다. 이전 목표의 확인이 다른 목표에 남지 않는다.
-    var editing by rememberSaveable(goal.id) { mutableStateOf(false) }
-    var confirmingDeletion by rememberSaveable(goal.id) { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onClose) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(start = FireflySpacing.screenX, end = FireflySpacing.screenX, bottom = FireflySpacing.sectionGap),
-            Arrangement.spacedBy(FireflySpacing.contentGap),
-        ) {
-            Heading(R.string.goal_view, FireflyType.sheetTitle)
-            Heading(R.string.goal_heading, MaterialTheme.typography.titleMedium)
-            if (editing) {
-                val statement = rememberTextFieldState(goal.statement)
-                LabeledField(stringResource(R.string.goal_statement_label), statement)
-                Text(stringResource(R.string.goal_statement_edit_guide), style = MaterialTheme.typography.bodyMedium)
-                CommandButton(R.string.save_statement, enabled = statement.text.isNotBlank(), prominent = false) {
-                    val text = statement.text.toString()
-                    run {
-                        flow.editGoalStatement(text, goal.id)
-                        editing = false
-                    }
-                }
-            } else {
-                Text(goal.statement)
-                TextButton({ editing = true }, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(stringResource(R.string.edit_statement)) }
-            }
-            Heading(R.string.completion_criteria, MaterialTheme.typography.titleMedium)
-            Text(goal.completionCriteria ?: stringResource(R.string.completion_criteria_missing))
-            if (goal.deferredActions.isNotEmpty() && (screen is ProgressScreen.CurrentAction || screen is ProgressScreen.OnHold)) {
-                Heading(R.string.deferred_actions, MaterialTheme.typography.titleMedium)
-                if (screen is ProgressScreen.CurrentAction) {
-                    Text(
-                        stringResource(R.string.resume_moves_current),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                for (action in goal.deferredActions) DeferredAction(action) { resume(action.id) }
-            }
-            if (screen !is ProgressScreen.StoppedGoal) {
-                CommandButton(R.string.goal_stopped, prominent = false) {
-                    goalCommand {
-                        flow.stopGoal(goal.id)
-                        onClose()
-                    }
-                }
-            }
-            DestructiveButton(R.string.delete_goal) { confirmingDeletion = true }
-            if (storageFailed) StorageFailure()
-            // iOS 시트의 '닫기'와 같다. 뒤로 가기·바깥 탭과 달리 화면에 보여 눈에 띈다.
-            CommandButton(R.string.close, prominent = false, onClick = onClose)
-        }
-        if (confirmingDeletion) {
-            AlertDialog(
-                onDismissRequest = { confirmingDeletion = false },
-                title = { Text(stringResource(R.string.delete_goal_title)) },
-                // 큰 글꼴이나 긴 문구에서 메시지가 잘리지 않게 스크롤한다.
-                text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(stringResource(R.string.delete_goal_message, goal.statement)) } },
-                confirmButton = {
-                    TextButton(
-                        {
-                            confirmingDeletion = false
-                            run {
-                                flow.deleteGoal(goal.id, confirmed = true)
-                                onClose()
-                            }
-                        },
-                        Modifier.heightIn(min = FireflySpacing.touchMin),
-                    ) { Text(stringResource(R.string.delete)) }
-                },
-                dismissButton = { TextButton({ confirmingDeletion = false }, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(stringResource(R.string.cancel)) } },
-            )
         }
     }
 }
@@ -1258,7 +1230,7 @@ internal fun CommandButton(
 @Composable
 private fun StoppedGoalContent(card: ActionCard?) {
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
-        Heading(R.string.goal_stopped, MaterialTheme.typography.titleLarge)
+        Heading(R.string.stopped_goal_title, MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.goal_stopped_notice), style = MaterialTheme.typography.bodyLarge)
         if (card != null) {
             Text(stringResource(R.string.last_action), style = MaterialTheme.typography.titleMedium)
