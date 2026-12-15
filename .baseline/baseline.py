@@ -24,7 +24,7 @@ import tempfile
 import time
 from urllib.parse import quote
 
-VERSION = "2.13.3"
+VERSION = "2.13.4"
 START, END = b"<!-- baseline:start -->\n", b"<!-- baseline:end -->\n"
 ENV_IGNORE = (".env", ".env.*", "!.env.example", "*.pem", "*.key", "*.p12")  # the v1 core gitignore had the same
 ENV_SAMPLES = (".env", ".env.local", "a.pem", "a.key", "a.p12")
@@ -937,7 +937,7 @@ MANIFESTS = {
 # enqueue
 GRADES = ("문서", "쉬움", "어려움")
 # POLICY §3: the reviewer's model tier and effort per grade. Never model names (ADR 0002).
-REVIEW_TIERS = {"문서": None, "쉬움": {"model": "보통", "effort": "보통"}, "어려움": {"model": "무거움", "effort": "높음"}}
+REVIEW_TIERS = {"문서": None, "쉬움": {"model": "보통", "effort": "보통"}, "어려움": {"model": "무거움", "effort": "보통"}}
 STANDING = "- 상시 지시:"
 STANDING_COMMAND = "`python3 -I .baseline/baseline.py enqueue <PR> <리뷰한 head>`"
 SHA_RE = re.compile(r"[0-9a-f]{40}")
