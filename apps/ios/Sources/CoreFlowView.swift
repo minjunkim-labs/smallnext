@@ -399,6 +399,15 @@ struct CoreFlowView: View {
     private var goalsView: some View {
         NavigationStack {
             List {
+                if flow.goalDetails != nil {
+                    // `목표` 시트를 하나로 합치기 전까지 선택한 목표는 이 버튼으로 연다.
+                    Button("목표 보기") {
+                        showGoalAfterGoals = true
+                        showingGoals = false
+                    }
+                    .buttonStyle(.fireflyText)
+                    .listRowBackground(Color.clear)
+                }
                 if flow.goals.isEmpty {
                     Text("저장한 목표가 없어요.")
                 }
@@ -423,15 +432,6 @@ struct CoreFlowView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .listRowBackground(Color.clear)
-                }
-                if flow.goalDetails != nil {
-                    // `목표` 시트를 하나로 합치기 전까지 선택한 목표는 이 버튼으로 연다.
-                    Button("목표 보기") {
-                        showGoalAfterGoals = true
-                        showingGoals = false
-                    }
-                    .buttonStyle(.fireflyText)
                     .listRowBackground(Color.clear)
                 }
                 if storageFailed { Text("저장하지 못했어요. 다시 시도해 주세요.") }
@@ -833,7 +833,7 @@ struct CoreFlowView: View {
     private var storageFailureText: some View {
         Text("저장하지 못했어요. 다시 시도해 주세요.")
             .font(.body)
-            .foregroundStyle(.primary)
+            .foregroundStyle(FireflyColor.ink)
     }
 
     /// 더 작게를 기다리면 '취소'를, 질문이면 답 입력을 보여준다.

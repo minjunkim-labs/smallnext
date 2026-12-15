@@ -134,9 +134,10 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertNotNil(attach(app, name: "local-core-stopped-records"))
         app.buttons["목표"].tap()
         let editedEntry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", edited + ","))
-        XCTAssertTrue(editedEntry.firstMatch.waitForExistence(timeout: 10))
-        XCTAssertTrue(editedEntry.firstMatch.label.contains("목표 중단"))
-        XCTAssertTrue(editedEntry.firstMatch.label.contains("완료한 행동 1개"))
+        let stoppedEntry = goalEntry(app, goal: edited)
+        XCTAssertTrue(stoppedEntry.waitForExistence(timeout: 10))
+        XCTAssertTrue(stoppedEntry.label.contains("목표 중단"))
+        XCTAssertTrue(stoppedEntry.label.contains("완료한 행동 1개"))
         app.buttons["닫기"].tap()
         openGoalView(app)
         app.buttons["목표 삭제"].tap()
@@ -144,7 +145,7 @@ final class ScreenTimingTests: XCTestCase {
         confirmation.buttons["삭제"].tap()
         app.buttons["목표"].tap()
         XCTAssertEqual(editedEntry.count, 0)
-        let retainedEntry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", retained + ",")).firstMatch
+        let retainedEntry = goalEntry(app, goal: retained)
         XCTAssertTrue(retainedEntry.waitForExistence(timeout: 10))
         retainedEntry.tap()
         app.terminate()
@@ -595,10 +596,11 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertTrue(app.buttons["목표 삭제"].waitForExistence(timeout: 10))
     }
 
+    /// 프레임은 화면 배율로 반올림되어 48pt가 47.99…로 올 수 있다.
     private func assertTouchTarget(_ element: XCUIElement, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), label, file: file, line: line)
-        XCTAssertGreaterThanOrEqual(element.frame.height, 48, label, file: file, line: line)
-        XCTAssertGreaterThanOrEqual(element.frame.width, 48, label, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(element.frame.height, 47.5, label, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(element.frame.width, 47.5, label, file: file, line: line)
     }
 
     private func localApp() -> XCUIApplication {
