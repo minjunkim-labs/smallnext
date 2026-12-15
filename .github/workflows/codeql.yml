@@ -35,8 +35,11 @@ jobs:
           - language: java-kotlin
             runner: ubuntu-24.04
             build-mode: manual
+          - language: swift
+            runner: macos-26
+            build-mode: manual
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.language == 'swift' && 60 || 30 }}
     permissions:
       contents: read
       security-events: write
@@ -58,6 +61,22 @@ jobs:
       - name: Install pinned Android SDK packages
         if: matrix.language == 'java-kotlin'
         run: make android-sdk
+      # Analysis-only Xcode (#142): CodeQL cannot trace Swift under Xcode 27. Product builds keep .ci/toolchains.json.
+      - name: Select analysis Xcode
+        if: matrix.language == 'swift'
+        env:
+          ANALYSIS_XCODE: '26.6'
+          ANALYSIS_XCODE_BUILD: 17F113
+        run: |
+          developer_dir="/Applications/Xcode_${ANALYSIS_XCODE}.app/Contents/Developer"
+          actual=$(DEVELOPER_DIR="$developer_dir" xcodebuild -version)
+          expected=$(printf 'Xcode %s\nBuild version %s' "$ANALYSIS_XCODE" "$ANALYSIS_XCODE_BUILD")
+          if [ "$actual" != "$expected" ]; then
+            printf 'Analysis Xcode: expected %s; found %s\n' "$expected" "$actual" >&2
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$developer_dir" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$developer_dir" xcrun swift --version
       - name: Initialize CodeQL
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
@@ -66,6 +85,13 @@ jobs:
       - name: Build and test Android for extraction
         if: matrix.language == 'java-kotlin'
         run: make android-check
+      - name: Build iOS app and SmallnextCore for extraction
+        if: matrix.language == 'swift'
+        run: |
+          xcodebuild -project apps/ios/Smallnext.xcodeproj -scheme Smallnext \
+            -destination 'generic/platform=iOS Simulator' \
+            -onlyUsePackageVersionsFromResolvedFile -skipPackageUpdates \
+            ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
       - name: Analyze and upload results
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
