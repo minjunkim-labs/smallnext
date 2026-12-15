@@ -39,7 +39,6 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import dev.smallnext.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -96,7 +95,7 @@ internal fun AIConsentContent(
     }
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(FireflySpacing.screenX),
-        Arrangement.spacedBy(16.dp),
+        Arrangement.spacedBy(FireflySpacing.contentGap),
     ) {
         Heading(R.string.ai_consent_title, MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.ai_consent_sending), style = MaterialTheme.typography.bodyLarge)
@@ -115,8 +114,8 @@ internal fun AIConsentContent(
             ) { confirming = true }
         }
         if (deleting) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(24.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.commandGap), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(FireflySpacing.progressSize))
                 Text(stringResource(R.string.deleting), style = MaterialTheme.typography.bodyLarge)
             }
         }

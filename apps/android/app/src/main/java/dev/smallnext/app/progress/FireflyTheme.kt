@@ -1,5 +1,6 @@
 package dev.smallnext.app.progress
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,7 @@ import androidx.compose.ui.graphics.RadialGradientShader
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -45,10 +47,16 @@ object FireflyColors {
 object FireflyShapes {
     val chip = RoundedCornerShape(8.dp)
     val button = RoundedCornerShape(14.dp)
-    val sheet = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+    val sheet = RoundedCornerShape(22.dp)
 }
 
 object FireflySpacing {
+    val compact = 8.dp
+    val commandGap = 12.dp
+    val contentGap = 16.dp
+    val sectionGap = 24.dp
+    val errorInset = 32.dp
+    val progressSize = 24.dp
     val screenX = 24.dp
     val touchMin = 48.dp
     /** 하단 고정 막대 버튼 높이다. */
@@ -71,6 +79,16 @@ object FireflyMotion {
     val sampleStep = 3.dp
     const val MAX_PARTICLES = 420
     const val JAR_CAP = 24
+}
+
+/** 기존 카드 전환과 분할에 쓰는 값이다. iOS `Motion`·`SplitGhostView`와 같은 값이다. */
+object Motion {
+    const val NEXT_CARD_MILLIS = FireflyMotion.SCREEN_FADE_MILLIS
+    /** 분할 직전 카드의 위·아래 조각이 갈라지며 사라지는 시간과 곡선, 조각마다 끝 위치다. */
+    const val SPLIT_MILLIS = 340
+    val SPLIT_EASING = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
+    val SPLIT_TOP = DpOffset((-6).dp, (-9).dp)
+    val SPLIT_BOTTOM = DpOffset(12.dp, 24.dp)
 }
 
 /** 글꼴 역할이다. 글꼴 파일은 번들하지 않고 시스템 고딕만 쓴다(명조 없음). */
@@ -97,7 +115,8 @@ private val fireflyColorScheme = darkColorScheme(
     surfaceContainerLow = FireflyColors.sheet,
     surfaceContainer = FireflyColors.sheet,
     surfaceContainerHigh = FireflyColors.sheet,
-    surfaceContainerHighest = FireflyColors.chip,
+    // 결과 입력란과 윤곽 버튼이 놓이는 카드에서도 선 대비를 3:1 이상으로 유지한다.
+    surfaceContainerHighest = FireflyColors.sheet,
     outline = FireflyColors.line,
     outlineVariant = FireflyColors.line,
     error = FireflyColors.danger,
@@ -117,7 +136,7 @@ private val fireflyTypography = Typography().let { base ->
     )
 }
 
-private val fireflyMaterialShapes = Shapes(small = FireflyShapes.chip, extraLarge = RoundedCornerShape(22.dp))
+private val fireflyMaterialShapes = Shapes(small = FireflyShapes.chip, extraLarge = FireflyShapes.sheet)
 
 /** 밤 바탕이다. 입력란이 없는 화면에만 깐다. 가운데 위(약 38%)의 night-glow에서 가장자리 night-deep으로 퍼진다. */
 val nightGradient = object : ShaderBrush() {
