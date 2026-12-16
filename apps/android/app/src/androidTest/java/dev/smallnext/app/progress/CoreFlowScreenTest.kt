@@ -403,8 +403,9 @@ class CoreFlowScreenTest {
         // 숨긴 병은 배치되지 않아 크기가 0이다.
         if (box.right > box.left) for (text in listOf("목표", "0개 완료", first.task)) assertTrue(text, apart(box, bounds(text)))
         compose.onNodeWithText("완료").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
-        // 이 제공자에는 다음 행동이 없어 대기 화면은 원인 뒤에 다음 행동을 붙인 오류 제목이 된다.
-        waitForText("행동을 준비하지 못했어요. 다시 시도해 주세요.")
+        // 이 제공자에는 다음 행동이 없어 대기 화면은 원인이 제목, 다음 행동이 본문인 오류 화면이 된다.
+        waitForText("행동을 준비하지 못했어요.")
+        waitForText("다시 시도해 주세요.")
     }
 
     // 머리줄은 한 줄에 들어가면 한 줄로 두고, 모자라면 위에서 아래로 쌓는다('목표', 'N개 완료' 순서).
@@ -859,14 +860,15 @@ class CoreFlowScreenTest {
         provider.release()
         runBlocking { flow.awaitSuggestion() }
         val status = (flow.state.value.screen as ProgressScreen.OnHold).status as HoldStatus.Problem
-        val problem = problemTitle(status.problem)
+        val heading = problemHeading(status.problem)
+        val problem = problemAnnouncement(status.problem)
         compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS.toLong())
         compose.onNodeWithText("하나 끝났어요.").assertIsDisplayed()
-        compose.onAllNodes(hasText(problem)).assertCountEquals(0)
+        compose.onAllNodes(hasText(heading)).assertCountEquals(0)
         assertFalse(problem in currentAnnouncement())
         compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_MILLIS.toLong())
         compose.mainClock.autoAdvance = true
-        waitForText(problem)
+        waitForText(heading)
         compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
         assertAnnounced(problem)
     }
@@ -886,7 +888,7 @@ class CoreFlowScreenTest {
             compose.mainClock.advanceTimeByFrame()
             compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
         }
-        val problem = problemTitle(flow.state.value.screen.problem!!)
+        val problem = problemAnnouncement(flow.state.value.screen.problem!!)
         compose.mainClock.advanceTimeByFrame()
         assertTrue(currentAnnouncement().startsWith("행동을 완료했어요."))
         assertFalse(problem in currentAnnouncement())
@@ -895,9 +897,12 @@ class CoreFlowScreenTest {
         assertAnnounced(problem)
     }
 
-    /** 대기·보류 화면의 오류 제목이다(`problem_title`). */
-    private fun problemTitle(problem: SuggestionProblem) = InstrumentationRegistry.getInstrumentation().targetContext.let {
-        it.getString(dev.smallnext.app.R.string.problem_title, it.getString(problem.reason))
+    /** 대기·보류 화면의 오류 제목(원인)이다. */
+    private fun problemHeading(problem: SuggestionProblem) = InstrumentationRegistry.getInstrumentation().targetContext.getString(problem.reason)
+
+    /** 대기·보류 화면의 오류 낭독 문장이다(`problem_announcement`: 원인과 다음 행동). */
+    private fun problemAnnouncement(problem: SuggestionProblem) = InstrumentationRegistry.getInstrumentation().targetContext.let {
+        it.getString(dev.smallnext.app.R.string.problem_announcement, it.getString(problem.reason), it.getString(problem.hint!!))
     }
 
     private fun currentAnnouncement() =
@@ -1715,7 +1720,8 @@ class CoreFlowScreenTest {
         show(flow)
         waitForText(third.task)
         selectFirstGoalFromList()
-        waitForText("행동을 준비하지 못했어요. 다시 시도해 주세요.")
+        waitForText("행동을 준비하지 못했어요.")
+        waitForText("다시 시도해 주세요.")
         assertAnnounced("행동을 준비하지 못했어요. 다시 시도해 주세요.")
         assertFalse(announcedText(), announcedText().contains("행동을 완료했어요."))
     }

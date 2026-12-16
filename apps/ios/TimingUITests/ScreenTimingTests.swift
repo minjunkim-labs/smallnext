@@ -186,7 +186,8 @@ final class ScreenTimingTests: XCTestCase {
         observe(app, button: "더 작게", kind: "smaller", outcome: "action")
         observe(app, button: "더 작게", kind: "smaller", outcome: "question")
         observe(app, button: "완료", kind: "next_action", outcome: "failed")
-        XCTAssertTrue(app.staticTexts["행동을 준비하지 못했어요. 다시 시도해 주세요."].exists)
+        XCTAssertTrue(app.staticTexts["행동을 준비하지 못했어요."].exists)
+        XCTAssertTrue(app.staticTexts["다시 시도해 주세요."].exists)
     }
 
     func testDelayedNormalMockScreen() throws {
@@ -602,7 +603,7 @@ final class ScreenTimingTests: XCTestCase {
     }
 
     /// 시작 경로: 목표 입력의 `첫 행동 받기` → 완료 조건 확인 → 대기 제목 `다음 행동을 찾고 있어요.`.
-    /// 취소·연결 문제에서는 대기 제목 대신 원인과 `다시 시도해 주세요.`가 제목이고 `다시 시도`가 있다.
+    /// 취소·연결 문제에서는 대기 제목 대신 원인이 제목이고, 다음 행동이 본문이며 `다시 시도`가 있다.
     func testStartPathTitlesWaitingAndErrors() {
         continueAfterFailure = false
         let app = localApp()
@@ -630,8 +631,9 @@ final class ScreenTimingTests: XCTestCase {
         assertTouchTarget(app.buttons["취소"], "취소")
         XCTAssertNotNil(attach(app, name: "start-waiting"))
         app.buttons["취소"].tap()
-        let cancelled = "행동 제안을 취소했어요. 다시 시도해 주세요."
+        let cancelled = "행동 제안을 취소했어요."
         XCTAssertTrue(app.staticTexts[cancelled].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["다시 시도해 주세요."].exists)
         XCTAssertFalse(app.staticTexts[waiting].exists)
         assertTouchTarget(app.buttons["다시 시도"], "다시 시도")
         app.terminate()
@@ -642,8 +644,12 @@ final class ScreenTimingTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["다시 시도"].waitForExistence(timeout: 10))
         app.buttons["다시 시도"].tap()
-        let connection = "연결이 끊겨 행동을 받지 못했어요. 다시 시도해 주세요."
+        let connection = "연결이 끊겨 행동을 받지 못했어요."
         XCTAssertTrue(app.staticTexts[connection].waitForExistence(timeout: 20))
+        // 제목은 원인 한 문장이고, 연결 확인 안내는 제목 아래의 따로 된 본문이다.
+        let hint = app.staticTexts["인터넷 연결을 확인한 뒤 다시 시도해 주세요."]
+        XCTAssertTrue(hint.exists)
+        XCTAssertGreaterThanOrEqual(hint.frame.minY, app.staticTexts[connection].frame.maxY)
         XCTAssertFalse(app.staticTexts[waiting].exists)
         XCTAssertFalse(app.buttons["취소"].exists)
         assertTouchTarget(app.buttons["다시 시도"], "다시 시도")
