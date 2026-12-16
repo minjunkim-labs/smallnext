@@ -855,12 +855,39 @@ class CoreFlowScreenTest {
         compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS.toLong())
         compose.onNodeWithText("하나 끝났어요.").assertIsDisplayed()
         compose.onAllNodes(hasText(problem)).assertCountEquals(0)
+        assertFalse(problem in currentAnnouncement())
         compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_MILLIS.toLong())
         compose.mainClock.autoAdvance = true
         waitForText(problem)
         compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
         assertAnnounced(problem)
     }
+
+    // 대기 화면을 그리기 전에 제안 결과(실패)가 와도 완료를 먼저 알리고, 결과는 연출이 끝난 뒤 읽는다.
+    @Test
+    fun fastProblemAfterCompletionIsAnnouncedAfterTheCompletion() {
+        // 다음 제안은 대본이 없어 바로 실패한다.
+        val flow = flowWithCard(first)
+        show(flow)
+        waitForText(first.task)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        runBlocking { flow.awaitSuggestion() }
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
+        }
+        val problem = InstrumentationRegistry.getInstrumentation().targetContext.getString(flow.state.value.screen.problem!!.reason)
+        compose.mainClock.advanceTimeByFrame()
+        assertTrue(currentAnnouncement().startsWith("행동을 완료했어요."))
+        assertFalse(problem in currentAnnouncement())
+        compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_MILLIS.toLong())
+        compose.mainClock.autoAdvance = true
+        assertAnnounced(problem)
+    }
+
+    private fun currentAnnouncement() =
+        compose.onNodeWithTag(ANNOUNCEMENT).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString().orEmpty()
 
     // 모션 줄이기의 완료: 불티 없이 `하나 끝났어요.`가 보이고 약 1초 뒤 다음 행동이 나온다.
     @Test
