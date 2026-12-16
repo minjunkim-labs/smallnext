@@ -39,7 +39,6 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import dev.smallnext.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -95,8 +94,8 @@ internal fun AIConsentContent(
         }
     }
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
-        Arrangement.spacedBy(16.dp),
+        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(FireflySpacing.screenX),
+        Arrangement.spacedBy(FireflySpacing.contentGap),
     ) {
         Heading(R.string.ai_consent_title, MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.ai_consent_sending), style = MaterialTheme.typography.bodyLarge)
@@ -115,8 +114,8 @@ internal fun AIConsentContent(
             ) { confirming = true }
         }
         if (deleting) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(24.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.commandGap), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(FireflySpacing.progressSize))
                 Text(stringResource(R.string.deleting), style = MaterialTheme.typography.bodyLarge)
             }
         }
@@ -141,10 +140,10 @@ internal fun AIConsentContent(
                         // 누른 때의 안내에 맞춰 지운다. 삭제하는 동안 화면이 다시 만들어져도 같은 범위를 끝낸다.
                         model.delete(withAccount = hasAccount, account = account, deleteLocalData = deleteLocalData)
                     },
-                    Modifier.heightIn(min = 48.dp),
+                    Modifier.heightIn(min = FireflySpacing.touchMin),
                 ) { Text(stringResource(R.string.delete)) }
             },
-            dismissButton = { TextButton({ confirming = false }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel)) } },
+            dismissButton = { TextButton({ confirming = false }, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
@@ -166,7 +165,7 @@ private fun ConsentMessage.resource() = when (this) {
 internal fun PrivacyPolicyLink(url: String, uriHandler: UriHandler = LocalUriHandler.current) {
     TextButton(
         { runCatching { uriHandler.openUri(url) } },
-        Modifier.heightIn(min = 48.dp),
+        Modifier.heightIn(min = FireflySpacing.touchMin),
     ) { Text(stringResource(R.string.privacy_policy)) }
 }
 
@@ -180,9 +179,10 @@ internal fun DestructiveButton(
 ) {
     OutlinedButton(
         onClick,
-        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        Modifier.fillMaxWidth().heightIn(min = FireflySpacing.touchMin)
             .then(if (clickLabel != null) Modifier.semantics { this.onClick(label = clickLabel, action = null) } else Modifier),
         enabled,
+        shape = FireflyShapes.button,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
     ) { Text(stringResource(title)) }
 }
