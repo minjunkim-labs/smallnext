@@ -766,7 +766,8 @@ class CoreFlowScreenTest {
         // 연출 중에도 막대는 그 자리에 있지만 누를 수 없다.
         compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
         for (label in listOf("완료", "더 작게", "나중에")) compose.onNode(hasText(label) and hasClickAction()).assertIsNotEnabled()
-        compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_TEXT_DELAY_MILLIS.toLong() + FireflyMotion.TEXT_FADE_MILLIS)
+        // 완료를 누르면 문구가 바로 나온다(지연 없이 페이드만).
+        compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS.toLong())
         compose.onNodeWithText("하나 끝났어요.").assertIsDisplayed()
         compose.onNodeWithContentDescription("완료한 행동 1개").assertExists()
         compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_MILLIS.toLong())
@@ -828,10 +829,76 @@ class CoreFlowScreenTest {
             assertFalse(embersShown)
             compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
         }
+        // 짧은 완료 문구 위로 병이 다시 나오지 않는다.
+        assertTrue(compose.onAllNodes(hasTestTag(FIREFLY_JAR), useUnmergedTree = true).fetchSemanticsNodes().all { it.size.height == 0 })
         compose.mainClock.advanceTimeBy(REDUCED_COMPLETION_MILLIS + 200)
         compose.mainClock.autoAdvance = true
         waitForText(second.task)
     }
+
+    // 완료 연출 중에 같은 목표의 보류 결과(제안 실패)가 와도 `하나 끝났어요.`는 남고, 보류 화면의 오류는 연출이 끝난 뒤 나온다.
+    @Test
+    fun onHoldProblemDuringTheCompletionWaitsForItToEnd() {
+        // 보류한 행동이 있어 완료 뒤 화면은 보류 중 대기다. 다음 제안은 대본이 없어 실패한다.
+        val (flow, provider) = gatedFlowWithCard(Action(second))
+        runBlocking {
+            flow.deferAction((flow.state.value.screen as ProgressScreen.CurrentAction).card.id)
+            provider.release()
+            flow.awaitSuggestion()
+        }
+        show(flow)
+        waitForText(second.task)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
+        }
+        provider.release()
+        runBlocking { flow.awaitSuggestion() }
+        val status = (flow.state.value.screen as ProgressScreen.OnHold).status as HoldStatus.Problem
+        val problem = problemTitle(status.problem)
+        compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS.toLong())
+        compose.onNodeWithText("하나 끝났어요.").assertIsDisplayed()
+        compose.onAllNodes(hasText(problem)).assertCountEquals(0)
+        assertFalse(problem in currentAnnouncement())
+        compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_MILLIS.toLong())
+        compose.mainClock.autoAdvance = true
+        waitForText(problem)
+        compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
+        assertAnnounced(problem)
+    }
+
+    // 대기 화면을 그리기 전에 제안 결과(실패)가 와도 완료를 먼저 알리고, 결과는 연출이 끝난 뒤 읽는다.
+    @Test
+    fun fastProblemAfterCompletionIsAnnouncedAfterTheCompletion() {
+        // 다음 제안은 대본이 없어 바로 실패한다.
+        val flow = flowWithCard(first)
+        show(flow)
+        waitForText(first.task)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        runBlocking { flow.awaitSuggestion() }
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
+        }
+        val problem = problemTitle(flow.state.value.screen.problem!!)
+        compose.mainClock.advanceTimeByFrame()
+        assertTrue(currentAnnouncement().startsWith("행동을 완료했어요."))
+        assertFalse(problem in currentAnnouncement())
+        compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_MILLIS.toLong())
+        compose.mainClock.autoAdvance = true
+        assertAnnounced(problem)
+    }
+
+    /** 대기·보류 화면의 오류 제목이다(`problem_title`). */
+    private fun problemTitle(problem: SuggestionProblem) = InstrumentationRegistry.getInstrumentation().targetContext.let {
+        it.getString(dev.smallnext.app.R.string.problem_title, it.getString(problem.reason))
+    }
+
+    private fun currentAnnouncement() =
+        compose.onNodeWithTag(ANNOUNCEMENT).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString().orEmpty()
 
     // 모션 줄이기의 완료: 불티 없이 `하나 끝났어요.`가 보이고 약 1초 뒤 다음 행동이 나온다.
     @Test

@@ -66,7 +66,6 @@ object FireflyMotion {
     const val SCREEN_FADE_MILLIS = 180
     const val COMPLETE_MILLIS = 1300
     const val COMPLETE_ARRIVE = 0.82f
-    const val COMPLETE_TEXT_DELAY_MILLIS = 380
     const val TEXT_FADE_MILLIS = 180
     const val SMALLER_MILLIS = 700
     const val EMPTY_JAR_FADE_MILLIS = 600

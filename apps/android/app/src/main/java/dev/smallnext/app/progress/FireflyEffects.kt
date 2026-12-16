@@ -42,7 +42,8 @@ internal class EffectAnchors {
  * 완료 연출 하나다. [completedBefore]는 누르기 전의 완료 수로, 병에 닿기 전까지 병은 이 수를 보인다.
  * [reduced]는 연출을 시작할 때 읽은 모션 줄이기다.
  */
-internal data class Completion(val actionId: Long, val text: Rect?, val completedBefore: Int, val reduced: Boolean)
+/** [jar]는 완료를 누른 순간 병이 보였는지다. 숨어 있었으면(큰 글꼴) 연출 중에도 병을 그리지 않는다. */
+internal data class Completion(val actionId: Long, val text: Rect?, val completedBefore: Int, val reduced: Boolean, val jar: Boolean = true)
 
 /** 더 작게 연출 하나다. 옛 행동 글 자리에서 불티가 흩어진다. */
 internal data class Scatter(val actionId: Long, val text: Rect?)
