@@ -33,6 +33,19 @@ struct CoreFlowView: View {
     @FocusState private var supplementalKeyboardFocused: Bool
     /// 분할 직전 행동의 할 일이다. 값이 있는 동안 나뉘는 움직임을 보여준다.
     @State private var splitGhost: SplitGhost?
+    /// 완료 연출이다. 값이 있는 동안 다음 화면 대신 `하나 끝났어요.`를 보인다. 진행 모델은 기다리지 않는다.
+    @State private var completion: Completion?
+    /// 완료 불티가 병에 닿았는지다. 닿은 뒤 병이 새 점을 보인다.
+    @State private var completionArrived = false
+    /// 완료 연출 중에 바뀐 화면의 안내다. 보이는 화면과 맞추고 완료 안내를 덮지 않도록 연출이 끝날 때 읽는다.
+    @State private var heldAnnouncement: String?
+    /// 더 작게 연출이다. 값이 있는 동안 명령을 잠시 누를 수 없다.
+    @State private var scatter: Scatter?
+    /// 화면에 반영한 완료 수다. 완료 수가 하나 늘며 행동이 사라지면 완료로 본다.
+    @State private var shownCompleted = 0
+    /// 불티가 출발하는 행동 글 자리와 도착하는 병 자리다(`effectSpace` 기준).
+    @State private var textFrame: CGRect?
+    @State private var jarFrame: CGRect?
     /// 되돌린 원래 행동이다. 이 행동이 현재 행동인 동안 작은 행동이 보류로 간 것을 알린다.
     @State private var undoneActionID: Int64?
     @AppStorage(AIConsent.key) private var aiConsent = false
@@ -41,6 +54,7 @@ struct CoreFlowView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private let accent = FireflyColor.firefly
+    private static let effectSpace = "fireflyEffects"
 
     private var trimmedGoal: String {
         goalInputDraft.statement.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -110,11 +124,48 @@ struct CoreFlowView: View {
             Color.clear.frame(height: 0).background(commandsPinned ? FireflyColor.nightDeep : FireflyColor.night)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if case .currentAction(_, let smaller) = flow.screen, pinsCommands(smaller) {
+            if completion != nil, pinsCommands(nil) {
+                // 완료 연출 동안에는 다음 화면이 오기 전이라도 막대를 그 자리에 둔다(누를 수 없음).
+                actionBar(nil)
+            } else if case .currentAction(_, let smaller) = flow.screen, pinsCommands(smaller) {
                 actionBar(smaller)
             }
         }
         .tint(accent)
+        // 불티 층은 화면 위에 겹치지만 터치를 받지 않고 스크린리더가 건너뛴다.
+        .overlay {
+            if let completion, !completion.reduced {
+                EmberLayer(key: completion.id) { context, seconds in
+                    context.drawCompletion(completion, jar: jarFrame, seconds: seconds)
+                }
+            } else if let scatter {
+                EmberLayer(key: scatter.id) { context, seconds in context.drawScatter(scatter, seconds: seconds) }
+            }
+        }
+        .coordinateSpace(.named(Self.effectSpace))
+        // 완료: 불티가 병에 닿는 순간 새 점, 연출이 끝나면 다음 화면. 모션 줄이기면 바로 새 점, 약 1초 뒤 다음 화면. 햅틱은 시작할 때 냈다.
+        .task(id: completion?.id) {
+            guard let running = completion else { return }
+            if !running.reduced {
+                try? await Task.sleep(for: .seconds(FireflyMotion.complete * FireflyMotion.completeArrive))
+            }
+            guard completion?.id == running.id else { return }
+            completionArrived = true
+            try? await Task.sleep(for: .seconds(running.reduced
+                ? FireflyMotion.reducedCompletion
+                : FireflyMotion.complete * (1 - FireflyMotion.completeArrive)))
+            guard completion?.id == running.id else { return }
+            completion = nil
+            // 연출 중에 바뀐 화면(다음 행동·보류·오류)은 지금 보이고, 그 안내도 지금 읽는다.
+            if case .currentAction = flow.screen { Haptics.light() }
+            if let heldAnnouncement { AccessibilityNotification.Announcement(heldAnnouncement).post() }
+            heldAnnouncement = nil
+        }
+        .task(id: scatter?.id) {
+            guard let running = scatter else { return }
+            try? await Task.sleep(for: .seconds(FireflyMotion.smaller))
+            if scatter?.id == running.id { scatter = nil }
+        }
         .sheet(isPresented: $showingGoal) { goalView.fireflySheet() }
         .sheet(isPresented: $showingGoals, onDismiss: {
             guard showGoalAfterGoals else { return }
@@ -129,6 +180,7 @@ struct CoreFlowView: View {
             }
         }
         .onAppear {
+            shownCompleted = completedCount ?? 0
             restoreSupplementalDraft()
             restoreDraft()
             goalInputDraft = flow.goalInput
@@ -139,7 +191,11 @@ struct CoreFlowView: View {
             goalInputDraft = flow.goalInput
             restoreSuggestionDraft()
             goalContextExpanded = false
-            splitGhost = nil
+            // 다른 목표로 옮기거나 목표를 중단·삭제하면 이전 목표의 연출을 끝낸다.
+            completion = nil
+            heldAnnouncement = nil
+            scatter = nil
+            shownCompleted = completedCount ?? 0
             restoreDraft()
         }
         .onChange(of: flow.screen) { oldScreen, newScreen in
@@ -154,17 +210,25 @@ struct CoreFlowView: View {
                 showingNotes = false
             }
             if newScreen == .goalInput { goalInputDraft = flow.goalInput }
+            // 진행 화면(현재 행동·다음 행동 대기·보류)을 떠나면(예: 같은 목표 중단) 연출을 끝내고 새 화면을 바로 알린다.
+            switch newScreen {
+            case .currentAction, .awaitingNextAction, .onHold: break
+            default:
+                completion = nil
+                heldAnnouncement = nil
+            }
             // 답 입력은 지금 보이는 질문에만 쓴다.
             restoreSuggestionDraft()
             // 되돌린 원래 행동을 벗어나면 보류 안내를 지운다.
             if case .currentAction(let card, _) = newScreen, card.id == undoneActionID {} else { undoneActionID = nil }
-            startSplitMotion(from: oldScreen, to: newScreen)
-            announceChange(from: oldScreen, to: newScreen)
+            let completed = startEffects(from: oldScreen, to: newScreen)
+            announceChange(from: oldScreen, to: newScreen, completed: completed)
         }
     }
 
     private var screenIdentity: String {
-        switch flow.screen {
+        if let completion { return "completion-\(completion.id)" }
+        return switch flow.screen {
         case .goalInput: "goalInput"
         case .stoppedGoal: "stoppedGoal"
         case .insufficientInfo(let notice, _): "insufficientInfo-\(notice.requestID)"
@@ -179,6 +243,15 @@ struct CoreFlowView: View {
 
     @ViewBuilder
     private var screenContent: some View {
+        if let completion {
+            completionStage(completion)
+        } else {
+            flowScreenContent
+        }
+    }
+
+    @ViewBuilder
+    private var flowScreenContent: some View {
         switch flow.screen {
         case .stoppedGoal(let card):
             VStack(alignment: .leading, spacing: FireflySpacing.content) {
@@ -301,6 +374,7 @@ struct CoreFlowView: View {
             }
         case .awaitingFirstAction(_, let problem):
             VStack(alignment: .leading, spacing: FireflySpacing.content) {
+                if problem == nil { WaitingFirefly() }
                 suggestionStatus("첫 행동을 준비하고 있어요.", problem: problem)
             }
         case .currentAction(let card, let smaller):
@@ -312,6 +386,7 @@ struct CoreFlowView: View {
                 Text("다음 행동 대기")
                     .fireflyFont(.screenTitle)
                     .accessibilityAddTraits(.isHeader)
+                if problem == nil { WaitingFirefly() }
                 suggestionStatus("다음 행동을 준비하고 있어요.", problem: problem)
             }
         case .onHold(let deferred, let status):
@@ -615,6 +690,7 @@ struct CoreFlowView: View {
     private func actionScreen(_ card: ActionCard, smaller: SmallerStatus?) -> some View {
         JarAboveLayout(available: viewportHeight - FireflySpacing.screenX * 2 - FireflySpacing.section - headerHeight) {
             FireflyJar(completed: completedCount ?? 0)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { reportJar($0) }
             VStack(alignment: .leading, spacing: FireflySpacing.command) {
                 let quiet = card.origin != nil
                 Text(card.task)
@@ -624,12 +700,7 @@ struct CoreFlowView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
-                    .overlay {
-                        // 갈라지는 이동은 완료 효과와 함께 다음 티켓에서 바꾼다.
-                        if let splitGhost, !reduceMotion {
-                            SplitGhostView(ghost: splitGhost) { self.splitGhost = nil }
-                        }
-                    }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { textFrame = $0 }
                 VStack(alignment: .leading, spacing: 4) {
                     secondaryText("약 \(card.estimatedMinutes)분")
                     secondaryText("끝나면: \(card.doneWhen)")
@@ -639,7 +710,11 @@ struct CoreFlowView: View {
                 }
                 // '되돌리기'는 되돌릴 분할 원본이 있을 때만 보인다.
                 if let origin = card.origin {
-                    secondaryText("‘\(origin.task)’의 일부예요. 같은 작업의 남은 범위는 그대로 두었어요.")
+                    // 남은 범위는 안내 문장 옆의 작은 빛으로 남는다. 되돌리거나 완료할 때까지 켜져 있다.
+                    HStack(spacing: 10) {
+                        RemainingLight()
+                        secondaryText("‘\(origin.task)’의 일부예요. 같은 작업의 남은 범위는 그대로 두었어요.")
+                    }
                     Button("되돌리기") {
                         if run({ try flow.undoSplit() }) { undoneActionID = origin.id }
                     }
@@ -654,6 +729,9 @@ struct CoreFlowView: View {
                         commandButton("나중에", prominent: false) { try flow.deferAction() }
                     }
                     .padding(.top, FireflySpacing.command)
+                    // 더 작게 연출이 도는 동안 본문 명령도 막대처럼 잠시 누를 수 없다.
+                    .disabled(effectRunning)
+                    .opacity(effectRunning ? 0.4 : 1)
                 }
             }
         }
@@ -723,7 +801,7 @@ struct CoreFlowView: View {
     /// 막대 위 손잡이를 끌어올리면 `설명·메모` 시트가 열린다. 같은 시트는 보이는 `설명·메모` 버튼으로도 연다.
     private func actionBar(_ smaller: SmallerStatus?) -> some View {
         VStack(alignment: .leading, spacing: FireflySpacing.compact) {
-            notesHandle
+            notesHandle.disabled(effectRunning)
             // 누른 버튼 가까이에 실패를 보여준다.
             if storageFailed { storageFailureText }
             ZStack(alignment: .topLeading) {
@@ -736,6 +814,9 @@ struct CoreFlowView: View {
                     .disabled(smaller == .waiting)
                 barButton("나중에", kind: .outline) { try flow.deferAction() }
             }
+            // 완료·더 작게 연출이 도는 동안 잠시 누를 수 없고 투명도 0.4로 보인다(DESIGN).
+            .disabled(effectRunning)
+            .opacity(effectRunning ? 0.4 : 1)
         }
         .padding(.horizontal, FireflySpacing.screenX)
         .padding(.bottom, FireflySpacing.command)
@@ -1027,6 +1108,59 @@ struct CoreFlowView: View {
         }
     }
 
+    private var effectRunning: Bool { completion != nil || scatter != nil }
+
+    private func reportJar(_ frame: CGRect) {
+        // 큰 글꼴 등으로 숨긴 병(크기 0)은 자리가 없다. 불티는 글 가운데에서 사라진다.
+        jarFrame = frame.width > 0 && frame.height > 0 ? frame : nil
+    }
+
+    /// 완료와 더 작게의 연출, 다음 행동 도착 햅틱을 시작한다. 모션 줄이기는 연출을 시작할 때 읽는다. 완료 연출을 시작했으면 참이다.
+    @discardableResult
+    private func startEffects(from oldScreen: ProgressScreen, to newScreen: ProgressScreen) -> Bool {
+        let completedNow = completedCount ?? 0
+        defer { shownCompleted = completedNow }
+        var oldCard: ActionCard?
+        if case .currentAction(let card, _) = oldScreen { oldCard = card }
+        var newCard: ActionCard?
+        if case .currentAction(let card, _) = newScreen { newCard = card }
+        // 보이던 행동이 사라지며 완료 수가 하나 늘었으면 그 행동을 완료한 것이다.
+        if let oldCard, newCard?.id != oldCard.id, completedNow == shownCompleted + 1 {
+            completionArrived = false
+            // 완료를 누른 직후 햅틱과 `하나 끝났어요.`를 바로 낸다. 병에 닿는 순간은 병의 새 점만 켠다.
+            Haptics.complete()
+            // 병이 숨은 동안(큰 글꼴)에는 연출 중에도 병을 숨기고, 모션 줄이기처럼 불티 없이 문구와 햅틱만 남긴다(DESIGN 큰 글꼴).
+            completion = Completion(text: textFrame, completedBefore: shownCompleted, reduced: reduceMotion || jarFrame == nil, jar: jarFrame != nil)
+            return true
+        }
+        if let oldCard, let newCard, newCard.origin?.id == oldCard.id {
+            if !reduceMotion { scatter = Scatter(text: textFrame) }
+            Haptics.light()
+        }
+        // 기다리던 다음 행동이 도착했다. 완료 연출 중이면 연출이 끝날 때 울린다.
+        if newCard != nil, completion == nil, case .awaitingNextAction = oldScreen { Haptics.light() }
+        return false
+    }
+
+    /// 완료 직후의 화면이다. 행동 글 자리에 `하나 끝났어요.`가 나온다. 병은 불티가 닿기 전까지 누르기 전의 수를, 닿은 뒤에는 하나 더한 수를 보인다.
+    @ViewBuilder
+    private func completionStage(_ completion: Completion) -> some View {
+        if !completion.jar {
+            CompletionText(reduced: completion.reduced)
+        } else {
+            completionStageWithJar(completion)
+        }
+    }
+
+    private func completionStageWithJar(_ completion: Completion) -> some View {
+        JarAboveLayout(available: viewportHeight - FireflySpacing.screenX * 2 - FireflySpacing.section - headerHeight) {
+            FireflyJar(completed: completion.completedBefore + (completionArrived ? 1 : 0), rise: false,
+                       sparkle: completionArrived && completion.completedBefore >= FireflyMotion.jarCap)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { reportJar($0) }
+            CompletionText(reduced: completion.reduced)
+        }
+    }
+
     /// 분할로 카드가 바뀔 때만 나뉘는 움직임을 보여준다. 모션 감소가 켜져 있으면 쓰지 않는다.
     private func startSplitMotion(from oldScreen: ProgressScreen, to newScreen: ProgressScreen) {
         guard !reduceMotion,
@@ -1037,11 +1171,12 @@ struct CoreFlowView: View {
         splitGhost = SplitGhost(task: oldCard.task)
     }
 
-    private func announceChange(from oldScreen: ProgressScreen, to newScreen: ProgressScreen) {
+    /// `completed`는 이 변화로 완료 연출을 시작했는지다. 완료 안내는 따로 먼저 읽는다.
+    private func announceChange(from oldScreen: ProgressScreen, to newScreen: ProgressScreen, completed: Bool) {
         var messages: [String] = []
         var oldCard: ActionCard?
         if case .currentAction(let card, _) = oldScreen { oldCard = card }
-        if oldCard != nil, case .awaitingNextAction = newScreen {
+        if !completed, oldCard != nil, case .awaitingNextAction = newScreen {
             messages.append("행동을 완료했어요.")
         }
         switch newScreen {
@@ -1070,7 +1205,7 @@ struct CoreFlowView: View {
         case .awaitingNextAction(let problem):
             messages.append(problem.map(reason(for:)) ?? "다음 행동을 준비하고 있어요.")
         case .onHold(let deferred, let status):
-            if let oldCard {
+            if let oldCard, !completed {
                 messages.append(deferred.contains(where: { $0.id == oldCard.id }) ? "행동을 보류했어요." : "행동을 완료했어요.")
             }
             switch status {
@@ -1087,8 +1222,27 @@ struct CoreFlowView: View {
         case .goalInput:
             break
         }
-        if !messages.isEmpty {
-            AccessibilityNotification.Announcement(messages.joined(separator: " ")).post()
+        let message = messages.isEmpty ? nil : messages.joined(separator: " ")
+        if completed {
+            if isWaitingForSuggestion(newScreen) {
+                AccessibilityNotification.Announcement(["행동을 완료했어요.", message].compactMap { $0 }.joined(separator: " ")).post()
+            } else {
+                // 대기 화면을 거치지 않고 결과(다음 행동·보류·오류)가 바로 왔다. 완료를 먼저 알리고 결과는 연출이 끝날 때 읽는다.
+                AccessibilityNotification.Announcement("행동을 완료했어요.").post()
+                heldAnnouncement = message
+            }
+        } else if completion != nil {
+            // 연출 중에 바뀐 화면은 연출이 끝날 때 읽는다.
+            heldAnnouncement = message
+        } else if let message {
+            AccessibilityNotification.Announcement(message).post()
+        }
+    }
+
+    private func isWaitingForSuggestion(_ screen: ProgressScreen) -> Bool {
+        switch screen {
+        case .awaitingNextAction(.none), .onHold(_, .waiting): true
+        default: false
         }
     }
 }

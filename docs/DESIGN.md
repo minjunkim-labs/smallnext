@@ -257,6 +257,7 @@ WCAG 대비 계산값(`{colors.night}` 기준): 본문 16.4:1, 보조 8.7:1, 선
 - 모션 줄이기는 iOS `accessibilityReduceMotion`, Android `ValueAnimator.areAnimatorsEnabled()`(애니메이션 배율 0)를 따릅니다. Android는 효과를 시작할 때마다 다시 읽고 세션 중 변경을 놓치지 않습니다.
 - 밝기 깜빡임은 1초에 3번 미만으로 두고, 겹친 효과도 합쳐서 셉니다. 한 번에 번쩍이는 면적을 작게 둡니다.
 - AI 대기처럼 5초를 넘길 수 있는 반복 움직임에는 멈춤·숨김 수단을 두거나, 5초가 지나면 움직임을 멈춥니다(WCAG 2.2.2). Android는 헤매는 반딧불이가 5초 뒤 그 자리에 멈춘 점이 됩니다([#485](https://github.com/minjunkim-labs/smallnext/issues/485)). 진행 표시와 대기 문구는 그대로 남습니다.
+- iOS도 헤매는 반딧불이가 5초 뒤 그 자리에 멈춘 점이 됩니다. 진행 표시와 대기 문구는 그대로 남습니다.
 - 값은 시안에서 고른 시작값입니다. 중간급 실제 기기에서 끊기거나 읽기를 방해하면 줄입니다.
 
 ## 햅틱
@@ -270,6 +271,7 @@ WCAG 대비 계산값(`{colors.night}` 기준): 본문 16.4:1, 보조 8.7:1, 선
 | 다음 행동 도착 | 가벼운 한 번(`light`) |
 
 - Android 구현은 진동 권한 없이 View 햅틱을 씁니다: 완료는 `CONFIRM`(Android 10 이하는 `VIRTUAL_KEY`), 더 작게와 다음 행동 도착은 `CLOCK_TICK`. 기기의 터치 진동 설정을 따릅니다. 실제 기기 확인 전의 시작값입니다.
+- iOS 구현은 시스템 피드백 생성기를 씁니다: 완료(누른 직후)는 `UINotificationFeedbackGenerator`의 `success`, 더 작게와 다음 행동 도착은 `UIImpactFeedbackGenerator`의 `light`. 시스템 햅틱 설정을 따릅니다. 실제 기기 확인 전의 시작값입니다.
 - 최종 패턴은 구현 단계에서 실제 기기로 고릅니다([#530](https://github.com/minjunkim-labs/smallnext/issues/530#issuecomment-7736852404)). 두 앱은 뜻을 맞추고, 느낌까지 같지는 않습니다.
 - 의미 하나에 패턴 하나를 씁니다. 성공 패턴을 실패에 쓰지 않습니다. 시스템 API를 쓰고 사용자 설정을 우회하지 않습니다.
 - 햅틱만으로 상태를 알리지 않습니다. 글자와 상태가 먼저입니다. 모션 줄이기에서도 햅틱은 그대로 둡니다.

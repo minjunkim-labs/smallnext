@@ -76,7 +76,13 @@ extension GraphicsContext {
 /// 보이는 수는 `jarCap`까지이고 병의 밝기는 완료 수와 관계없이 같다(가득 참 없음). 모션 줄이기면 움직이지 않는 점이다.
 struct FireflyJar: View {
     let completed: Int
+    /// 새 목표의 빈 병이 어둠에서 떠오를지다. 완료 연출 화면의 병은 이미 보이던 병이라 떠오르지 않는다.
+    var rise = true
+    /// 상한을 넘긴 완료에서 병 안의 무리가 한 번 함께 반짝인다.
+    var sparkle = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
+    @State private var flash = 0.0
 
     var body: some View {
         let visible = min(max(completed, 0), FireflyMotion.jarCap)
@@ -92,13 +98,28 @@ struct FireflyJar: View {
                     // 깜빡임은 0.1Hz대라 초당 3회보다 훨씬 느리다.
                     let flicker = reduceMotion ? 0.7
                         : 0.7 + 0.3 * sin(seconds * (0.6 + 0.4 * FireflyMath.rnd(5, k, 3)) * FireflyMotion.flickerSpeed + Double(k))
-                    context.firefly(at: FireflyMath.roam(jar: jar, k: k, seconds: seconds, amount: amount), alpha: 1, flicker: flicker)
+                    context.firefly(at: FireflyMath.roam(jar: jar, k: k, seconds: seconds, amount: amount), alpha: 1, flicker: flicker + 0.6 * flash)
                 }
             }
+        }
+        // 빈 병은 입자·햅틱 없이 떠오르기만 한다. 모션 줄이기면 바로 보인다.
+        .opacity(hidden ? 0 : 1)
+        .offset(y: hidden ? 12 : 0)
+        .onAppear {
+            guard !appeared else { return }
+            withAnimation(.easeOut(duration: FireflyMotion.emptyJarFade)) { appeared = true }
+        }
+        .task(id: sparkle) {
+            guard sparkle, !reduceMotion else { return }
+            withAnimation(.easeOut(duration: FireflyMotion.sparkle / 3)) { flash = 1 }
+            try? await Task.sleep(for: .seconds(FireflyMotion.sparkle / 3))
+            withAnimation(.easeIn(duration: FireflyMotion.sparkle * 2 / 3)) { flash = 0 }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+
+    private var hidden: Bool { rise && !reduceMotion && completed == 0 && !appeared }
 }
 
 /// 둘째 뷰(행동 글 묶음) 위에 첫째 뷰(병)를 둔다. 병은 `available` 높이에서 글 묶음을 뺀 남는 공간의 가운데 아래쪽에 놓인다.
