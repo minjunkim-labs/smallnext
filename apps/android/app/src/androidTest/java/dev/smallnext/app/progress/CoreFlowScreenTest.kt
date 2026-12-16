@@ -859,7 +859,7 @@ class CoreFlowScreenTest {
         provider.release()
         runBlocking { flow.awaitSuggestion() }
         val status = (flow.state.value.screen as ProgressScreen.OnHold).status as HoldStatus.Problem
-        val problem = InstrumentationRegistry.getInstrumentation().targetContext.getString(status.problem.reason)
+        val problem = problemTitle(status.problem)
         compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS.toLong())
         compose.onNodeWithText("하나 끝났어요.").assertIsDisplayed()
         compose.onAllNodes(hasText(problem)).assertCountEquals(0)
@@ -886,13 +886,18 @@ class CoreFlowScreenTest {
             compose.mainClock.advanceTimeByFrame()
             compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
         }
-        val problem = InstrumentationRegistry.getInstrumentation().targetContext.getString(flow.state.value.screen.problem!!.reason)
+        val problem = problemTitle(flow.state.value.screen.problem!!)
         compose.mainClock.advanceTimeByFrame()
         assertTrue(currentAnnouncement().startsWith("행동을 완료했어요."))
         assertFalse(problem in currentAnnouncement())
         compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_MILLIS.toLong())
         compose.mainClock.autoAdvance = true
         assertAnnounced(problem)
+    }
+
+    /** 대기·보류 화면의 오류 제목이다(`problem_title`). */
+    private fun problemTitle(problem: SuggestionProblem) = InstrumentationRegistry.getInstrumentation().targetContext.let {
+        it.getString(dev.smallnext.app.R.string.problem_title, it.getString(problem.reason))
     }
 
     private fun currentAnnouncement() =
