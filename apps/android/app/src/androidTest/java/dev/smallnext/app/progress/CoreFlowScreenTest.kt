@@ -1200,6 +1200,18 @@ class CoreFlowScreenTest {
         compose.onNode(hasContentDescription("다시 시작: ${first.task}")).performScrollTo().assertHeightIsAtLeast(48.dp)
     }
 
+    // 목표 확인 중 오류는 화면처럼 원인 뒤에 다음 행동을 붙여 읽는다. 사용 한도는 원인 문장만 읽는다.
+    @Test
+    fun goalPreparationProblemAnnouncesReasonAndNextStep() {
+        val resources = context.resources
+        val preparing = ProgressScreen.PreparingGoal(null, null, null)
+        fun announced(failure: SuggestionFailure) =
+            announcement(preparing, ProgressScreen.PreparingGoal(null, null, SuggestionProblem.Failure(failure)), emptyList(), emptyList(), resources)
+        assertEquals("연결이 끊겨 행동을 받지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.", announced(SuggestionFailure.CONNECTION_LOST))
+        assertEquals("지금은 행동 제안을 받을 수 없어요. 적어 둔 목표와 행동은 그대로 있어요. 잠시 뒤 다시 시도해 주세요.", announced(SuggestionFailure.UNAVAILABLE))
+        assertEquals("행동 제안 사용 한도에 도달했어요. 한도가 다시 채워지면 이어서 받을 수 있어요.", announced(SuggestionFailure.BUDGET_LIMIT))
+    }
+
     // 보류 직후 대체 행동이 한 프레임 안에 오면 보류 중 화면을 건너뛴다. 그때도 다시 시작이 아니라 나중에를 알린다.
     @Test
     fun deferAnnouncedWhenReplacementSkipsOnHold() {
