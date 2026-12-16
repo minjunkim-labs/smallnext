@@ -7,7 +7,7 @@
     <string name="goal_heading">목표</string>
     <string name="goal_input_title">목표를 한 문장으로 적어 주세요.</string>
     <string name="goal_input_label">목표 한 문장</string>
-    <string name="prepare_goal">목표 정리</string>
+    <string name="prepare_goal">첫 행동 받기</string>
     <string name="goal_context_toggle">아는 맥락 보태기 (선택)</string>
     <string name="goal_deadline_label">기한 (선택)</string>
     <string name="goal_current_state_label">현재 상태 (선택)</string>
@@ -30,10 +30,13 @@
     <string name="confirm_goal">확인하고 시작</string>
     <string name="preparing_goal">목표를 정리하고 있어요.</string>
     <string name="check_completion_criteria">완료 조건을 확인해 주세요.</string>
-    <string name="preparing_first_action">첫 행동을 준비하고 있어요.</string>
-    <string name="next_action_title">다음 행동 대기</string>
-    <string name="preparing_next_action">다음 행동을 준비하고 있어요.</string>
+    <string name="next_action_title">다음 행동을 찾고 있어요.</string>
+    <!-- 대기 화면의 오류 제목. 사과하지 않고 원인 뒤에 다음 행동을 붙인다. -->
+    <string name="problem_title">%1$s 다시 시도해 주세요.</string>
     <string name="retry">다시 시도</string>
+    <!-- 사용 한도는 바로 다시 해도 풀리지 않는다. '다시 시도' 대신 쓴다. -->
+    <string name="budget_limit_notice">행동 제안 사용 한도에 도달했어요. 한도가 다시 채워지면 이어서 받을 수 있어요.</string>
+    <string name="request_suggestion">행동 제안 받기</string>
     <string name="cancel">취소</string>
     <string name="estimated_minutes">약 %1$d분</string>
     <string name="done_when">끝나면: %1$s</string>
@@ -67,7 +70,7 @@
 
     <!-- 나중에·보류 중·다시 시작(#354, #486) -->
     <string name="defer">나중에</string>
-    <string name="on_hold_title">보류 중</string>
+    <string name="on_hold_title">나중에 할 행동</string>
     <string name="on_hold_no_action">지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.</string>
     <string name="find_another_action">다른 행동 다시 찾기</string>
     <string name="deferred_actions">나중에 할 행동</string>
@@ -76,7 +79,7 @@
     <string name="resume_label">다시 시작: %1$s</string>
     <string name="resume_moves_current">다시 시작하면 하던 행동은 나중에 할 행동으로 옮겨요.</string>
     <string name="announce_deferred">나중에 할 행동으로 옮겼어요.</string>
-    <string name="announce_on_hold">보류 중. 지금 할 수 있는 다른 행동이 없어요.</string>
+    <string name="announce_on_hold">나중에 할 행동. 지금 할 수 있는 다른 행동이 없어요.</string>
     <string name="announce_resumed">나중에 할 행동을 다시 시작했어요.</string>
     <string name="announce_resumed_swapped">나중에 할 행동을 다시 시작했어요. 하던 행동은 나중에 할 행동으로 옮겼어요.</string>
 
@@ -88,8 +91,7 @@
     <string name="goal_status_stopped">중단</string>
     <string name="stop_goal">중단</string>
     <string name="stop_goal_label">목표 중단</string>
-    <!-- 중단한 목표 화면 제목. #488에서 `중단한 목표`로 바꾼다. -->
-    <string name="stopped_goal_title">목표 중단</string>
+    <string name="stopped_goal_title">중단한 목표</string>
     <string name="completed_actions">완료한 행동 %1$d개</string>
     <string name="selected_goal">선택한 목표</string>
     <string name="goal_statement_label">목표 문구</string>

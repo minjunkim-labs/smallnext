@@ -205,9 +205,9 @@ class CoreFlowScreenTest {
         goalButton.assertHeightIsAtLeast(48.dp)
         assertHeading("목표를 한 문장으로 적어 주세요.")
         compose.onNodeWithText("목표 한 문장").assertExists()
-        compose.onNodeWithText("목표 정리").assertIsNotEnabled()
+        compose.onNodeWithText("첫 행동 받기").assertIsNotEnabled()
         compose.onNode(hasSetTextAction()).performTextInput("분기 업무 보고서 초안 쓰기")
-        compose.onNodeWithText("목표 정리").assertIsEnabled().assertHeightIsAtLeast(48.dp).performScrollTo().performClick()
+        compose.onNodeWithText("첫 행동 받기").assertIsEnabled().assertHeightIsAtLeast(48.dp).performScrollTo().performClick()
         assertAnnounced("목표를 정리하고 있어요.")
 
         provider.release()
@@ -215,8 +215,8 @@ class CoreFlowScreenTest {
         assertAnnounced("완료 조건을 확인해 주세요.")
         assertHeading("목표 확인")
         compose.onNodeWithText("확인하고 시작").assertHeightIsAtLeast(48.dp).performScrollTo().performClick()
-        waitForText("첫 행동을 준비하고 있어요.")
-        assertAnnounced("첫 행동을 준비하고 있어요.")
+        waitForText("다음 행동을 찾고 있어요.")
+        assertAnnounced("다음 행동을 찾고 있어요.")
 
         provider.release()
         waitForText(first.task)
@@ -253,9 +253,9 @@ class CoreFlowScreenTest {
         compose.onNodeWithText(first.task).assertIsDisplayed()
 
         compose.onNodeWithText("완료").performClick()
-        waitForText("다음 행동 대기")
-        assertAnnounced("행동을 완료했어요. 다음 행동을 준비하고 있어요.")
-        assertHeading("다음 행동 대기")
+        waitForText("다음 행동을 찾고 있어요.")
+        assertAnnounced("행동을 완료했어요. 다음 행동을 찾고 있어요.")
+        assertHeading("다음 행동을 찾고 있어요.")
         provider.release()
         waitForText(second.task)
         assertAnnounced("지금 할 행동: ${second.task}")
@@ -287,7 +287,7 @@ class CoreFlowScreenTest {
         compose.onNode(hasSetTextAction() and hasText("목표 한 문장")).performTextInput("화분 옮기기")
         compose.onNode(hasSetTextAction() and hasText("자료 링크 (선택, 한 줄에 하나)")).performScrollTo().performTextInput("file:///tmp/plant")
         compose.waitUntil(5_000) { flow.state.value.goalInput == GoalInput("화분 옮기기", materialLinks = "file:///tmp/plant") }
-        compose.onNodeWithText("목표 정리").performScrollTo().clickAfterTyping()
+        compose.onNodeWithText("첫 행동 받기").performScrollTo().clickAfterTyping()
         val problem = "자료 링크는 http:// 또는 https://로 입력해 주세요. 시간은 1 이상의 정수로 입력해 주세요."
         assertAnnounced(problem)
         compose.onNodeWithText(problem).performScrollTo().assertIsDisplayed()
@@ -298,7 +298,7 @@ class CoreFlowScreenTest {
         // 고쳐 입력하면 안내가 사라지고 요청한다.
         compose.onNode(hasSetTextAction() and hasText("자료 링크 (선택, 한 줄에 하나)")).performScrollTo().performTextClearance()
         compose.onAllNodes(hasText(problem)).assertCountEquals(0)
-        compose.onNodeWithText("목표 정리").performScrollTo().clickAfterTyping()
+        compose.onNodeWithText("첫 행동 받기").performScrollTo().clickAfterTyping()
         waitForText("확인하고 시작")
         assertEquals(listOf(SuggestionKind.GOAL_PREPARATION), provider.requests.map { it.kind })
     }
@@ -324,7 +324,7 @@ class CoreFlowScreenTest {
         compose.onNodeWithText("아는 맥락 보태기 (선택)").performScrollTo().performClick()
         val setLink = compose.onNode(hasSetTextAction() and hasText("자료 링크 (선택, 한 줄에 하나)"))
             .performScrollTo().fetchSemanticsNode().config[SemanticsActions.SetText].action!!
-        val submit = compose.onNodeWithText("목표 정리").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        val submit = compose.onNodeWithText("첫 행동 받기").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
         compose.runOnUiThread {
             setLink(AnnotatedString("https://example.com/plant"))
             submit()
@@ -403,7 +403,8 @@ class CoreFlowScreenTest {
         // 숨긴 병은 배치되지 않아 크기가 0이다.
         if (box.right > box.left) for (text in listOf("목표", "0개 완료", first.task)) assertTrue(text, apart(box, bounds(text)))
         compose.onNodeWithText("완료").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
-        waitForText("다음 행동 대기")
+        // 이 제공자에는 다음 행동이 없어 대기 화면은 원인 뒤에 다음 행동을 붙인 오류 제목이 된다.
+        waitForText("행동을 준비하지 못했어요. 다시 시도해 주세요.")
     }
 
     // 머리줄은 한 줄에 들어가면 한 줄로 두고, 모자라면 위에서 아래로 쌓는다('목표', 'N개 완료' 순서).
@@ -478,9 +479,9 @@ class CoreFlowScreenTest {
         }
         val restoration = StateRestorationTester(compose)
         restoration.setContent { SmallnextTheme { CoreFlowScreen(flow) } }
-        waitForText("첫 행동을 준비하고 있어요.")
+        waitForText("다음 행동을 찾고 있어요.")
         restoration.emulateSavedInstanceStateRestore()
-        waitForText("첫 행동을 준비하고 있어요.")
+        waitForText("다음 행동을 찾고 있어요.")
         provider.release()
         waitForText(first.task)
         assertEquals(1, provider.requests.get())
@@ -858,7 +859,7 @@ class CoreFlowScreenTest {
         provider.release()
         runBlocking { flow.awaitSuggestion() }
         val status = (flow.state.value.screen as ProgressScreen.OnHold).status as HoldStatus.Problem
-        val problem = InstrumentationRegistry.getInstrumentation().targetContext.getString(status.problem.reason)
+        val problem = problemTitle(status.problem)
         compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS.toLong())
         compose.onNodeWithText("하나 끝났어요.").assertIsDisplayed()
         compose.onAllNodes(hasText(problem)).assertCountEquals(0)
@@ -885,13 +886,18 @@ class CoreFlowScreenTest {
             compose.mainClock.advanceTimeByFrame()
             compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
         }
-        val problem = InstrumentationRegistry.getInstrumentation().targetContext.getString(flow.state.value.screen.problem!!.reason)
+        val problem = problemTitle(flow.state.value.screen.problem!!)
         compose.mainClock.advanceTimeByFrame()
         assertTrue(currentAnnouncement().startsWith("행동을 완료했어요."))
         assertFalse(problem in currentAnnouncement())
         compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_MILLIS.toLong())
         compose.mainClock.autoAdvance = true
         assertAnnounced(problem)
+    }
+
+    /** 대기·보류 화면의 오류 제목이다(`problem_title`). */
+    private fun problemTitle(problem: SuggestionProblem) = InstrumentationRegistry.getInstrumentation().targetContext.let {
+        it.getString(dev.smallnext.app.R.string.problem_title, it.getString(problem.reason))
     }
 
     private fun currentAnnouncement() =
@@ -923,7 +929,7 @@ class CoreFlowScreenTest {
         show(flow)
         waitForText(first.task)
         compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
-        waitForText("다음 행동을 준비하고 있어요.")
+        waitForText("다음 행동을 찾고 있어요.")
         compose.onNodeWithTag(WAITING_FIREFLY, useUnmergedTree = true).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
         compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
         provider.release()
@@ -1115,18 +1121,21 @@ class CoreFlowScreenTest {
         show(flow)
         waitForText(first.task)
         openMenuAndDefer()
-        waitForText("다음 행동을 준비하고 있어요.")
-        assertAnnounced("나중에 할 행동으로 옮겼어요. 다음 행동을 준비하고 있어요.")
+        waitForText("다음 행동을 찾고 있어요.")
+        assertAnnounced("나중에 할 행동으로 옮겼어요. 다음 행동을 찾고 있어요.")
         // 보류는 완료가 아니다. `하나 끝났어요.`가 나오지 않는다.
         compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
-        assertHeading("다음 행동 대기")
+        assertHeading("다음 행동을 찾고 있어요.")
         assertHeading("나중에 할 행동")
         assertEquals(0L, count("SELECT COUNT(*) FROM completion"))
 
         provider.release()
-        waitForText("보류 중")
-        assertAnnounced("보류 중. 지금 할 수 있는 다른 행동이 없어요.")
-        assertHeading("보류 중")
+        waitForText("지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.")
+        assertAnnounced("나중에 할 행동. 지금 할 수 있는 다른 행동이 없어요.")
+        // 다른 행동이 없으면 제목 `나중에 할 행동` 하나로 합친다. 소제목이 겹치지 않고 `하나 끝났어요.`도 없다.
+        compose.onAllNodes(hasText("나중에 할 행동") and isHeading).assertCountEquals(1)
+        compose.onAllNodes(hasText("다음 행동을 찾고 있어요.")).assertCountEquals(0)
+        compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
         compose.onNodeWithText("지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.").assertIsDisplayed()
         compose.onNodeWithText("끝나면: ${first.doneWhen}").assertIsDisplayed()
         compose.onNodeWithText("다른 행동 다시 찾기").assertHeightIsAtLeast(48.dp)
@@ -1148,7 +1157,7 @@ class CoreFlowScreenTest {
         show(flow)
         waitForText(first.task)
         openMenuAndDefer()
-        waitForText("다음 행동을 준비하고 있어요.")
+        waitForText("다음 행동을 찾고 있어요.")
         provider.release()
         waitForText(second.task)
         assertAnnounced("지금 할 행동: ${second.task}")
@@ -1176,7 +1185,7 @@ class CoreFlowScreenTest {
             flow.awaitSuggestion()
         }
         show(flow, fontScale = 2f)
-        waitForText("보류 중")
+        waitForText("지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.")
         for (text in listOf("지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.", first.task, "끝나면: ${first.doneWhen}")) {
             compose.onNodeWithText(text).performScrollTo()
             assertFullyLaidOut(text)
@@ -1412,7 +1421,7 @@ class CoreFlowScreenTest {
         waitForText("진행 상태와 입력·기록을 보관했어요.")
         waitForSheetTitleGone("목표")
         assertAnnounced("목표를 중단했어요. 기록은 보관했어요.")
-        assertHeading("목표 중단")
+        assertHeading("중단한 목표")
         compose.onNodeWithText("마지막 행동").assertExists()
         compose.onNodeWithText(third.task).assertExists()
         compose.onNodeWithText("보관할 결과").assertExists()
@@ -1692,8 +1701,8 @@ class CoreFlowScreenTest {
         show(flow)
         waitForText(third.task)
         selectFirstGoalFromList()
-        waitForText("보류 중")
-        assertAnnounced("보류 중. 지금 할 수 있는 다른 행동이 없어요.")
+        waitForText("지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.")
+        assertAnnounced("나중에 할 행동. 지금 할 수 있는 다른 행동이 없어요.")
         assertFalse(announcedText(), announcedText().contains("행동을 완료했어요."))
     }
 
@@ -1706,8 +1715,8 @@ class CoreFlowScreenTest {
         show(flow)
         waitForText(third.task)
         selectFirstGoalFromList()
-        waitForText("다음 행동 대기")
-        assertAnnounced("행동을 준비하지 못했어요.")
+        waitForText("행동을 준비하지 못했어요. 다시 시도해 주세요.")
+        assertAnnounced("행동을 준비하지 못했어요. 다시 시도해 주세요.")
         assertFalse(announcedText(), announcedText().contains("행동을 완료했어요."))
     }
 
