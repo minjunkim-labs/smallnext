@@ -877,7 +877,8 @@ class CoreFlowScreenTest {
         waitForText(first.task)
         compose.mainClock.autoAdvance = false
         compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
-        runBlocking { flow.awaitSuggestion() }
+        // 완료 명령과 제안은 다른 스레드에서 돈다. 프레임을 넘기지 않고 실패 결과까지 기다려 대기 화면을 그리지 않게 한다.
+        compose.waitUntil(5_000) { flow.state.value.screen.problem != null }
         compose.waitUntil(5_000) {
             compose.mainClock.advanceTimeByFrame()
             compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
