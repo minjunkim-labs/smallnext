@@ -230,6 +230,10 @@ Debug 빌드는 서버 주소가 없으면 고정 제안 공급자를 사용합�
 사용자용 서버 AI가 OFF인 Release 빌드는 `사용 불가`를 반환합니다.
 사용자용 서버 AI의 별도 플래그와 HTTPS·Supabase 설정은 [SERVER_AI](SERVER_AI.md)를 따릅니다.
 
+실행 화면에서 `설명·메모`를 누르거나 하단 막대 위 손잡이를 끌어올리면 시트가 열립니다.
+시트에서 대상 설명과 자료, 앞선 결과를 보고 행동 결과를 남깁니다. 입력한 초안은 자동으로 저장됩니다.
+버튼 위치와 동작은 [iOS 실행 화면](feature-map.md#ios-실행-화면)을 참고하세요.
+
 ## Android
 
 `apps/android/`를 Android Studio에서 엽니다.
