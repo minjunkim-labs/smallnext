@@ -30,7 +30,7 @@ final class ScreenTimingTests: XCTestCase {
         app.buttons["나중에"].tap()
         XCTAssertTrue(app.staticTexts["목표에 대해 떠오르는 생각 한 줄 적기"].waitForExistence(timeout: 10))
         app.buttons["나중에"].tap()
-        XCTAssertTrue(app.staticTexts["보류 중"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요."].waitForExistence(timeout: 10))
         XCTAssertNotNil(attach(app, name: "local-core-on-hold"))
         app.buttons["다시 시작: \(nextAction)"].tap()
         XCTAssertTrue(app.staticTexts[nextAction].waitForExistence(timeout: 10))
@@ -132,6 +132,7 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertNotNil(attach(app, name: "local-core-delete-cancelled"))
         scrollTo(app, app.buttons["목표 중단"]).tap()
         XCTAssertTrue(app.staticTexts["진행 상태와 입력·기록을 보관했어요."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["중단한 목표"].exists)
         XCTAssertTrue(app.staticTexts["수정 전 진행 메모"].exists)
         XCTAssertNotNil(attach(app, name: "local-core-stopped-records"))
         app.buttons["목표"].tap()
@@ -654,6 +655,50 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertTrue(app.buttons["다시 시도"].waitForExistence(timeout: 10))
         app.buttons["다시 시도"].tap()
         XCTAssertTrue(app.staticTexts["목표와 관련된 첫 자료 하나 열기"].waitForExistence(timeout: 10))
+    }
+
+    /// 다른 행동이 없는 보류 화면은 제목 `나중에 할 행동` 하나이고 `하나 끝났어요.`가 나오지 않는다. 중단한 목표의 제목은 `중단한 목표`다.
+    func testOnHoldAndStoppedGoalScreensUseTheirTitles() {
+        continueAfterFailure = false
+        let app = localApp()
+        let first = "목표와 관련된 첫 자료 하나 열기"
+        let replacement = "목표에 대해 떠오르는 생각 한 줄 적기"
+        startLocalGoal(app, goal: "상태 화면 확인 \(UUID().uuidString)", firstAction: first)
+        app.buttons["나중에"].tap()
+        XCTAssertTrue(app.staticTexts[replacement].waitForExistence(timeout: 10))
+        app.buttons["나중에"].tap()
+        let title = app.staticTexts.matching(NSPredicate(format: "label == %@", "나중에 할 행동"))
+        XCTAssertTrue(title.firstMatch.waitForExistence(timeout: 10))
+        // 제목 하나로 합쳤다. 같은 소제목을 다시 두지 않는다.
+        XCTAssertEqual(title.count, 1)
+        XCTAssertLessThan(title.firstMatch.frame.maxY, app.staticTexts[first].frame.minY)
+        XCTAssertFalse(app.staticTexts["보류 중"].exists)
+        XCTAssertFalse(app.staticTexts["하나 끝났어요."].exists)
+        XCTAssertFalse(app.buttons["완료"].exists)
+        XCTAssertTrue(app.staticTexts["끝나면: 자료가 화면에 열린다"].exists)
+        XCTAssertTrue(app.staticTexts["끝나면: 생각 한 줄이 남는다"].exists)
+        assertTouchTarget(app.buttons["다른 행동 다시 찾기"], "다른 행동 다시 찾기")
+        for task in [first, replacement] { assertTouchTarget(scrollTo(app, app.buttons["다시 시작: \(task)"]), "다시 시작") }
+        XCTAssertNotNil(attach(app, name: "state-on-hold"))
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = "state-on-hold-accessibility-tree"
+        tree.lifetime = .keepAlways
+        add(tree)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(title.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(title.count, 1)
+        scrollTo(app, app.buttons["다시 시작: \(first)"]).tap()
+        XCTAssertTrue(app.buttons["완료"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts[first].exists)
+        XCTAssertFalse(app.staticTexts["하나 끝났어요."].exists)
+
+        openGoalView(app)
+        scrollTo(app, app.buttons["목표 중단"]).tap()
+        XCTAssertTrue(app.staticTexts["중단한 목표"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["진행 상태와 입력·기록을 보관했어요."].exists)
+        XCTAssertFalse(app.buttons["완료"].exists)
+        XCTAssertNotNil(attach(app, name: "state-stopped-goal"))
     }
 
     /// 실행 화면: 머리줄 `목표`·`N개 완료`, `약 N분`·`끝나면:`, 막대 `완료`·`더 작게`·`나중에`, 글 아래 `되돌리기`, `설명·메모` 시트.
