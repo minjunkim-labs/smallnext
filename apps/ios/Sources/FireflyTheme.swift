@@ -42,7 +42,6 @@ enum FireflyMotion {
     static let screenFade = 0.18
     static let complete = 1.3
     static let completeArrive = 0.82
-    static let completeTextDelay = 0.38
     static let textFade = 0.18
     static let smaller = 0.7
     static let emptyJarFade = 0.6
