@@ -1,7 +1,10 @@
 package dev.smallnext.app.progress
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalUriHandler
@@ -76,6 +81,7 @@ internal fun ActionContent(
     smallerStatus: SmallerStatus?,
     commandsInBody: Boolean,
     availableHeight: Dp,
+    commandsEnabled: Boolean = true,
     completed: Int,
     reduceMotion: Boolean,
     undone: Boolean,
@@ -93,6 +99,7 @@ internal fun ActionContent(
     saveDraft: (String, Long) -> Job,
     cardCommands: Mutex,
     draftInputs: MutableMap<Long, String>,
+    anchors: EffectAnchors,
     complete: () -> Unit,
 ) {
     var draftText by rememberSaveable(card.id) { mutableStateOf(card.draft) }
@@ -104,12 +111,12 @@ internal fun ActionContent(
     LaunchedEffect(card.id) {
         if (draftText != card.draft) lastSave[0] = saveDraft(draftText, card.id)
     }
-    JarAbove(availableHeight, jar = { FireflyJar(completed, reduceMotion, it.testTag(FIREFLY_JAR)) }) {
+    JarAbove(availableHeight, jar = { FireflyJar(completed, reduceMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }) }) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val quiet = card.origin != null
             Text(
                 card.task,
-                Modifier.fillMaxWidth().semantics { heading() },
+                Modifier.fillMaxWidth().semantics { heading() }.reportBounds { anchors.text = it },
                 style = (if (quiet) FireflyType.actionQuiet else FireflyType.action).copy(
                     lineBreak = LineBreak.Heading,
                     // 행동 글의 빛 번짐은 약하게 둔다. 남은 범위 안내가 함께 보일 때는 두지 않는다.
@@ -124,19 +131,24 @@ internal fun ActionContent(
             if (undone) Secondary(stringResource(R.string.undo_notice))
             // '되돌리기'는 되돌릴 분할 원본이 있을 때만 보인다(기존 메뉴와 같은 조건).
             card.origin?.let {
-                Secondary(stringResource(R.string.split_origin, it.task))
+                // 남은 범위는 안내 문장 옆의 작은 빛으로 남는다. 되돌리거나 완료할 때까지 켜져 있다.
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RemainingLight()
+                    Secondary(stringResource(R.string.split_origin, it.task))
+                }
                 QuietButton(R.string.undo_split, onClick = undo)
             }
             QuietButton(R.string.notes) { setNotesOpen(true) }
             if (commandsInBody) {
-                Column(Modifier.padding(top = 12.dp), Arrangement.spacedBy(12.dp)) {
-                    CommandButton(R.string.complete, onClick = complete)
+                // 더 작게 연출이 도는 동안 본문 명령도 막대처럼 잠시 누를 수 없고 투명도 0.4로 보인다.
+                Column(Modifier.padding(top = 12.dp).alpha(if (commandsEnabled) 1f else .4f), Arrangement.spacedBy(12.dp)) {
+                    CommandButton(R.string.complete, commandsEnabled, onClick = complete)
                     if (smallerStatus is SmallerStatus.Question) {
                         QuestionAnswer(smallerStatus.question, R.string.smaller_question_prompt, suggestionInput, flow, run, save)
                     } else {
-                        SmallerSection(smallerStatus, smaller, cancel)
+                        SmallerSection(smallerStatus, smaller, cancel, commandsEnabled)
                     }
-                    CommandButton(R.string.defer, prominent = false, onClick = defer)
+                    CommandButton(R.string.defer, commandsEnabled, prominent = false, onClick = defer)
                 }
             }
         }
@@ -187,7 +199,7 @@ internal fun ActionContent(
  * 크기는 너비 `min(150, 폭 × 0.45)`, 높이 `min(190, 공간 × 0.92)`이고 높이가 [JAR_MIN_HEIGHT]보다 작으면 병을 숨긴다.
  */
 @Composable
-private fun JarAbove(availableHeight: Dp, jar: @Composable (Modifier) -> Unit, content: @Composable () -> Unit) {
+internal fun JarAbove(availableHeight: Dp, jar: @Composable (Modifier) -> Unit, content: @Composable () -> Unit) {
     Layout(content = { Box { jar(Modifier.fillMaxSize()) }; Box { content() } }) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val rest = measurables[1].measure(loose)
@@ -196,10 +208,11 @@ private fun JarAbove(availableHeight: Dp, jar: @Composable (Modifier) -> Unit, c
         val jarHeight = minOf(190.dp.toPx(), space * .92f).toInt()
         val jarWidth = minOf(150.dp.toPx(), constraints.maxWidth * .45f).toInt()
         val shown = jarHeight >= JAR_MIN_HEIGHT.roundToPx()
-        val jarPlaceable = if (shown) measurables[0].measure(Constraints.fixed(jarWidth, jarHeight)) else null
+        // 숨긴 병도 크기 0으로 놓아 자리 보고가 null로 바뀌게 한다.
+        val jarPlaceable = measurables[0].measure(if (shown) Constraints.fixed(jarWidth, jarHeight) else Constraints.fixed(0, 0))
         val top = if (shown) space + gap else 0
         layout(constraints.maxWidth, top + rest.height) {
-            jarPlaceable?.placeRelative((constraints.maxWidth - jarWidth) / 2, space - jarHeight)
+            jarPlaceable.placeRelative(if (shown) (constraints.maxWidth - jarWidth) / 2 else 0, if (shown) space - jarHeight else 0)
             rest.placeRelative(0, top)
         }
     }
@@ -292,22 +305,23 @@ private fun QuietButton(@StringRes title: Int, onClick: () -> Unit) {
 internal fun ActionBar(
     smallerStatus: SmallerStatus?,
     storageFailed: Boolean,
+    enabled: Boolean = true,
     complete: () -> Unit,
     smaller: () -> Unit,
     cancel: () -> Unit,
     defer: () -> Unit,
     openNotes: () -> Unit,
 ) {
-    Column(Modifier.padding(horizontal = FireflySpacing.screenX).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
-        NotesHandle(openNotes)
+    Column(Modifier.padding(horizontal = FireflySpacing.screenX).padding(bottom = 12.dp).alpha(if (enabled) 1f else .4f), Arrangement.spacedBy(8.dp)) {
+        NotesHandle { if (enabled) openNotes() }
         if (storageFailed) StorageFailure()
         ReservingHeight({ SmallerLine(SmallerStatus.Waiting, {}, enabled = false) }) { SmallerLine(smallerStatus, cancel) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(complete, Modifier.weight(1.6f).heightIn(min = FireflySpacing.barButton), shape = FireflyShapes.button) {
+            Button(complete, Modifier.weight(1.6f).heightIn(min = FireflySpacing.barButton), enabled, shape = FireflyShapes.button) {
                 Text(stringResource(R.string.complete))
             }
-            BarOutline(R.string.smaller, Modifier.weight(1f), enabled = smallerStatus != SmallerStatus.Waiting, onClick = smaller)
-            BarOutline(R.string.defer, Modifier.weight(1f), onClick = defer)
+            BarOutline(R.string.smaller, Modifier.weight(1f), enabled = enabled && smallerStatus != SmallerStatus.Waiting, onClick = smaller)
+            BarOutline(R.string.defer, Modifier.weight(1f), enabled = enabled, onClick = defer)
         }
     }
 }
@@ -358,4 +372,39 @@ private fun NotesHandle(open: () -> Unit) {
     ) {
         Box(Modifier.width(36.dp).height(4.dp).background(FireflyColors.line, RoundedCornerShape(2.dp)))
     }
+}
+
+/** 나눈 행동의 남은 범위를 뜻하는 작은 빛이다. 장식이라 스크린리더가 건너뛰고, 뜻은 옆 문장이 전한다. */
+@Composable
+private fun RemainingLight() {
+    Canvas(Modifier.size(14.dp).clearAndSetSemantics {}) {
+        fireflyGlow(center, size.minDimension / 2, .35)
+        fireflyDot(center, 1.8f * density, FireflyColors.fireflyCore, .8)
+    }
+}
+
+/**
+ * 완료 직후의 화면이다. 행동 글 자리에 `하나 끝났어요.`가 바로 페이드로 나온다. 병이 숨어 있었으면 병 없이 문구만 보인다.
+ * 병은 불티가 닿기 전까지 누르기 전의 수를, 닿은 뒤([arrived])에는 하나 더한 수를 보인다.
+ * 모션 줄이기에서는 문구가 바로 보이고 병에 새 점이 바로 나타난다.
+ */
+@Composable
+internal fun CompletionStage(completion: Completion, arrived: Boolean, availableHeight: Dp, reduceMotion: Boolean, anchors: EffectAnchors) {
+    val alpha = remember(completion) { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(completion) {
+        if (!reduceMotion) alpha.animateTo(1f, tween(FireflyMotion.TEXT_FADE_MILLIS))
+    }
+    val count = completion.completedBefore + if (arrived) 1 else 0
+    // 상한을 넘긴 완료는 보이는 수가 그대로이고 병 안의 무리가 한 번 함께 반짝인다.
+    val sparkle = arrived && completion.completedBefore >= FireflyMotion.JAR_CAP
+    val text = @Composable {
+        Text(
+            stringResource(R.string.completion_done),
+            Modifier.fillMaxWidth().graphicsLayer { this.alpha = alpha.value },
+            style = FireflyType.completion,
+            color = FireflyColors.ink,
+        )
+    }
+    if (!completion.jar) return text()
+    JarAbove(availableHeight, jar = { FireflyJar(count, reduceMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }, rise = false, sparkle = sparkle) }, text)
 }

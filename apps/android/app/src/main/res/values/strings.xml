@@ -40,6 +40,7 @@
     <string name="done_when">끝나면: %1$s</string>
     <string name="completed_count">%1$d개 완료</string>
     <string name="notes">설명·메모</string>
+    <string name="completion_done">하나 끝났어요.</string>
     <string name="complete">완료</string>
     <!-- 접기 버튼의 TalkBack 상태다. iOS DisclosureGroup은 시스템이 읽는다. -->
     <string name="previous_results">앞서 남긴 결과</string>

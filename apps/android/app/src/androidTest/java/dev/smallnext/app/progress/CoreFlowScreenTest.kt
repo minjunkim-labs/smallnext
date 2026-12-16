@@ -742,6 +742,187 @@ class CoreFlowScreenTest {
         resultField.performScrollTo().assertHeightIsAtLeast(48.dp)
     }
 
+    // 완료(#485): 불티가 병으로 들어가는 동안 `하나 끝났어요.`가 나오고, 불티 층은 접근성 트리에서 빠진다. 연출이 끝나면 다음 행동이 나온다.
+    @Test
+    fun completionShowsDoneTextAndEmbersThenTheNextAction() {
+        val flow = flowWithCard(first, second)
+        show(flow)
+        waitForText(first.task)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            embersShown
+        }
+        compose.onNodeWithTag(EMBERS, useUnmergedTree = true)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        // 연출 중에도 막대는 그 자리에 있지만 누를 수 없다.
+        compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
+        for (label in listOf("완료", "더 작게", "나중에")) compose.onNode(hasText(label) and hasClickAction()).assertIsNotEnabled()
+        // 완료를 누르면 문구가 바로 나온다(지연 없이 페이드만).
+        compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS.toLong())
+        compose.onNodeWithText("하나 끝났어요.").assertIsDisplayed()
+        compose.onNodeWithContentDescription("완료한 행동 1개").assertExists()
+        compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_MILLIS.toLong())
+        compose.mainClock.autoAdvance = true
+        waitForText(second.task)
+        compose.waitUntil(5_000) { !embersShown }
+        compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
+        compose.onNode(hasText("완료") and hasClickAction()).assertIsEnabled()
+    }
+
+    // 완료 연출 중에 다른 목표로 옮기면 연출을 끝내고 그 목표의 화면을 바로 보인다.
+    @Test
+    fun switchingGoalsEndsTheCompletion() {
+        val flow = flowWithTwoGoals()
+        val other = flow.state.value.goals.first { it.id != flow.state.value.goal?.id }.id
+        show(flow)
+        waitForText(third.task)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
+        }
+        runBlocking { flow.selectGoal(other) }
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { !embersShown }
+    }
+
+    // 완료 연출 중에 목표를 중단하면 연출을 끝내고 중단한 목표 화면을 바로 보인다.
+    @Test
+    fun stoppingTheGoalEndsTheCompletion() {
+        val flow = flowWithCard(first, second)
+        show(flow)
+        waitForText(first.task)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
+        }
+        runBlocking { flow.stopGoal() }
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { !embersShown }
+    }
+
+    // 병이 숨은 큰 글꼴의 완료: 모션 줄이기처럼 불티 없이 `하나 끝났어요.`만 보인다.
+    @Test
+    fun hiddenJarCompletionShowsDoneTextWithoutEmbers() {
+        val flow = flowWithCard(first, second)
+        show(flow, fontScale = 2f)
+        waitForText(first.task)
+        compose.onNodeWithText("완료").performScrollTo()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            assertFalse(embersShown)
+            compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
+        }
+        // 짧은 완료 문구 위로 병이 다시 나오지 않는다.
+        assertTrue(compose.onAllNodes(hasTestTag(FIREFLY_JAR), useUnmergedTree = true).fetchSemanticsNodes().all { it.size.height == 0 })
+        compose.mainClock.advanceTimeBy(REDUCED_COMPLETION_MILLIS + 200)
+        compose.mainClock.autoAdvance = true
+        waitForText(second.task)
+    }
+
+    // 완료 연출 중에 같은 목표의 보류 결과(제안 실패)가 와도 `하나 끝났어요.`는 남고, 보류 화면의 오류는 연출이 끝난 뒤 나온다.
+    @Test
+    fun onHoldProblemDuringTheCompletionWaitsForItToEnd() {
+        // 보류한 행동이 있어 완료 뒤 화면은 보류 중 대기다. 다음 제안은 대본이 없어 실패한다.
+        val (flow, provider) = gatedFlowWithCard(Action(second))
+        runBlocking {
+            flow.deferAction((flow.state.value.screen as ProgressScreen.CurrentAction).card.id)
+            provider.release()
+            flow.awaitSuggestion()
+        }
+        show(flow)
+        waitForText(second.task)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
+        }
+        provider.release()
+        runBlocking { flow.awaitSuggestion() }
+        val status = (flow.state.value.screen as ProgressScreen.OnHold).status as HoldStatus.Problem
+        val problem = InstrumentationRegistry.getInstrumentation().targetContext.getString(status.problem.reason)
+        compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS.toLong())
+        compose.onNodeWithText("하나 끝났어요.").assertIsDisplayed()
+        compose.onAllNodes(hasText(problem)).assertCountEquals(0)
+        assertFalse(problem in currentAnnouncement())
+        compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_MILLIS.toLong())
+        compose.mainClock.autoAdvance = true
+        waitForText(problem)
+        compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
+        assertAnnounced(problem)
+    }
+
+    // 대기 화면을 그리기 전에 제안 결과(실패)가 와도 완료를 먼저 알리고, 결과는 연출이 끝난 뒤 읽는다.
+    @Test
+    fun fastProblemAfterCompletionIsAnnouncedAfterTheCompletion() {
+        // 다음 제안은 대본이 없어 바로 실패한다.
+        val flow = flowWithCard(first)
+        show(flow)
+        waitForText(first.task)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        // 완료 명령과 제안은 다른 스레드에서 돈다. 프레임을 넘기지 않고 실패 결과까지 기다려 대기 화면을 그리지 않게 한다.
+        compose.waitUntil(5_000) { flow.state.value.screen.problem != null }
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
+        }
+        val problem = InstrumentationRegistry.getInstrumentation().targetContext.getString(flow.state.value.screen.problem!!.reason)
+        compose.mainClock.advanceTimeByFrame()
+        assertTrue(currentAnnouncement().startsWith("행동을 완료했어요."))
+        assertFalse(problem in currentAnnouncement())
+        compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_MILLIS.toLong())
+        compose.mainClock.autoAdvance = true
+        assertAnnounced(problem)
+    }
+
+    private fun currentAnnouncement() =
+        compose.onNodeWithTag(ANNOUNCEMENT).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString().orEmpty()
+
+    // 모션 줄이기의 완료: 불티 없이 `하나 끝났어요.`가 보이고 약 1초 뒤 다음 행동이 나온다.
+    @Test
+    fun reducedMotionCompletionShowsDoneTextWithoutEmbers() {
+        val flow = flowWithCard(first, second)
+        show(flow, reduceMotion = true)
+        waitForText(first.task)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            assertFalse(embersShown)
+            compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.mainClock.advanceTimeBy(REDUCED_COMPLETION_MILLIS + 200)
+        compose.mainClock.autoAdvance = true
+        waitForText(second.task)
+        compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
+    }
+
+    // AI 대기의 헤매는 반딧불이는 장식이라 접근성 트리에서 빠지고, 대기 문구와 진행 표시가 뜻을 전한다.
+    @Test
+    fun waitingFireflyIsDecorative() {
+        val (flow, provider) = gatedFlowWithCard(Action(second))
+        show(flow)
+        waitForText(first.task)
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("다음 행동을 준비하고 있어요.")
+        compose.onNodeWithTag(WAITING_FIREFLY, useUnmergedTree = true).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
+        compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
+        provider.release()
+        waitForText(second.task)
+    }
+
     // 더 작게(#353)
 
     private val small = ProposedAction("메모 제목만 확인하기", "메모 제목을 읽었다", 1)
@@ -760,10 +941,10 @@ class CoreFlowScreenTest {
         return flow to provider
     }
 
-    private val ghostIsShown get() = compose.onAllNodes(hasTestTag(SPLIT_GHOST), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    private val embersShown get() = compose.onAllNodes(hasTestTag(EMBERS), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     // '완료'는 '더 작게' 앞에 있고, 기다리는 동안 움직이지 않으며 '취소'가 '더 작게' 자리에 오지 않는다(#64).
-    // 분할·되돌리기를 TalkBack으로 알린다.
+    // 더 작게 불티는 터치를 받지 않고 접근성 트리에서 빠진다. 분할·되돌리기를 TalkBack으로 알린다.
     @Test
     fun smallerKeepsCompleteInPlaceSplitsWithHiddenMotionAndUndoes() {
         val (flow, provider) = gatedFlowWithCard(Action(small))
@@ -783,7 +964,18 @@ class CoreFlowScreenTest {
         assertTrue(bounds("취소").bottom <= complete.top && apart(bounds("취소"), smaller))
         compose.onNodeWithText("취소").assertHeightIsAtLeast(48.dp)
 
+        compose.mainClock.autoAdvance = false
         provider.release()
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            embersShown
+        }
+        compose.onNodeWithTag(EMBERS, useUnmergedTree = true)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        compose.mainClock.advanceTimeBy(FireflyMotion.SMALLER_MILLIS.toLong() + 100)
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(5_000) { !embersShown }
         waitForText(small.task)
         assertAnnounced("더 쉬운 행동으로 나눴어요. ‘${first.task}’의 일부예요. 지금 할 행동: ${small.task}")
         compose.onNodeWithText("‘${first.task}’의 일부예요. 같은 작업의 남은 범위는 그대로 두었어요.").assertIsDisplayed()
@@ -797,7 +989,7 @@ class CoreFlowScreenTest {
         assertEquals(1L, count("SELECT COUNT(*) FROM action WHERE status = 'deferred'"))
     }
 
-    // 애니메이터 배율이 0이면 분할 장식을 그리지 않는다.
+    // 모션 줄이기면 더 작게 불티를 그리지 않는다.
     @Test
     fun removedAnimationsSkipSplitMotion() {
         val (flow, provider) = gatedFlowWithCard(Action(small))
@@ -809,12 +1001,12 @@ class CoreFlowScreenTest {
         provider.release()
         compose.waitUntil(5_000) {
             compose.mainClock.advanceTimeByFrame()
-            assertFalse(ghostIsShown)
+            assertFalse(embersShown)
             compose.onAllNodes(hasText(small.task)).fetchSemanticsNodes().isNotEmpty()
         }
         repeat(30) {
             compose.mainClock.advanceTimeByFrame()
-            assertFalse(ghostIsShown)
+            assertFalse(embersShown)
         }
         compose.mainClock.autoAdvance = true
     }
@@ -918,6 +1110,8 @@ class CoreFlowScreenTest {
         openMenuAndDefer()
         waitForText("다음 행동을 준비하고 있어요.")
         assertAnnounced("행동을 보류했어요. 다음 행동을 준비하고 있어요.")
+        // 보류는 완료가 아니다. `하나 끝났어요.`가 나오지 않는다.
+        compose.onAllNodes(hasText("하나 끝났어요.")).assertCountEquals(0)
         assertHeading("다음 행동 대기")
         assertHeading("보류한 행동")
         assertEquals(0L, count("SELECT COUNT(*) FROM completion"))
