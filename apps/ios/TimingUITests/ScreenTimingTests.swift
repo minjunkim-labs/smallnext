@@ -127,6 +127,10 @@ final class ScreenTimingTests: XCTestCase {
         app.buttons["목표 삭제"].tap()
         let confirmation = app.alerts["목표를 삭제할까요?"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
+        // 확인창은 지울 목표와 복구할 수 없다는 경고를 함께 보인다.
+        let warning = confirmation.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "삭제 후에는 복구할 수 없어요.")).firstMatch
+        XCTAssertTrue(warning.exists)
+        XCTAssertTrue(warning.label.contains(edited))
         confirmation.buttons["취소"].tap()
         XCTAssertTrue(app.buttons["문구 수정"].waitForExistence(timeout: 10))
         XCTAssertNotNil(attach(app, name: "local-core-delete-cancelled"))
