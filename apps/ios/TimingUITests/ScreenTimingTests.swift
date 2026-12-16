@@ -543,6 +543,8 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["끝나면: 자료가 화면에 열린다"].exists)
         assertTouchTarget(resume, "다시 시작")
         for label in ["문구 수정", "목표 중단", "목표 삭제"] { assertTouchTarget(scrollTo(app, app.buttons[label]), label) }
+        assertTouchTarget(app.buttons["닫기"], "닫기")
+        assertTouchTarget(app.buttons["새 목표"], "새 목표")
         XCTAssertNotNil(attach(app, name: "goal-sheet-selected-goal"))
         let tree = XCTAttachment(string: app.debugDescription)
         tree.name = "goal-sheet-accessibility-tree"

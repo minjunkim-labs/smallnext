@@ -511,15 +511,20 @@ struct CoreFlowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .navigationTitle("목표")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+            .navigationBarTitleDisplayMode(.inline)
+            // 시스템 도구 막대 버튼은 36pt라서 48pt 글자 버튼 줄을 제목 아래에 고정한다(DESIGN 간격).
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack {
                     Button("닫기") { showingGoals = false }
-                }
-                ToolbarItem(placement: .primaryAction) {
+                        .buttonStyle(.fireflyQuiet)
+                    Spacer()
                     Button("새 목표") {
                         if run({ try flow.startNewGoal() }) { showingGoals = false }
                     }
+                    .buttonStyle(.fireflyText)
                 }
+                .padding(.horizontal, FireflySpacing.screenX)
+                .background(FireflyColor.sheet)
             }
             .alert("목표를 삭제할까요?", isPresented: $showingDeletion, presenting: deletionGoal) { goal in
                 Button("삭제", role: .destructive) {
@@ -1166,7 +1171,7 @@ struct CoreFlowView: View {
             switch status {
             case .waiting: messages.append("다음 행동을 준비하고 있어요.")
             case .problem(let problem): messages.append(reason(for: problem))
-            case .noAction: messages.append("보류 중. 지금 할 수 있는 다른 행동이 없어요.")
+            case .noAction: messages.append("나중에 할 행동. 지금 할 수 있는 다른 행동이 없어요.")
             }
         case .preparingGoal(let question, let criteria, let problem):
             messages.append(problem.map(reason(for:)) ?? question ?? (criteria == nil ? "목표를 정리하고 있어요." : "완료 조건을 확인해 주세요."))
