@@ -43,7 +43,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -1281,8 +1280,8 @@ private fun OnHoldContent(screen: ProgressScreen.OnHold, reduceMotion: Boolean, 
         // 다른 행동이 없으면 제목 `나중에 할 행동` 하나로 합친다. 대기·오류 화면에는 소제목으로 남긴다.
         if (screen.status != HoldStatus.NoAction) Heading(R.string.deferred_actions, MaterialTheme.typography.titleMedium)
         // 화면은 평평하다. 카드 대신 선으로 나눈다.
-        for (action in screen.deferred) {
-            HorizontalDivider(color = FireflyColors.line)
+        for ((index, action) in screen.deferred.withIndex()) {
+            if (index > 0) HorizontalDivider(color = FireflyColors.line)
             DeferredAction(action) { resume(action.id) }
         }
     }
