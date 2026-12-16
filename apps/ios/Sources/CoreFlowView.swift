@@ -299,9 +299,9 @@ struct CoreFlowView: View {
                         goalField("기한 (선택)", field: \.deadline)
                         goalField("현재 상태 (선택)", field: \.currentState)
                         goalField("막힌 점 (선택)", field: \.blocker)
-                        goalField("자료 링크 (선택, 한 줄에 하나)", field: \.materialLinks)
+                        goalField("자료 링크 (선택, 한 줄에 하나)", field: \.materialLinks, keyboard: .URL)
                         goalField("고른 발췌·요약 (선택)", field: \.materialExcerpt)
-                        goalField("지금 쓸 수 있는 시간 (선택, 분)", field: \.availableMinutes)
+                        goalField("지금 쓸 수 있는 시간 (선택, 분)", field: \.availableMinutes, keyboard: .numberPad)
                         Text("자료는 링크와 직접 고른 발췌·요약만 보내요. 링크의 내용은 자동으로 읽지 않아요.")
                             .font(.footnote).fixedSize(horizontal: false, vertical: true)
                     }
@@ -433,7 +433,8 @@ struct CoreFlowView: View {
         AccessibilityNotification.Announcement(message).post()
     }
 
-    private func goalField(_ title: String, field: WritableKeyPath<GoalInput, String>) -> some View {
+    /// 링크 칸은 URL 키보드(Return은 한 줄에 하나를 위한 줄바꿈), 분 칸은 숫자 키보드를 쓴다. 나머지는 글자 키보드다.
+    private func goalField(_ title: String, field: WritableKeyPath<GoalInput, String>, keyboard: UIKeyboardType = .default) -> some View {
         VStack(alignment: .leading, spacing: FireflySpacing.compact) {
             Text(title).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             TextField(title, text: Binding(
@@ -451,6 +452,11 @@ struct CoreFlowView: View {
                 }
             ), axis: .vertical)
                 .font(.body)
+                .keyboardType(keyboard)
+                // 링크는 대문자로 바꾸거나 자동 고침하지 않는다.
+                .textContentType(keyboard == .URL ? .URL : nil)
+                .textInputAutocapitalization(keyboard == .URL ? .never : nil)
+                .autocorrectionDisabled(keyboard == .URL)
                 .fireflyField()
                 .accessibilityLabel(title)
         }
