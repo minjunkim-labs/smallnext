@@ -35,5 +35,12 @@
     </dict>
     <key>NSLocalNetworkUsageDescription</key>
     <string>개발자 Mac에서 행동 제안을 받습니다.</string>
+    <key>UILaunchScreen</key>
+    <dict>
+        <key>UIColorName</key>
+        <string>LaunchBackground</string>
+        <key>UIImageName</key>
+        <string>LaunchSymbol</string>
+    </dict>
 </dict>
 </plist>
