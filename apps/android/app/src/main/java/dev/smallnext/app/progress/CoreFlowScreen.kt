@@ -245,18 +245,24 @@ internal fun CoreFlowScreen(
             heldAnnouncement = null
         }
         if (shown != screen) {
-            // 목표가 바뀌면 이전 목표의 화면은 비교하지 않는다. 다른 목표의 행동을 완료·보류했다고 읽지 않도록 새 화면만 알린다.
-            announcement(
-                if (sameGoal) shown else ProgressScreen.GoalInput,
-                screen,
-                if (sameGoal) shownDeferred else emptyList(),
-                state.goal?.deferredActions.orEmpty(),
-                resources,
-            )?.let { if (completion != null) heldAnnouncement = it else announce(it) }
             val old = (shown as? ProgressScreen.CurrentAction)?.card
             val new = (screen as? ProgressScreen.CurrentAction)?.card
             // 같은 목표에서 보이던 행동이 사라지며 완료 수가 하나 늘었으면 그 행동을 완료한 것이다.
-            if (sameGoal && old != null && new?.id != old.id && completedNow == shownCompleted + 1) {
+            val completing = sameGoal && old != null && new?.id != old.id && completedNow == shownCompleted + 1
+            // 목표가 바뀌면 이전 목표의 화면은 비교하지 않는다. 다른 목표의 행동을 완료·보류했다고 읽지 않도록 새 화면만 알린다.
+            val deferred = state.goal?.deferredActions.orEmpty()
+            val message = announcement(if (sameGoal) shown else ProgressScreen.GoalInput, screen, if (sameGoal) shownDeferred else emptyList(), deferred, resources)
+            when {
+                // 연출 중에 바뀐 화면은 연출이 끝날 때 읽는다.
+                completion != null -> heldAnnouncement = message
+                // 대기 화면을 거치지 않고 결과(다음 행동·오류)가 바로 왔다. 완료를 먼저 알리고 결과는 연출이 끝날 때 읽는다.
+                completing && !screen.isWaitingForSuggestion -> {
+                    announce(resources.getString(R.string.announce_completed))
+                    heldAnnouncement = announcement(ProgressScreen.AwaitingNextAction(null), screen, shownDeferred, deferred, resources)
+                }
+                else -> message?.let(announce)
+            }
+            if (completing) {
                 arrived = false
                 // 완료를 누른 직후 햅틱과 `하나 끝났어요.`를 바로 낸다. 병에 닿는 순간은 병의 새 점만 켠다.
                 Haptics.complete(view)
