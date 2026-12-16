@@ -39,28 +39,26 @@ struct AIConsentView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("AI 제안 전송 동의").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: FireflySpacing.content) {
+                Text("AI 제안 전송 동의").fireflyFont(.screenTitle).accessibilityAddTraits(.isHeader)
                 Text("작은 행동을 제안하려면 입력한 목표, 완료 조건, 자료 링크·발췌, 행동 기록과 답을 Smallnext 서버를 거쳐 Anthropic(Claude)으로 보냅니다.")
                 Text("요청에는 익명 계정이 함께 쓰입니다. 이름이나 연락처는 묻지 않습니다.")
-                Text("모든 행동 제안에 AI를 쓰므로 동의해야 시작할 수 있습니다. 동의 전에는 AI로 아무것도 보내지 않습니다. 목표 목록에서 언제든 동의를 철회할 수 있습니다.")
+                Text("모든 행동 제안에 AI를 쓰므로 동의해야 시작할 수 있습니다. 동의 전에는 AI로 아무것도 보내지 않습니다. ‘목표’에서 언제든 동의를 철회할 수 있습니다.")
                 if let url = AIConsent.privacyPolicyURL() {
                     Link(destination: url) {
-                        Text("개인정보 처리방침").frame(minHeight: 44).contentShape(Rectangle())
+                        Text("개인정보 처리방침").frame(minHeight: FireflySpacing.touchMin).contentShape(Rectangle())
                     }
                 }
                 Button("동의하고 계속", action: agree)
                     .disabled(deleting)
-                    .buttonStyle(.borderedProminent)
-                    .modifier(OnAccentLabel())
-                    .controlSize(.large)
+                    .buttonStyle(.fireflyPrimary)
                     .accessibilityHint("목표와 자료를 Anthropic으로 보내는 데 동의합니다.")
                 if hasLocalData || hasAccount {
                     Button(hasAccount ? "목표·기록과 익명 계정 삭제" : "이 기기의 목표와 기록 삭제", role: .destructive) {
                         confirmingDeletion = true
                     }
                     .disabled(deleting)
-                    .frame(minHeight: 44)
+                    .buttonStyle(.fireflyDestructive)
                 }
                 if deleting { ProgressView("삭제하는 중") }
                 if let deletionMessage {
@@ -69,15 +67,14 @@ struct AIConsentView: View {
                         .accessibilityFocused($deletionMessageFocused)
                 }
             }
-            .padding(24)
-            .frame(maxWidth: 560, alignment: .leading)
+            .padding(FireflySpacing.screenX)
+            .frame(maxWidth: FireflySpacing.contentMaxWidth, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(FireflyColor.night)
         .safeAreaInset(edge: .top, spacing: 0) {
-            Color.clear.frame(height: 0).background(Color(.systemGroupedBackground))
+            Color.clear.frame(height: 0).background(FireflyColor.night)
         }
-        .tint(.smallnextAccent)
         .alert(hasAccount ? "목표·기록과 익명 계정을 삭제할까요?" : "이 기기의 목표와 기록을 삭제할까요?",
                isPresented: $confirmingDeletion) {
             Button("삭제", role: .destructive) { Task { await delete() } }

@@ -10,6 +10,7 @@
 		00B432C73AA8BDD3A211E9E4 /* FeatureFlagsBundleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F69EB006835546EE382DA65E /* FeatureFlagsBundleTests.swift */; };
 		0C88E7DCF1E546EDF1AD735D /* UserServerAI.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEEFE074524634331CB3B0BC /* UserServerAI.swift */; };
 		1B64156CD1F912B5D8D9B9FB /* AIConsentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53A33D531E342C70C77855BE /* AIConsentTests.swift */; };
+		F1F1F1A10000000000000005 /* FireflyMathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F1F1A10000000000000006 /* FireflyMathTests.swift */; };
 		2EDB7F4AB73A23859070B5BC /* ScreenTimingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3975D918CC3E367877088F76 /* ScreenTimingTests.swift */; };
 		2FA2B0B084303CD0EEE1916F /* UserServerAITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1FB7FB815872124737BBD11 /* UserServerAITests.swift */; };
 		30A8576C772C36E2E2FC18A4 /* SmallnextApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF3E8B07B08AD16D7D946A22 /* SmallnextApp.swift */; };
@@ -29,6 +30,9 @@
 		C72DBDF74D8A955490D29FB9 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = C3D20393DB4C9132AA35E656 /* FirebaseCrashlytics */; };
 		F02449B4834E149702AE016B /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1150C4CB7EAB11488B1E454E /* ContentView.swift */; };
 		F224F8FC7FAD5CCDC4FCD8A1 /* CoreFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50528CC70F298B20C17329B6 /* CoreFlowView.swift */; };
+		F1F1F1A10000000000000001 /* FireflyTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F1F1A10000000000000002 /* FireflyTheme.swift */; };
+		F1F1F1A10000000000000003 /* FireflyJar.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F1F1A10000000000000004 /* FireflyJar.swift */; };
+		F1F1F1A10000000000000007 /* FireflyEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F1F1A10000000000000008 /* FireflyEffects.swift */; };
 		FA0B797F5754B485E6090D2A /* TurnstileAuthenticationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD7D94471284A7FC66F95BE7 /* TurnstileAuthenticationTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -61,7 +65,11 @@
 		3E93A4009080939BA076E576 /* SmallnextTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SmallnextTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		45CC86C08E79F4BD7F4B9088 /* Smallnext.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Smallnext.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		50528CC70F298B20C17329B6 /* CoreFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreFlowView.swift; sourceTree = "<group>"; };
+		F1F1F1A10000000000000002 /* FireflyTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FireflyTheme.swift; sourceTree = "<group>"; };
+		F1F1F1A10000000000000004 /* FireflyJar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FireflyJar.swift; sourceTree = "<group>"; };
+		F1F1F1A10000000000000008 /* FireflyEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FireflyEffects.swift; sourceTree = "<group>"; };
 		53A33D531E342C70C77855BE /* AIConsentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIConsentTests.swift; sourceTree = "<group>"; };
+		F1F1F1A10000000000000006 /* FireflyMathTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FireflyMathTests.swift; sourceTree = "<group>"; };
 		7086AD8DC988475B47492A97 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		913B89E90870C631E7623A67 /* SuggestionTimingMarker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionTimingMarker.swift; sourceTree = "<group>"; };
 		A1FB7FB815872124737BBD11 /* UserServerAITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserServerAITests.swift; sourceTree = "<group>"; };
@@ -115,6 +123,9 @@
 				A9774987195AEB92CCD82890 /* AIConsent.swift */,
 				1150C4CB7EAB11488B1E454E /* ContentView.swift */,
 				50528CC70F298B20C17329B6 /* CoreFlowView.swift */,
+				F1F1F1A10000000000000002 /* FireflyTheme.swift */,
+				F1F1F1A10000000000000004 /* FireflyJar.swift */,
+				F1F1F1A10000000000000008 /* FireflyEffects.swift */,
 				D404FD8D96A7865FE4901A10 /* CrashReporting.swift */,
 				23FF829BA7D4678913A15AE8 /* FirebaseClientConfiguration.swift */,
 				DF3E8B07B08AD16D7D946A22 /* SmallnextApp.swift */,
@@ -137,6 +148,7 @@
 			isa = PBXGroup;
 			children = (
 				53A33D531E342C70C77855BE /* AIConsentTests.swift */,
+				F1F1F1A10000000000000006 /* FireflyMathTests.swift */,
 				288EEEA59C7E1B88F7F39D8A /* CrashReportingTests.swift */,
 				F69EB006835546EE382DA65E /* FeatureFlagsBundleTests.swift */,
 				34ACD3C29C635C972AB64317 /* ReleaseAuthValidationTests.swift */,
@@ -359,6 +371,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				1B64156CD1F912B5D8D9B9FB /* AIConsentTests.swift in Sources */,
+				F1F1F1A10000000000000005 /* FireflyMathTests.swift in Sources */,
 				5CAD65A62B31DE1BA6FA24EB /* CrashReportingTests.swift in Sources */,
 				00B432C73AA8BDD3A211E9E4 /* FeatureFlagsBundleTests.swift in Sources */,
 				9C1D4954A3522A542337C631 /* ReleaseAuthValidationTests.swift in Sources */,
@@ -374,6 +387,9 @@
 				9F574FC324F4DB4BE41D779F /* AIConsent.swift in Sources */,
 				F02449B4834E149702AE016B /* ContentView.swift in Sources */,
 				F224F8FC7FAD5CCDC4FCD8A1 /* CoreFlowView.swift in Sources */,
+				F1F1F1A10000000000000001 /* FireflyTheme.swift in Sources */,
+				F1F1F1A10000000000000003 /* FireflyJar.swift in Sources */,
+				F1F1F1A10000000000000007 /* FireflyEffects.swift in Sources */,
 				7FC526E773F035A32359426D /* CrashReporting.swift in Sources */,
 				7A5BE289278F6095E7EF0BCF /* FirebaseClientConfiguration.swift in Sources */,
 				30A8576C772C36E2E2FC18A4 /* SmallnextApp.swift in Sources */,
