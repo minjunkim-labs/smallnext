@@ -204,6 +204,13 @@ struct CoreFlowView: View {
                 showingNotes = false
             }
             if newScreen == .goalInput { goalInputDraft = flow.goalInput }
+            // 진행 화면(현재 행동·다음 행동 대기·보류)을 떠나면(예: 같은 목표 중단) 연출을 끝내고 새 화면을 바로 알린다.
+            switch newScreen {
+            case .currentAction, .awaitingNextAction, .onHold: break
+            default:
+                completion = nil
+                heldAnnouncement = nil
+            }
             // 답 입력은 지금 보이는 질문에만 쓴다.
             restoreSuggestionDraft()
             // 되돌린 원래 행동을 벗어나면 보류 안내를 지운다.
