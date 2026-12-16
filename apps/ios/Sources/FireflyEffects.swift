@@ -2,12 +2,14 @@ import SwiftUI
 import UIKit
 
 /// 완료 연출 하나다. `completedBefore`는 누르기 전의 완료 수로, 병에 닿기 전까지 병은 이 수를 보인다.
-/// `reduced`는 연출을 시작할 때 읽은 모션 줄이기다. `text`는 사라진 행동 글의 자리다(`CoreFlowView.effectSpace` 기준).
+/// `reduced`는 연출을 시작할 때 읽은 모션 줄이기다(병이 숨어 있었어도 켠다). `text`는 사라진 행동 글의 자리다(`CoreFlowView.effectSpace` 기준).
+/// `jar`는 완료를 누른 순간 병이 보였는지다. 숨어 있었으면(큰 글꼴) 연출 중에도 병을 그리지 않는다.
 struct Completion: Equatable {
     let id = UUID()
     let text: CGRect?
     let completedBefore: Int
     let reduced: Bool
+    let jar: Bool
 }
 
 /// 더 작게 연출 하나다. 옛 행동 글 자리에서 불티가 흩어진다.
@@ -150,7 +152,7 @@ struct RemainingLight: View {
     }
 }
 
-/// 햅틱이다. 완료(병에 닿는 순간)는 성공 알림, 더 작게와 다음 행동 도착은 가벼운 충격이다(DESIGN 햅틱 표).
+/// 햅틱이다. 완료(누른 직후)는 성공 알림, 더 작게와 다음 행동 도착은 가벼운 충격이다(DESIGN 햅틱 표).
 /// 시스템 생성기를 써서 사용자의 햅틱 설정을 따른다. 실제 기기 확인 전의 시작값이다.
 @MainActor
 enum Haptics {
@@ -158,7 +160,7 @@ enum Haptics {
     static func light() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
 }
 
-/// 완료 직후에만 나오는 `하나 끝났어요.`다. `complete-text-delay` 뒤 페이드로 나오고, 모션 줄이기면 바로 보인다.
+/// 완료 직후에만 나오는 `하나 끝났어요.`다. 완료를 누르면 바로 페이드로 나오고, 모션 줄이기면 페이드 없이 보인다.
 struct CompletionText: View {
     let reduced: Bool
     @State private var shown = false
@@ -171,7 +173,6 @@ struct CompletionText: View {
             .opacity(reduced || shown ? 1 : 0)
             .task {
                 guard !reduced else { return }
-                try? await Task.sleep(for: .seconds(FireflyMotion.completeTextDelay))
                 withAnimation(.easeIn(duration: FireflyMotion.textFade)) { shown = true }
             }
     }
