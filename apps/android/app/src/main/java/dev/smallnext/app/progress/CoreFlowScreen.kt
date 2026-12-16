@@ -1410,7 +1410,8 @@ internal fun announcement(old: ProgressScreen, new: ProgressScreen, oldDeferred:
             is ProgressScreen.AwaitingNextAction -> add(waitingTitle(resources, new.problem))
             // 질문은 초점을 옮겨 읽힌다. iOS는 초점을 옮기지 않고 질문을 안내한다.
             is ProgressScreen.PreparingGoal -> if (new.problem != null || new.question == null) add(
-                new.problem?.let { problemDetail(resources, it) }
+                // 오류는 화면처럼 원인 뒤에 다음 행동을 붙여 읽는다.
+                new.problem?.let { problemTitle(resources, it) }
                     ?: resources.getString(if (new.completionCriteria == null) R.string.preparing_goal else R.string.check_completion_criteria),
             )
             // iOS와 같이 중단한 목표가 보이는 화면으로 바뀔 때마다 안내한다.

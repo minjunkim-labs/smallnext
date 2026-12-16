@@ -123,10 +123,19 @@ class SuggestionStatusScreenTest {
             SuggestionProblem.Failure(SuggestionFailure.FAILED) to "행동을 준비하지 못했어요.",
             SuggestionProblem.Failure(SuggestionFailure.TIMED_OUT) to "행동 제안 시간이 초과됐어요.",
             SuggestionProblem.Failure(SuggestionFailure.BUDGET_LIMIT) to "행동 제안 사용 한도에 도달했어요.",
-            SuggestionProblem.Failure(SuggestionFailure.UNAVAILABLE) to "지금은 행동 제안을 사용할 수 없어요.",
+            SuggestionProblem.Failure(SuggestionFailure.UNAVAILABLE) to "지금은 행동 제안을 받을 수 없어요.",
         )
         assertEquals(SuggestionFailure.entries.size + 3, expected.size)
         for ((problem, text) in expected) assertEquals(text, context.getString(problem.reason))
+        // 원인 아래 본문(다음 행동)도 iOS `hint(for:)`와 같다. 사용 한도는 본문이 없다.
+        val hints = mapOf(
+            SuggestionProblem.Failure(SuggestionFailure.CONNECTION_LOST) to "인터넷 연결을 확인한 뒤 다시 시도해 주세요.",
+            SuggestionProblem.Failure(SuggestionFailure.UNAVAILABLE) to "적어 둔 목표와 행동은 그대로 있어요. 잠시 뒤 다시 시도해 주세요.",
+            SuggestionProblem.Failure(SuggestionFailure.FAILED) to "다시 시도해 주세요.",
+            SuggestionProblem.Cancelled to "다시 시도해 주세요.",
+        )
+        for ((problem, text) in hints) assertEquals(text, context.getString(problem.hint!!))
+        assertEquals(null, SuggestionProblem.Failure(SuggestionFailure.BUDGET_LIMIT).hint)
     }
 
     // 대기 중 '취소'는 공급자까지 닿고 취소 문장을 안내한다. '다시 시도'는 다시 기다리는 상태를 안내한다.
@@ -140,10 +149,11 @@ class SuggestionStatusScreenTest {
         button("다시 시도").assertDoesNotExist()
         compose.onNode(hasContentDescription("다음 행동을 찾고 있어요.") and hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
         button("취소").assertHeightIsAtLeast(48.dp).performScrollTo().performClick()
-        waitForText("행동 제안을 취소했어요. 다시 시도해 주세요.")
+        waitForText("행동 제안을 취소했어요.")
         assertAnnounced("행동 제안을 취소했어요. 다시 시도해 주세요.")
-        // 오류는 대기 제목 대신 제목이 된다.
-        compose.onNode(hasText("행동 제안을 취소했어요. 다시 시도해 주세요.") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
+        // 원인은 대기 제목 대신 제목이 되고, 다음 행동은 제목이 아닌 본문이다.
+        compose.onNode(hasText("행동 제안을 취소했어요.") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
+        compose.onNode(hasText("다시 시도해 주세요.") and SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading)).assertExists()
         compose.onAllNodes(hasText("다음 행동을 찾고 있어요.")).assertCountEquals(0)
         runBlocking { flow.awaitSuggestion() }
         assertTrue(provider.cancelled)
@@ -167,9 +177,10 @@ class SuggestionStatusScreenTest {
         button("취소").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
 
         provider.release()
-        waitForText("연결이 끊겨 행동을 받지 못했어요. 다시 시도해 주세요.")
-        assertAnnounced("연결이 끊겨 행동을 받지 못했어요. 다시 시도해 주세요.")
-        assertFullyLaidOut("연결이 끊겨 행동을 받지 못했어요. 다시 시도해 주세요.")
+        waitForText("연결이 끊겨 행동을 받지 못했어요.")
+        assertAnnounced("연결이 끊겨 행동을 받지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.")
+        assertFullyLaidOut("연결이 끊겨 행동을 받지 못했어요.")
+        assertFullyLaidOut("인터넷 연결을 확인한 뒤 다시 시도해 주세요.")
         Thread.sleep(50)
         assertEquals(1, provider.requests.size)
 

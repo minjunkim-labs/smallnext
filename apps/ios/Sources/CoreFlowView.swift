@@ -1247,7 +1247,8 @@ struct CoreFlowView: View {
             case .noAction: messages.append("나중에 할 행동. 지금 할 수 있는 다른 행동이 없어요.")
             }
         case .preparingGoal(let question, let criteria, let problem):
-            messages.append(problem.map(reason(for:)) ?? question ?? (criteria == nil ? "목표를 정리하고 있어요." : "완료 조건을 확인해 주세요."))
+            // 오류는 화면처럼 원인 뒤에 다음 행동을 붙여 읽는다.
+            messages.append(problem.map { waitingTitle($0) } ?? question ?? (criteria == nil ? "목표를 정리하고 있어요." : "완료 조건을 확인해 주세요."))
         case .insufficientInfo:
             break // 제목으로 접근성 초점을 옮긴 뒤 본문과 돌아가기를 순서대로 읽는다.
         case .actionQuestion:
