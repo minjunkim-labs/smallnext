@@ -633,9 +633,11 @@ struct CoreFlowView: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, FireflySpacing.compact)
             }
-            // 화면은 평평하다. 카드 대신 선으로 나눈다.
+            // 화면은 평평하다. 카드 대신 항목 사이에만 선을 둔다(Android와 같음).
             ForEach(deferred) { action in
-                Rectangle().fill(FireflyColor.line).frame(height: 1).accessibilityHidden(true)
+                if action.id != deferred.first?.id {
+                    Rectangle().fill(FireflyColor.line).frame(height: 1).accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: FireflySpacing.command) {
                     Text(action.task)
                         .font(.body.weight(.semibold))
