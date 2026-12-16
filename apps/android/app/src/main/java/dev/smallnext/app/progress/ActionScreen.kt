@@ -55,7 +55,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -119,7 +118,6 @@ internal fun ActionContent(
                 card.task,
                 Modifier.fillMaxWidth().semantics { heading() }.reportBounds { anchors.text = it },
                 style = (if (quiet) FireflyType.actionQuiet else FireflyType.action).copy(
-                    lineBreak = LineBreak.Heading,
                     // 행동 글의 빛 번짐은 약하게 둔다. 남은 범위 안내가 함께 보일 때는 두지 않는다.
                     shadow = if (quiet) null else Shadow(FireflyColors.firefly.copy(alpha = .28f), blurRadius = 18f),
                 ),
