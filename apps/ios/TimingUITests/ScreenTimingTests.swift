@@ -1,3 +1,4 @@
+import Network
 import XCTest
 import CryptoKit
 
@@ -74,7 +75,7 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertTrue(app.buttons["목표"].waitForExistence(timeout: 10))
         newGoal(app)
         XCTAssertEqual(app.textFields["목표 한 문장"].value as? String, "정리하기")
-        app.buttons["목표 정리"].tap()
+        app.buttons["첫 행동 받기"].tap()
         let answer = app.textFields["목표 확인 질문 답"]
         XCTAssertTrue(answer.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["확인하고 시작"].exists)
@@ -173,7 +174,7 @@ final class ScreenTimingTests: XCTestCase {
         newGoal(app)
         app.textFields["목표 한 문장"].tap()
         app.textFields["목표 한 문장"].typeText("모의 책상 정리")
-        app.buttons["목표 정리"].tap()
+        app.buttons["첫 행동 받기"].tap()
         XCTAssertTrue(app.buttons["확인하고 시작"].waitForExistence(timeout: 10))
         XCTAssertEqual(markers(app).count, 0)
         attach(app, name: "OFF-goal-summary")
@@ -184,7 +185,7 @@ final class ScreenTimingTests: XCTestCase {
         observe(app, button: "더 작게", kind: "smaller", outcome: "action")
         observe(app, button: "더 작게", kind: "smaller", outcome: "question")
         observe(app, button: "완료", kind: "next_action", outcome: "failed")
-        XCTAssertTrue(app.staticTexts["행동을 준비하지 못했어요."].exists)
+        XCTAssertTrue(app.staticTexts["행동을 준비하지 못했어요. 다시 시도해 주세요."].exists)
     }
 
     func testDelayedNormalMockScreen() throws {
@@ -198,7 +199,7 @@ final class ScreenTimingTests: XCTestCase {
         newGoal(app)
         app.textFields["목표 한 문장"].tap()
         app.textFields["목표 한 문장"].typeText("35초 모의 펜 정리")
-        app.buttons["목표 정리"].tap()
+        app.buttons["첫 행동 받기"].tap()
         XCTAssertTrue(app.buttons["확인하고 시작"].waitForExistence(timeout: 10))
         app.terminate()
         app.launchArguments = ["-ios_core_flow", "YES", "-development_ai_url", url, "-suggestion_timing", "YES"]
@@ -236,7 +237,7 @@ final class ScreenTimingTests: XCTestCase {
         let goal = "정보 부족 안내 검증 \(UUID().uuidString)"
         app.textFields["목표 한 문장"].tap()
         app.textFields["목표 한 문장"].typeText(goal)
-        app.buttons["목표 정리"].tap()
+        app.buttons["첫 행동 받기"].tap()
         XCTAssertTrue(app.buttons["확인하고 시작"].waitForExistence(timeout: 10))
         app.buttons["확인하고 시작"].tap()
         let title = "지금은 새 행동을 제안하기 어려워요"
@@ -313,7 +314,7 @@ final class ScreenTimingTests: XCTestCase {
         newGoal(app)
         app.textFields["목표 한 문장"].tap()
         app.textFields["목표 한 문장"].typeText("정보 부족 안내 검증 \(UUID().uuidString)")
-        app.buttons["목표 정리"].tap()
+        app.buttons["첫 행동 받기"].tap()
         XCTAssertTrue(app.buttons["확인하고 시작"].waitForExistence(timeout: 10))
         app.buttons["확인하고 시작"].tap()
         let title = "지금은 새 행동을 제안하기 어려워요"
@@ -361,7 +362,7 @@ final class ScreenTimingTests: XCTestCase {
             let goal = "후속 질문 검증 \(kind) \(UUID().uuidString)"
             app.textFields["목표 한 문장"].tap()
             app.textFields["목표 한 문장"].typeText(goal)
-            app.buttons["목표 정리"].tap()
+            app.buttons["첫 행동 받기"].tap()
             XCTAssertTrue(app.buttons["확인하고 시작"].waitForExistence(timeout: 10))
             app.buttons["확인하고 시작"].tap()
             if kind != "first_action" {
@@ -450,7 +451,7 @@ final class ScreenTimingTests: XCTestCase {
             newGoal(app)
             app.textFields["목표 한 문장"].tap()
             app.textFields["목표 한 문장"].typeText(goal)
-            app.buttons["목표 정리"].tap()
+            app.buttons["첫 행동 받기"].tap()
             XCTAssertTrue(app.buttons["확인하고 시작"].waitForExistence(timeout: 10))
             app.buttons["확인하고 시작"].tap()
             XCTAssertTrue(app.buttons["새 정보 추가"].waitForExistence(timeout: 10))
@@ -509,7 +510,7 @@ final class ScreenTimingTests: XCTestCase {
         continueAfterFailure = false
         let app = localApp()
         newGoal(app)
-        for label in ["목표", "목표 정리"] { assertTouchTarget(app.buttons[label], label) }
+        for label in ["목표", "첫 행동 받기"] { assertTouchTarget(app.buttons[label], label) }
         startLocalGoal(app, goal: "터치 영역 확인 \(UUID().uuidString)", firstAction: "목표와 관련된 첫 자료 하나 열기")
         for label in ["목표", "설명·메모", "완료", "더 작게", "나중에"] { assertTouchTarget(app.buttons[label], label) }
         XCTAssertNotNil(attach(app, name: "local-core-firefly-action"))
@@ -597,6 +598,97 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["모든 행동 제안에 AI를 쓰므로 동의해야 시작할 수 있습니다. 동의 전에는 AI로 아무것도 보내지 않습니다. ‘목표’에서 언제든 동의를 철회할 수 있습니다."].exists)
         XCTAssertNotNil(attach(app, name: "consent-after-withdraw"))
         app.terminate()
+    }
+
+    /// 시작 경로: 목표 입력의 `첫 행동 받기` → 완료 조건 확인 → 대기 제목 `다음 행동을 찾고 있어요.`.
+    /// 취소·연결 문제에서는 대기 제목 대신 원인과 `다시 시도해 주세요.`가 제목이고 `다시 시도`가 있다.
+    func testStartPathTitlesWaitingAndErrors() {
+        continueAfterFailure = false
+        let app = localApp()
+        newGoal(app)
+        XCTAssertFalse(app.buttons["목표 정리"].exists)
+        assertTouchTarget(app.buttons["첫 행동 받기"], "첫 행동 받기")
+        let goal = "시작 경로 확인 \(UUID().uuidString)"
+        app.textFields["목표 한 문장"].tap()
+        app.textFields["목표 한 문장"].typeText(goal)
+        XCTAssertNotNil(attach(app, name: "start-goal-input"))
+        app.buttons["첫 행동 받기"].tap()
+        XCTAssertTrue(app.buttons["확인하고 시작"].waitForExistence(timeout: 10))
+        XCTAssertNotNil(attach(app, name: "start-completion-criteria"))
+        app.terminate()
+
+        // 응답하지 않는 주소(TEST-NET-1)로 대기 화면을 붙잡는다.
+        app.launchArguments = ["-ios_core_flow", "YES", "-user_server_ai", "NO", "-suggestion_timing", "NO",
+                               "-development_ai_url", "http://192.0.2.1:9"]
+        app.launch()
+        XCTAssertTrue(app.buttons["확인하고 시작"].waitForExistence(timeout: 10))
+        app.buttons["확인하고 시작"].tap()
+        let waiting = "다음 행동을 찾고 있어요."
+        XCTAssertTrue(app.staticTexts[waiting].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["첫 행동을 준비하고 있어요."].exists)
+        assertTouchTarget(app.buttons["취소"], "취소")
+        XCTAssertNotNil(attach(app, name: "start-waiting"))
+        app.buttons["취소"].tap()
+        let cancelled = "행동 제안을 취소했어요. 다시 시도해 주세요."
+        XCTAssertTrue(app.staticTexts[cancelled].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts[waiting].exists)
+        assertTouchTarget(app.buttons["다시 시도"], "다시 시도")
+        app.terminate()
+
+        // 닫힌 포트는 연결 문제다.
+        app.launchArguments = ["-ios_core_flow", "YES", "-user_server_ai", "NO", "-suggestion_timing", "NO",
+                               "-development_ai_url", "http://127.0.0.1:9"]
+        app.launch()
+        XCTAssertTrue(app.buttons["다시 시도"].waitForExistence(timeout: 10))
+        app.buttons["다시 시도"].tap()
+        let connection = "연결이 끊겨 행동을 받지 못했어요. 다시 시도해 주세요."
+        XCTAssertTrue(app.staticTexts[connection].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts[waiting].exists)
+        XCTAssertFalse(app.buttons["취소"].exists)
+        assertTouchTarget(app.buttons["다시 시도"], "다시 시도")
+        XCTAssertNotNil(attach(app, name: "start-connection-error"))
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = "start-connection-error-accessibility-tree"
+        tree.lifetime = .keepAlways
+        add(tree)
+        app.terminate()
+
+        // Debug 공급자로 돌아오면 다시 시도로 첫 행동을 받는다.
+        app.launchArguments = ["-ios_core_flow", "YES", "-user_server_ai", "NO", "-suggestion_timing", "NO"]
+        app.launch()
+        XCTAssertTrue(app.buttons["다시 시도"].waitForExistence(timeout: 10))
+        app.buttons["다시 시도"].tap()
+        XCTAssertTrue(app.staticTexts["목표와 관련된 첫 자료 하나 열기"].waitForExistence(timeout: 10))
+    }
+
+    /// 사용 한도(HTTP 429)는 바로 다시 해도 풀리지 않는다. 제목은 다시 채워지는 때를 알리고 `다시 시도해 주세요.`를 붙이지 않으며 버튼은 `행동 제안 받기`다.
+    func testBudgetLimitTellsWhenItRefillsWithoutRetryWording() throws {
+        continueAfterFailure = false
+        let server = try StatusServer(status: 429)
+        defer { server.stop() }
+        let app = localApp()
+        newGoal(app)
+        app.textFields["목표 한 문장"].tap()
+        app.textFields["목표 한 문장"].typeText("사용 한도 확인 \(UUID().uuidString)")
+        app.buttons["첫 행동 받기"].tap()
+        XCTAssertTrue(app.buttons["확인하고 시작"].waitForExistence(timeout: 10))
+        app.terminate()
+
+        app.launchArguments = ["-ios_core_flow", "YES", "-user_server_ai", "NO", "-suggestion_timing", "NO",
+                               "-development_ai_url", "http://127.0.0.1:\(server.port)"]
+        app.launch()
+        XCTAssertTrue(app.buttons["확인하고 시작"].waitForExistence(timeout: 10))
+        app.buttons["확인하고 시작"].tap()
+        let notice = "행동 제안 사용 한도에 도달했어요. 한도가 다시 채워지면 이어서 받을 수 있어요."
+        XCTAssertTrue(app.staticTexts[notice].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "다시 시도해 주세요")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["다시 시도"].exists)
+        assertTouchTarget(app.buttons["행동 제안 받기"], "행동 제안 받기")
+        XCTAssertNotNil(attach(app, name: "start-budget-limit"))
+        // 누를 때만 다시 요청한다. 한도가 그대로면 같은 안내가 다시 나온다.
+        app.buttons["행동 제안 받기"].tap()
+        XCTAssertTrue(app.staticTexts[notice].waitForExistence(timeout: 20))
+        XCTAssertGreaterThanOrEqual(server.requests, 2)
     }
 
     /// 실행 화면: 머리줄 `목표`·`N개 완료`, `약 N분`·`끝나면:`, 막대 `완료`·`더 작게`·`나중에`, 글 아래 `되돌리기`, `설명·메모` 시트.
@@ -751,7 +843,7 @@ final class ScreenTimingTests: XCTestCase {
         newGoal(app)
         app.textFields["목표 한 문장"].tap()
         app.textFields["목표 한 문장"].typeText(goal)
-        app.buttons["목표 정리"].tap()
+        app.buttons["첫 행동 받기"].tap()
         XCTAssertTrue(app.buttons["확인하고 시작"].waitForExistence(timeout: 10))
         app.buttons["확인하고 시작"].tap()
         XCTAssertTrue(app.staticTexts[firstAction].waitForExistence(timeout: 10))
@@ -867,4 +959,45 @@ final class ScreenTimingTests: XCTestCase {
         add(attachment)
         return SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined()
     }
+}
+
+/// 모든 요청에 같은 HTTP 상태로 답하는 로컬 서버다. 모의 서버 없이 사용 한도(429) 화면을 만든다.
+private final class StatusServer: @unchecked Sendable {
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        func add() { lock.withLock { value += 1 } }
+        var current: Int { lock.withLock { value } }
+    }
+
+    private let listener: NWListener
+    private let counter: Counter
+    let port: UInt16
+    var requests: Int { counter.current }
+
+    init(status: Int) throws {
+        let listener = try NWListener(using: .tcp, on: .any)
+        let counter = Counter()
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { _, _, _, _ in
+                counter.add()
+                let body = "{}"
+                let response = "HTTP/1.1 \(status) Status\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+                connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        listener.start(queue: .global())
+        guard ready.wait(timeout: .now() + 5) == .success, let port = listener.port?.rawValue else {
+            listener.cancel()
+            throw URLError(.cannotConnectToHost)
+        }
+        self.listener = listener
+        self.counter = counter
+        self.port = port
+    }
+
+    func stop() { listener.cancel() }
 }
