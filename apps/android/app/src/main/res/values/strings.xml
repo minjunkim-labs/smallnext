@@ -35,7 +35,7 @@
     <string name="problem_title">%1$s 다시 시도해 주세요.</string>
     <string name="retry">다시 시도</string>
     <!-- 사용 한도는 바로 다시 해도 풀리지 않는다. '다시 시도' 대신 쓴다. -->
-    <string name="budget_limit_notice">행동 제안 사용 한도에 도달했어요. 한도는 하루 단위로 다시 채워져요.</string>
+    <string name="budget_limit_notice">행동 제안 사용 한도에 도달했어요. 한도가 다시 채워지면 이어서 받을 수 있어요.</string>
     <string name="request_suggestion">행동 제안 받기</string>
     <string name="cancel">취소</string>
     <string name="estimated_minutes">약 %1$d분</string>
