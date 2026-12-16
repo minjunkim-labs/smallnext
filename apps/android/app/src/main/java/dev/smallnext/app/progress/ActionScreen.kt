@@ -384,7 +384,7 @@ private fun RemainingLight() {
 }
 
 /**
- * 완료 직후의 화면이다. 행동 글 자리에 `하나 끝났어요.`가 [FireflyMotion.COMPLETE_TEXT_DELAY_MILLIS] 뒤 페이드로 나온다.
+ * 완료 직후의 화면이다. 행동 글 자리에 `하나 끝났어요.`가 바로 페이드로 나온다. 병이 숨어 있었으면 병 없이 문구만 보인다.
  * 병은 불티가 닿기 전까지 누르기 전의 수를, 닿은 뒤([arrived])에는 하나 더한 수를 보인다.
  * 모션 줄이기에서는 문구가 바로 보이고 병에 새 점이 바로 나타난다.
  */
@@ -392,12 +392,12 @@ private fun RemainingLight() {
 internal fun CompletionStage(completion: Completion, arrived: Boolean, availableHeight: Dp, reduceMotion: Boolean, anchors: EffectAnchors) {
     val alpha = remember(completion) { Animatable(if (reduceMotion) 1f else 0f) }
     LaunchedEffect(completion) {
-        if (!reduceMotion) alpha.animateTo(1f, tween(FireflyMotion.TEXT_FADE_MILLIS, delayMillis = FireflyMotion.COMPLETE_TEXT_DELAY_MILLIS))
+        if (!reduceMotion) alpha.animateTo(1f, tween(FireflyMotion.TEXT_FADE_MILLIS))
     }
     val count = completion.completedBefore + if (arrived) 1 else 0
     // 상한을 넘긴 완료는 보이는 수가 그대로이고 병 안의 무리가 한 번 함께 반짝인다.
     val sparkle = arrived && completion.completedBefore >= FireflyMotion.JAR_CAP
-    JarAbove(availableHeight, jar = { FireflyJar(count, reduceMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }, rise = false, sparkle = sparkle) }) {
+    val text = @Composable {
         Text(
             stringResource(R.string.completion_done),
             Modifier.fillMaxWidth().graphicsLayer { this.alpha = alpha.value },
@@ -405,4 +405,6 @@ internal fun CompletionStage(completion: Completion, arrived: Boolean, available
             color = FireflyColors.ink,
         )
     }
+    if (!completion.jar) return text()
+    JarAbove(availableHeight, jar = { FireflyJar(count, reduceMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }, rise = false, sparkle = sparkle) }, text)
 }
