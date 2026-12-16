@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -107,6 +108,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -1037,9 +1040,11 @@ private fun GoalInputContent(saved: GoalInput, save: (GoalInput) -> Unit, prepar
             GoalField(R.string.goal_deadline_label, deadline)
             GoalField(R.string.goal_current_state_label, currentState)
             GoalField(R.string.goal_blocker_label, blocker)
-            GoalField(R.string.goal_material_links_label, materialLinks)
+            // 링크는 한 줄에 하나라 Enter는 줄바꿈으로 둔다.
+            GoalField(R.string.goal_material_links_label, materialLinks, KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
             GoalField(R.string.goal_material_excerpt_label, materialExcerpt)
-            GoalField(R.string.goal_available_minutes_label, availableMinutes)
+            // 분은 숫자 하나라 Enter 대신 키보드를 닫는 완료 키를 둔다.
+            GoalField(R.string.goal_available_minutes_label, availableMinutes, KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done))
             Text(stringResource(R.string.goal_material_notice), style = MaterialTheme.typography.bodySmall)
         }
         CommandButton(R.string.prepare_goal, enabled = statement.text.isNotBlank()) { prepare(read()) }
@@ -1093,20 +1098,28 @@ internal fun <T> AutosaveChanges(stored: T, read: () -> T, save: (T) -> Unit) {
 }
 
 @Composable
-private fun GoalField(@StringRes label: Int, state: TextFieldState) = LabeledField(stringResource(label), state)
+private fun GoalField(@StringRes label: Int, state: TextFieldState, keyboardOptions: KeyboardOptions = KeyboardOptions.Default) =
+    LabeledField(stringResource(label), state, keyboardOptions = keyboardOptions)
 
 /**
  * 레이블을 입력란 위에 둔다(iOS `goalField`). 떠 있는 레이블은 큰 글꼴에서 테두리와 겹친다.
  * 레이블 위치는 `TextFieldState` 입력란만 정할 수 있다. 레이블은 입력란의 이름으로 읽히고 입력한 글자는 그대로 읽힌다.
  */
 @Composable
-internal fun LabeledField(label: String, state: TextFieldState, modifier: Modifier = Modifier, placeholder: String? = null) {
+internal fun LabeledField(
+    label: String,
+    state: TextFieldState,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+) {
     OutlinedTextField(
         state,
         Modifier.fillMaxWidth().then(modifier),
         labelPosition = TextFieldLabelPosition.Above(),
         label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } },
+        keyboardOptions = keyboardOptions,
     )
 }
 
