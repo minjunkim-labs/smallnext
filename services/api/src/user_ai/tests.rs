@@ -223,7 +223,7 @@ impl Fixture {
             .connect(&url)
             .await
             .unwrap();
-        sqlx::query(&format!("CREATE SCHEMA {schema}"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
             .execute(&admin)
             .await
             .unwrap();
@@ -251,9 +251,9 @@ impl Fixture {
                 .await
                 .unwrap();
         }
-        sqlx::query(&format!("CREATE OR REPLACE FUNCTION smallnext_session_active(user_id TEXT,session_id TEXT) RETURNS BOOLEAN LANGUAGE SQL SECURITY INVOKER SET search_path = '' AS 'SELECT EXISTS(SELECT 1 FROM {schema}.fixture_sessions WHERE user_id = $1 AND active AND $2 = ''{SESSION}'')'"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE OR REPLACE FUNCTION smallnext_session_active(user_id TEXT,session_id TEXT) RETURNS BOOLEAN LANGUAGE SQL SECURITY INVOKER SET search_path = '' AS 'SELECT EXISTS(SELECT 1 FROM {schema}.fixture_sessions WHERE user_id = $1 AND active AND $2 = ''{SESSION}'')'")))
             .execute(&database).await.unwrap();
-        sqlx::query(&format!("CREATE OR REPLACE FUNCTION smallnext_delete_anonymous_user(user_id TEXT) RETURNS BOOLEAN LANGUAGE SQL SECURITY INVOKER SET search_path = '' AS 'WITH removed AS (DELETE FROM {schema}.fixture_sessions WHERE user_id = $1 RETURNING 1) SELECT EXISTS(SELECT 1 FROM removed)'"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE OR REPLACE FUNCTION smallnext_delete_anonymous_user(user_id TEXT) RETURNS BOOLEAN LANGUAGE SQL SECURITY INVOKER SET search_path = '' AS 'WITH removed AS (DELETE FROM {schema}.fixture_sessions WHERE user_id = $1 RETURNING 1) SELECT EXISTS(SELECT 1 FROM removed)'")))
             .execute(&database).await.unwrap();
         let upstream = Router::new()
             .route(
@@ -363,10 +363,13 @@ impl Fixture {
         self.server.abort();
         drop(self.app);
         self.database.close().await;
-        sqlx::query(&format!("DROP SCHEMA {} CASCADE", self.schema))
-            .execute(&self.admin)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP SCHEMA {} CASCADE",
+            self.schema
+        )))
+        .execute(&self.admin)
+        .await
+        .unwrap();
         self.admin.close().await;
     }
 }
@@ -1250,7 +1253,7 @@ async fn wrong_project_signature_algorithm_expiry_and_subject_never_authorize() 
     let jwt = jsonwebtoken::encode(
         &head,
         &baseline,
-        &jsonwebtoken::EncodingKey::from_secret(b"not-an-RSA-key"),
+        &jsonwebtoken::EncodingKey::from_secret(b"not-an-RSA-key").unwrap(),
     )
     .unwrap();
     let response = app

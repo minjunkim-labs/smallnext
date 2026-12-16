@@ -29,6 +29,8 @@ import dev.smallnext.app.progress.ServerAISettings
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 시작 화면(Theme.Smallnext.Launch)이 끝나면 앱 테마로 돌아간다.
+        setTheme(R.style.Theme_Smallnext)
         super.onCreate(savedInstanceState)
         val flags = FeatureFlags.forLaunch(this, intent)
         CrashReporting.start(this, flags.crashReporting, intent)
