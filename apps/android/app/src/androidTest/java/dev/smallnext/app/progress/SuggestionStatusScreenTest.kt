@@ -180,6 +180,31 @@ class SuggestionStatusScreenTest {
         assertEquals(2, provider.requests.size)
     }
 
+    // 사용 한도(#487): '다시 시도'를 쓰지 않고 한도가 다시 채워지는 때를 알린다. '행동 제안 받기'는 누를 때만 다시 요청한다.
+    @Test
+    fun budgetLimitTellsWhenItRefillsWithoutRetryWording() {
+        val failure = Result.failure<SuggestionCandidate>(SuggestionException(SuggestionFailure.BUDGET_LIMIT))
+        val provider = ScriptedProvider(listOf(failure, Result.success(Action(first))), gated = true)
+        val flow = awaitingFirstAction(provider)
+        show(flow, fontScale = 2f)
+        waitForText("다음 행동을 찾고 있어요.")
+        provider.release()
+        val notice = "행동 제안 사용 한도에 도달했어요. 한도는 하루 단위로 다시 채워져요."
+        waitForText(notice)
+        assertAnnounced(notice)
+        assertFullyLaidOut(notice)
+        compose.onNode(hasText(notice) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
+        compose.onAllNodes(hasText("다시 시도", substring = true)).assertCountEquals(0)
+        Thread.sleep(50)
+        assertEquals(1, provider.requests.size)
+
+        button("행동 제안 받기").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        waitForText("다음 행동을 찾고 있어요.")
+        provider.release()
+        waitForText(first.task)
+        assertEquals(2, provider.requests.size)
+    }
+
     // 화면 회전처럼 Activity를 다시 만들어도 대기 요청은 취소되거나 다시 전송되지 않는다.
     @Test
     fun recreatingActivityKeepsPendingSuggestion() {
