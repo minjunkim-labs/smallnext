@@ -1,3 +1,4 @@
+import Network
 import XCTest
 import CryptoKit
 
@@ -705,6 +706,36 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertNotNil(attach(app, name: "state-stopped-goal"))
     }
 
+    /// 사용 한도(HTTP 429)는 바로 다시 해도 풀리지 않는다. 제목은 다시 채워지는 때를 알리고 `다시 시도해 주세요.`를 붙이지 않으며 버튼은 `행동 제안 받기`다.
+    func testBudgetLimitTellsWhenItRefillsWithoutRetryWording() throws {
+        continueAfterFailure = false
+        let server = try StatusServer(status: 429)
+        defer { server.stop() }
+        let app = localApp()
+        newGoal(app)
+        app.textFields["목표 한 문장"].tap()
+        app.textFields["목표 한 문장"].typeText("사용 한도 확인 \(UUID().uuidString)")
+        app.buttons["첫 행동 받기"].tap()
+        XCTAssertTrue(app.buttons["확인하고 시작"].waitForExistence(timeout: 10))
+        app.terminate()
+
+        app.launchArguments = ["-ios_core_flow", "YES", "-user_server_ai", "NO", "-suggestion_timing", "NO",
+                               "-development_ai_url", "http://127.0.0.1:\(server.port)"]
+        app.launch()
+        XCTAssertTrue(app.buttons["확인하고 시작"].waitForExistence(timeout: 10))
+        app.buttons["확인하고 시작"].tap()
+        let notice = "행동 제안 사용 한도에 도달했어요. 한도가 다시 채워지면 이어서 받을 수 있어요."
+        XCTAssertTrue(app.staticTexts[notice].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "다시 시도해 주세요")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["다시 시도"].exists)
+        assertTouchTarget(app.buttons["행동 제안 받기"], "행동 제안 받기")
+        XCTAssertNotNil(attach(app, name: "start-budget-limit"))
+        // 누를 때만 다시 요청한다. 한도가 그대로면 같은 안내가 다시 나온다.
+        app.buttons["행동 제안 받기"].tap()
+        XCTAssertTrue(app.staticTexts[notice].waitForExistence(timeout: 20))
+        XCTAssertGreaterThanOrEqual(server.requests, 2)
+    }
+
     /// 실행 화면: 머리줄 `목표`·`N개 완료`, `약 N분`·`끝나면:`, 막대 `완료`·`더 작게`·`나중에`, 글 아래 `되돌리기`, `설명·메모` 시트.
     func testLocalCoreFlowActionScreenCompletesSplitsUndoesDefersAndOpensNotes() {
         continueAfterFailure = false
@@ -935,4 +966,45 @@ final class ScreenTimingTests: XCTestCase {
         add(attachment)
         return SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined()
     }
+}
+
+/// 모든 요청에 같은 HTTP 상태로 답하는 로컬 서버다. 모의 서버 없이 사용 한도(429) 화면을 만든다.
+private final class StatusServer: @unchecked Sendable {
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        func add() { lock.withLock { value += 1 } }
+        var current: Int { lock.withLock { value } }
+    }
+
+    private let listener: NWListener
+    private let counter: Counter
+    let port: UInt16
+    var requests: Int { counter.current }
+
+    init(status: Int) throws {
+        let listener = try NWListener(using: .tcp, on: .any)
+        let counter = Counter()
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { _, _, _, _ in
+                counter.add()
+                let body = "{}"
+                let response = "HTTP/1.1 \(status) Status\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+                connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        listener.start(queue: .global())
+        guard ready.wait(timeout: .now() + 5) == .success, let port = listener.port?.rawValue else {
+            listener.cancel()
+            throw URLError(.cannotConnectToHost)
+        }
+        self.listener = listener
+        self.counter = counter
+        self.port = port
+    }
+
+    func stop() { listener.cancel() }
 }

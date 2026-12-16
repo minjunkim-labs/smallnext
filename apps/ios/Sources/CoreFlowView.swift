@@ -937,7 +937,7 @@ struct CoreFlowView: View {
         if let problem {
             Text(reason(for: problem))
                 .font(.body)
-            commandButton("다시 시도") {
+            commandButton(retryLabel(problem)) {
                 try flow.retrySuggestion()
             }
         } else {
@@ -959,8 +959,8 @@ struct CoreFlowView: View {
                 .fireflyFont(.screenTitle)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if problem != nil {
-                commandButton("다시 시도") { try flow.retrySuggestion() }
+            if let problem {
+                commandButton(retryLabel(problem)) { try flow.retrySuggestion() }
             } else {
                 WaitingFirefly()
                 // 진행 표시만으로 상태를 알리지 않는다. 제목과 같은 문장을 진행 표시의 이름으로도 붙인다.
@@ -972,7 +972,17 @@ struct CoreFlowView: View {
 
     /// 대기 화면의 제목이다. 오류는 사과하지 않고 원인 뒤에 다음 행동을 붙인다.
     private func waitingTitle(_ problem: SuggestionProblem?) -> String {
-        problem.map { "\(reason(for: $0)) 다시 시도해 주세요." } ?? "다음 행동을 찾고 있어요."
+        problem.map { isBudgetLimit($0) ? reason(for: $0) : "\(reason(for: $0)) 다시 시도해 주세요." } ?? "다음 행동을 찾고 있어요."
+    }
+
+    /// 사용 한도는 바로 다시 해도 풀리지 않는다. 이때만 `다시 시도` 대신 다시 채워지는 때와 요청 버튼을 보인다.
+    private func isBudgetLimit(_ problem: SuggestionProblem) -> Bool {
+        if case .failure(.budgetLimit) = problem { return true }
+        return false
+    }
+
+    private func retryLabel(_ problem: SuggestionProblem) -> String {
+        isBudgetLimit(problem) ? "행동 제안 받기" : "다시 시도"
     }
 
     @ViewBuilder
@@ -1093,7 +1103,7 @@ struct CoreFlowView: View {
             case .timedOut:
                 "행동 제안 시간이 초과됐어요."
             case .budgetLimit:
-                "행동 제안 사용 한도에 도달했어요."
+                "행동 제안 사용 한도에 도달했어요. 한도가 다시 채워지면 이어서 받을 수 있어요."
             case .unavailable:
                 "지금은 행동 제안을 사용할 수 없어요."
             }
