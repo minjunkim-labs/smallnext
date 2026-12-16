@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  메이슨 병과 반딧불이 한 점이다(아이콘 시안 1번, 1024 캔버스 그대로).
+  108dp 적응형 층 전체가 1024이고 안전 영역(지름 66dp)은 반지름 312.9다. 가장 먼 점(병 바닥 모서리 바깥)이 중심에서 약 293이라 72/108 잘림과 원형 마스크에서 잘리지 않는다.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <path android:pathData="M560,600m-176.8,0a176.8,176.8 0,1 1,353.6 0a176.8,176.8 0,1 1,-353.6 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="560"
+                android:centerY="600"
+                android:gradientRadius="176.8">
+                <item android:offset="0" android:color="#8CFFD84D" />
+                <item android:offset="0.45" android:color="#2EFFD84D" />
+                <item android:offset="1" android:color="#00FFD84D" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="@color/icon_jar"
+        android:pathData="M406,252H618A26,26 0,0 1,644 278V314A26,26 0,0 1,618 340H406A26,26 0,0 1,380 314V278A26,26 0,0 1,406 252Z" />
+    <path
+        android:strokeColor="@color/icon_jar"
+        android:strokeWidth="56"
+        android:pathData="M428,380H596A84,84 0,0 1,680 464V672A84,84 0,0 1,596 756H428A84,84 0,0 1,344 672V464A84,84 0,0 1,428 380Z" />
+    <path
+        android:fillColor="@color/icon_firefly"
+        android:pathData="M560,600m-52,0a52,52 0,1 1,104 0a52,52 0,1 1,-104 0" />
+</vector>
