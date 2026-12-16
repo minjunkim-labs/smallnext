@@ -390,7 +390,10 @@ internal fun CoreFlowScreen(
     // 답 입력은 높아서 본문에 둔다. 질문이 나타나면 고정을 풀고 질문으로 스크롤한다.
     val asking = (screen as? ProgressScreen.CurrentAction)?.smaller is SmallerStatus.Question
     // 완료 연출 동안에는 다음 화면이 오기 전이라도 막대를 그 자리에 둔다(누를 수 없음).
-    val pinned = (screen is ProgressScreen.CurrentAction || completion != null) && !largeText && !compactHeight && !asking
+    // 화면 값이 바뀐 뒤 위 효과가 `completion`을 정하기 전까지는 직전 화면(`shown`)으로 본다. 그 틈에 고정을 풀면
+    // 나가는 행동 화면이 본문 명령을 그려 병이 숨고, 완료 연출이 병 없이 시작된다.
+    val pinned = (screen is ProgressScreen.CurrentAction || shown is ProgressScreen.CurrentAction || completion != null) &&
+        !largeText && !compactHeight && !asking
     val scroll = rememberScrollState()
     val currentCardId = (screen as? ProgressScreen.CurrentAction)?.card?.id
     // 누른 카드의 ID를 넘겨 그사이 바뀐 카드에는 실행하지 않는다.
