@@ -189,7 +189,7 @@ class SuggestionStatusScreenTest {
         show(flow, fontScale = 2f)
         waitForText("다음 행동을 찾고 있어요.")
         provider.release()
-        val notice = "행동 제안 사용 한도에 도달했어요. 한도는 하루 단위로 다시 채워져요."
+        val notice = "행동 제안 사용 한도에 도달했어요. 한도가 다시 채워지면 이어서 받을 수 있어요."
         waitForText(notice)
         assertAnnounced(notice)
         assertFullyLaidOut(notice)
