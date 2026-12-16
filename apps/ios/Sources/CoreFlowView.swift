@@ -296,7 +296,7 @@ struct CoreFlowView: View {
                     }
                     .padding(.top, FireflySpacing.command)
                 }
-                commandButton("목표 정리") { try flow.prepareGoal() }
+                commandButton("첫 행동 받기") { try flow.prepareGoal() }
                 .disabled(trimmedGoal.isEmpty)
             }
         case .insufficientInfo(let notice, let isPrevious):
@@ -356,22 +356,13 @@ struct CoreFlowView: View {
                     .accessibilityHint("목표로 돌아갑니다. 작성 중인 답은 보존합니다.")
             }
         case .awaitingFirstAction(_, let problem):
-            VStack(alignment: .leading, spacing: FireflySpacing.content) {
-                if problem == nil { WaitingFirefly() }
-                suggestionStatus("첫 행동을 준비하고 있어요.", problem: problem)
-            }
+            waitingStatus(problem)
         case .currentAction(let card, let smaller):
             actionScreen(card, smaller: smaller)
                 .id(card.id)
                 .transition(.opacity)
         case .awaitingNextAction(let problem):
-            VStack(alignment: .leading, spacing: FireflySpacing.content) {
-                Text("다음 행동 대기")
-                    .fireflyFont(.screenTitle)
-                    .accessibilityAddTraits(.isHeader)
-                if problem == nil { WaitingFirefly() }
-                suggestionStatus("다음 행동을 준비하고 있어요.", problem: problem)
-            }
+            waitingStatus(problem)
         case .onHold(let deferred, let status):
             onHold(deferred, status: status)
         }
@@ -619,15 +610,15 @@ struct CoreFlowView: View {
     /// 대체 행동을 기다리거나 받지 못한 상태와 `나중에 할 행동` 목록을 보여준다. 각 행동은 `다시 시작`할 수 있다.
     private func onHold(_ deferred: [ActionCard], status: HoldStatus) -> some View {
         VStack(alignment: .leading, spacing: FireflySpacing.content) {
-            Text(status == .noAction ? "보류 중" : "다음 행동 대기")
-                .fireflyFont(.screenTitle)
-                .accessibilityAddTraits(.isHeader)
             switch status {
             case .waiting:
-                suggestionStatus("다음 행동을 준비하고 있어요.", problem: nil)
+                waitingStatus(nil)
             case .problem(let problem):
-                suggestionStatus("다음 행동을 준비하고 있어요.", problem: problem)
+                waitingStatus(problem)
             case .noAction:
+                Text("보류 중")
+                    .fireflyFont(.screenTitle)
+                    .accessibilityAddTraits(.isHeader)
                 Text("지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.")
                     .font(.body)
                     .fixedSize(horizontal: false, vertical: true)
@@ -958,6 +949,30 @@ struct CoreFlowView: View {
         }
     }
 
+    /// 행동을 기다리는 화면의 제목과 상태다. 기다리면 제목 `다음 행동을 찾고 있어요.`와 헤매는 반딧불이, 같은 문장을 이름으로 단 진행 표시, `취소`가 보인다.
+    /// 제안 실패·연결 문제가 있으면 대기 제목을 쓰지 않고 원인과 다음 행동을 제목으로 둔다. 그 아래에 `다시 시도`가 온다.
+    private func waitingStatus(_ problem: SuggestionProblem?) -> some View {
+        VStack(alignment: .leading, spacing: FireflySpacing.content) {
+            Text(waitingTitle(problem))
+                .fireflyFont(.screenTitle)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if problem != nil {
+                commandButton("다시 시도") { try flow.retrySuggestion() }
+            } else {
+                WaitingFirefly()
+                // 진행 표시만으로 상태를 알리지 않는다. 제목과 같은 문장을 진행 표시의 이름으로도 붙인다.
+                ProgressView().accessibilityLabel(waitingTitle(nil))
+                commandButton("취소", prominent: false) { try flow.cancelSuggestion() }
+            }
+        }
+    }
+
+    /// 대기 화면의 제목이다. 오류는 사과하지 않고 원인 뒤에 다음 행동을 붙인다.
+    private func waitingTitle(_ problem: SuggestionProblem?) -> String {
+        problem.map { "\(reason(for: $0)) 다시 시도해 주세요." } ?? "다음 행동을 찾고 있어요."
+    }
+
     @ViewBuilder
     private func resultSection(_ title: String, results: [ActionResult]) -> some View {
         if !results.isEmpty {
@@ -1160,17 +1175,18 @@ struct CoreFlowView: View {
                 messages.append("나중에 할 행동을 다시 시작했어요. 하던 행동은 나중에 할 행동으로 옮겼어요.")
             }
             messages.append("지금 할 행동: \(card.task)")
+        // 대기 화면은 제목과 같은 문장을 읽는다.
         case .awaitingFirstAction(_, let problem):
-            messages.append(problem.map(reason(for:)) ?? "첫 행동을 준비하고 있어요.")
+            messages.append(waitingTitle(problem))
         case .awaitingNextAction(let problem):
-            messages.append(problem.map(reason(for:)) ?? "다음 행동을 준비하고 있어요.")
+            messages.append(waitingTitle(problem))
         case .onHold(let deferred, let status):
             if let oldCard {
                 messages.append(deferred.contains(where: { $0.id == oldCard.id }) ? "나중에 할 행동으로 옮겼어요." : "행동을 완료했어요.")
             }
             switch status {
-            case .waiting: messages.append("다음 행동을 준비하고 있어요.")
-            case .problem(let problem): messages.append(reason(for: problem))
+            case .waiting: messages.append(waitingTitle(nil))
+            case .problem(let problem): messages.append(waitingTitle(problem))
             case .noAction: messages.append("나중에 할 행동. 지금 할 수 있는 다른 행동이 없어요.")
             }
         case .preparingGoal(let question, let criteria, let problem):
