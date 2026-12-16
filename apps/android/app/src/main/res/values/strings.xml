@@ -70,7 +70,7 @@
 
     <!-- 나중에·보류 중·다시 시작(#354, #486) -->
     <string name="defer">나중에</string>
-    <string name="on_hold_title">보류 중</string>
+    <string name="on_hold_title">나중에 할 행동</string>
     <string name="on_hold_no_action">지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.</string>
     <string name="find_another_action">다른 행동 다시 찾기</string>
     <string name="deferred_actions">나중에 할 행동</string>
@@ -79,7 +79,7 @@
     <string name="resume_label">다시 시작: %1$s</string>
     <string name="resume_moves_current">다시 시작하면 하던 행동은 나중에 할 행동으로 옮겨요.</string>
     <string name="announce_deferred">나중에 할 행동으로 옮겼어요.</string>
-    <string name="announce_on_hold">보류 중. 지금 할 수 있는 다른 행동이 없어요.</string>
+    <string name="announce_on_hold">나중에 할 행동. 지금 할 수 있는 다른 행동이 없어요.</string>
     <string name="announce_resumed">나중에 할 행동을 다시 시작했어요.</string>
     <string name="announce_resumed_swapped">나중에 할 행동을 다시 시작했어요. 하던 행동은 나중에 할 행동으로 옮겼어요.</string>
 
@@ -91,8 +91,7 @@
     <string name="goal_status_stopped">중단</string>
     <string name="stop_goal">중단</string>
     <string name="stop_goal_label">목표 중단</string>
-    <!-- 중단한 목표 화면 제목. #488에서 `중단한 목표`로 바꾼다. -->
-    <string name="stopped_goal_title">목표 중단</string>
+    <string name="stopped_goal_title">중단한 목표</string>
     <string name="completed_actions">완료한 행동 %1$d개</string>
     <string name="selected_goal">선택한 목표</string>
     <string name="goal_statement_label">목표 문구</string>
