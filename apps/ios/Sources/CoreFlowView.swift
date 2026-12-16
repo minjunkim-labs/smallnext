@@ -249,7 +249,7 @@ struct CoreFlowView: View {
         switch flow.screen {
         case .stoppedGoal(let card):
             VStack(alignment: .leading, spacing: FireflySpacing.content) {
-                Text("목표 중단").fireflyFont(.screenTitle).accessibilityAddTraits(.isHeader)
+                Text("중단한 목표").fireflyFont(.screenTitle).accessibilityAddTraits(.isHeader)
                 Text("진행 상태와 입력·기록을 보관했어요.")
                     .fixedSize(horizontal: false, vertical: true)
                 if let card {
@@ -627,7 +627,7 @@ struct CoreFlowView: View {
             case .problem(let problem):
                 waitingStatus(problem)
             case .noAction:
-                Text("보류 중")
+                Text("나중에 할 행동")
                     .fireflyFont(.screenTitle)
                     .accessibilityAddTraits(.isHeader)
                 Text("지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.")
@@ -637,11 +637,18 @@ struct CoreFlowView: View {
                     try flow.retrySuggestion()
                 }
             }
-            Text("나중에 할 행동")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.top, FireflySpacing.compact)
+            // 다른 행동이 없으면 제목 `나중에 할 행동` 하나로 합친다. 대기·오류 화면에는 소제목으로 남긴다.
+            if status != .noAction {
+                Text("나중에 할 행동")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, FireflySpacing.compact)
+            }
+            // 화면은 평평하다. 카드 대신 항목 사이에만 선을 둔다(Android와 같음).
             ForEach(deferred) { action in
+                if action.id != deferred.first?.id {
+                    Rectangle().fill(FireflyColor.line).frame(height: 1).accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: FireflySpacing.command) {
                     Text(action.task)
                         .font(.body.weight(.semibold))
@@ -655,9 +662,6 @@ struct CoreFlowView: View {
                     }
                     .accessibilityLabel("다시 시작: \(action.task)")
                 }
-                .padding(FireflySpacing.content)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(FireflyColor.sheet, in: RoundedRectangle(cornerRadius: FireflyRadius.button))
             }
         }
     }
