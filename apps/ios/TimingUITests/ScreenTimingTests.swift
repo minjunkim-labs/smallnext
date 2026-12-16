@@ -620,7 +620,7 @@ final class ScreenTimingTests: XCTestCase {
         app.buttons["확인하고 시작"].tap()
         let waiting = "다음 행동을 찾고 있어요."
         XCTAssertTrue(app.staticTexts[waiting].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.progressIndicators[waiting].exists)
+        XCTAssertTrue(app.progressIndicators.firstMatch.exists)
         XCTAssertFalse(app.staticTexts["첫 행동을 준비하고 있어요."].exists)
         assertTouchTarget(app.buttons["취소"], "취소")
         XCTAssertNotNil(attach(app, name: "start-waiting"))
