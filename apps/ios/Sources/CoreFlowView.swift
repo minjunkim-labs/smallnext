@@ -1,12 +1,6 @@
 import SwiftUI
 import SmallnextCore
 
-enum Motion {
-    static let nextCard: Double = 0.18
-    /// 분할 전환 시간이다. 실제 휴대폰에서 이 값 하나로 조정한다.
-    static let split: Double = 0.34
-}
-
 @MainActor
 struct CoreFlowView: View {
     let flow: ProgressFlow
@@ -43,7 +37,7 @@ struct CoreFlowView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
-    private let accent = Color.smallnextAccent
+    private let accent = FireflyColor.firefly
 
     private var trimmedGoal: String {
         goalInputDraft.statement.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -51,29 +45,29 @@ struct CoreFlowView: View {
 
     private var headerLayout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            // 버튼 높이가 44pt라서 틀 위쪽이 아니라 글자 기준선에 맞춘다.
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: FireflySpacing.compact))
+            // 버튼 높이가 48pt라서 틀 위쪽이 아니라 글자 기준선에 맞춘다.
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
     }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: FireflySpacing.section) {
                     headerLayout {
                         Text("Smallnext")
                             .font(.headline)
                             .accessibilityAddTraits(.isHeader)
                         if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                         Button("목표 목록") { showingGoals = true }
-                            .frame(minHeight: 44)
+                            .buttonStyle(.fireflyText)
                         if flow.goalDetails != nil {
                             Button("목표 보기") {
                                 editingGoal = false
                                 goalStatement = flow.goalDetails?.statement ?? ""
                                 showingGoal = true
                             }
-                                .frame(minHeight: 44)
+                            .buttonStyle(.fireflyText)
                         }
                     }
 
@@ -93,8 +87,8 @@ struct CoreFlowView: View {
                         Text(goalInputProblem).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(24)
-                .frame(maxWidth: 560, alignment: .leading)
+                .padding(FireflySpacing.screenX)
+                .frame(maxWidth: FireflySpacing.contentMaxWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
             // 질문이 오거나 다시 열 때 막대가 사라지므로, 카드 아래의 질문을 보이게 한다.
@@ -108,14 +102,14 @@ struct CoreFlowView: View {
                 }
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background(FireflyColor.night)
         // 스크롤한 내용이 상태 표시줄 글자와 겹치지 않게 가린다.
         .safeAreaInset(edge: .top, spacing: 0) {
-            Color.clear.frame(height: 0).background(Color(.systemGroupedBackground))
+            Color.clear.frame(height: 0).background(FireflyColor.night)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if case .currentAction(_, let smaller) = flow.screen, pinsCommands(smaller) {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: FireflySpacing.command) {
                     // 누른 버튼 가까이에 실패를 보여준다.
                     if storageFailed { storageFailureText }
                     // 대기 상태의 높이를 미리 잡아 '더 작게'를 눌러도 '완료'가 움직이지 않고 '취소'가 같은 자리에 오지 않게 한다(#64).
@@ -124,16 +118,16 @@ struct CoreFlowView: View {
                         actionCommands(smaller)
                     }
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
-                .frame(maxWidth: 560)
+                .padding(.horizontal, FireflySpacing.screenX)
+                .padding(.vertical, FireflySpacing.command)
+                .frame(maxWidth: FireflySpacing.contentMaxWidth)
                 .frame(maxWidth: .infinity)
-                .background(.bar)
+                .background(FireflyColor.night)
             }
         }
         .tint(accent)
-        .sheet(isPresented: $showingGoal) { goalView.tint(accent) }
-        .sheet(isPresented: $showingGoals) { goalsView.tint(accent) }
+        .sheet(isPresented: $showingGoal) { goalView.fireflySheet() }
+        .sheet(isPresented: $showingGoals) { goalsView.fireflySheet() }
         .onAppear {
             restoreSupplementalDraft()
             restoreDraft()
@@ -185,8 +179,8 @@ struct CoreFlowView: View {
     private var screenContent: some View {
         switch flow.screen {
         case .stoppedGoal(let card):
-            VStack(alignment: .leading, spacing: 16) {
-                Text("목표 중단").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: FireflySpacing.content) {
+                Text("목표 중단").fireflyFont(.screenTitle).accessibilityAddTraits(.isHeader)
                 Text("진행 상태와 입력·기록을 보관했어요.")
                     .fixedSize(horizontal: false, vertical: true)
                 if let card {
@@ -200,20 +194,20 @@ struct CoreFlowView: View {
                 }
             }
         case .preparingGoal(let question, let criteria, let problem):
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: FireflySpacing.content) {
                 Text("목표 확인")
-                    .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    .fireflyFont(.screenTitle).accessibilityAddTraits(.isHeader)
                 Text(flow.goalDetails?.statement ?? "").fixedSize(horizontal: false, vertical: true)
                 if let question, problem == nil {
                     Text(question).font(.headline).fixedSize(horizontal: false, vertical: true)
                     TextField("알고 있는 답", text: suggestionBinding($answerText), axis: .vertical)
-                        .textFieldStyle(.roundedBorder).accessibilityLabel("목표 확인 질문 답")
+                        .fireflyField().accessibilityLabel("목표 확인 질문 답")
                     commandButton("답 보내기") { try flow.answerGoalQuestion(answerText) }
                         .disabled(answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } else if criteria != nil, problem == nil {
                     Text("완료 조건").font(.headline)
                     TextField("이 목표가 끝난 기준", text: suggestionBinding($criteriaText), axis: .vertical)
-                        .textFieldStyle(.roundedBorder).accessibilityLabel("목표 완료 조건")
+                        .fireflyField().accessibilityLabel("목표 완료 조건")
                     Text("현재 상태").font(.headline)
                     Text(flow.goalDetails?.context.currentState ?? "아직 알려주지 않았어요.")
                         .fixedSize(horizontal: false, vertical: true)
@@ -226,13 +220,13 @@ struct CoreFlowView: View {
                 }
             }
         case .goalInput:
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: FireflySpacing.content) {
                 Text("목표를 한 문장으로 적어 주세요.")
-                    .font(.title2.bold())
+                    .fireflyFont(.screenTitle)
                     .accessibilityAddTraits(.isHeader)
                 goalField("목표 한 문장", field: \.statement)
                 DisclosureGroup("아는 맥락 보태기 (선택)", isExpanded: $goalContextExpanded) {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: FireflySpacing.content) {
                         goalField("기한 (선택)", field: \.deadline)
                         goalField("현재 상태 (선택)", field: \.currentState)
                         goalField("막힌 점 (선택)", field: \.blocker)
@@ -242,15 +236,15 @@ struct CoreFlowView: View {
                         Text("자료는 링크와 직접 고른 발췌·요약만 보내요. 링크의 내용은 자동으로 읽지 않아요.")
                             .font(.footnote).fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.top, 12)
+                    .padding(.top, FireflySpacing.command)
                 }
                 commandButton("목표 정리") { try flow.prepareGoal() }
                 .disabled(trimmedGoal.isEmpty)
             }
         case .insufficientInfo(let notice, let isPrevious):
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: FireflySpacing.content) {
                 Text("지금은 새 행동을 제안하기 어려워요")
-                    .font(.title2.bold())
+                    .fireflyFont(.screenTitle)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($noticeFocused)
                 Text(verbatim: notice.reason)
@@ -270,7 +264,7 @@ struct CoreFlowView: View {
                         supplementalFeedback = nil
                         editingSupplemental = true
                     }
-                    .frame(minHeight: 44)
+                    .buttonStyle(.fireflyText)
                     .accessibilityHint("이 목표에 추가할 내용을 작성합니다. 저장만으로 AI에 보내지 않습니다.")
                 }
                 if flow.canRequestWithNewInformation {
@@ -298,13 +292,13 @@ struct CoreFlowView: View {
             .accessibilityElement(children: .contain)
             .onAppear { if !editingSupplemental { noticeFocused = true } }
         case .actionQuestion(let question):
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: FireflySpacing.content) {
                 questionAnswer(question, prompt: "알고 있는 답")
                 commandButton("돌아가기", prominent: false) { showingGoals = true }
                     .accessibilityHint("목표 목록으로 돌아갑니다. 작성 중인 답은 보존합니다.")
             }
         case .awaitingFirstAction(_, let problem):
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: FireflySpacing.content) {
                 suggestionStatus("첫 행동을 준비하고 있어요.", problem: problem)
             }
         case .currentAction(let card, let smaller):
@@ -312,9 +306,9 @@ struct CoreFlowView: View {
                 .id(card.id)
                 .transition(.opacity)
         case .awaitingNextAction(let problem):
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: FireflySpacing.content) {
                 Text("다음 행동 대기")
-                    .font(.title2.bold())
+                    .fireflyFont(.screenTitle)
                     .accessibilityAddTraits(.isHeader)
                 suggestionStatus("다음 행동을 준비하고 있어요.", problem: problem)
             }
@@ -324,7 +318,7 @@ struct CoreFlowView: View {
     }
 
     private func supplementalEditor(goalID: Int64) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: FireflySpacing.command) {
             Text("추가로 알려줄 내용").font(.headline)
             TextField("추가로 알려줄 내용", text: Binding(get: { supplementalText }, set: { text in
                 guard editingSupplemental, flow.goalDetails?.id == goalID else { return }
@@ -335,7 +329,7 @@ struct CoreFlowView: View {
                     storageFailed = false
                 } catch { reportSupplementalFailure(error) }
             }), axis: .vertical)
-            .textFieldStyle(.roundedBorder)
+            .fireflyField()
             .accessibilityLabel("추가로 알려줄 내용")
             .accessibilityHint("작성 중인 초안은 이 목표에만 저장하며 AI에 보내지 않습니다.")
             .accessibilityFocused($supplementalInputFocused)
@@ -350,9 +344,7 @@ struct CoreFlowView: View {
                     AccessibilityNotification.Announcement("보충 내용을 저장했어요.").post()
                 }
             }
-            .buttonStyle(.borderedProminent)
-            .modifier(OnAccentLabel())
-            .frame(minHeight: 44)
+            .buttonStyle(.fireflyPrimary)
         }
         .onAppear {
             supplementalKeyboardFocused = true
@@ -380,7 +372,7 @@ struct CoreFlowView: View {
     }
 
     private func goalField(_ title: String, field: WritableKeyPath<GoalInput, String>) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: FireflySpacing.compact) {
             Text(title).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             TextField(title, text: Binding(
                 get: { goalInputDraft[keyPath: field] },
@@ -397,9 +389,7 @@ struct CoreFlowView: View {
                 }
             ), axis: .vertical)
                 .font(.body)
-                .padding(12)
-                .frame(minHeight: 44)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                .fireflyField()
                 .accessibilityLabel(title)
         }
     }
@@ -414,40 +404,46 @@ struct CoreFlowView: View {
                     Button {
                         if run({ try flow.selectGoal(goal.id) }) { showingGoals = false }
                     } label: {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: FireflySpacing.compact) {
                             Text(goal.statement).font(.headline)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(goal.isStopped ? "목표 중단" : "진행 중")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                                .font(.subheadline).foregroundStyle(FireflyColor.inkSecondary)
                             Text("완료한 행동 \(goal.completedActionCount)개")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                                .font(.subheadline).foregroundStyle(FireflyColor.inkSecondary)
                             if goal.id == flow.goalDetails?.id {
                                 Label("선택한 목표", systemImage: "checkmark")
                                     .font(.subheadline)
                                     .foregroundStyle(accent)
                             }
                         }
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .listRowBackground(Color.clear)
                 }
                 if storageFailed { Text("저장하지 못했어요. 다시 시도해 주세요.") }
                 Section {
                     if let url = AIConsent.privacyPolicyURL() {
-                        Link("개인정보 처리방침", destination: url)
-                            .frame(minHeight: 44)
+                        Link(destination: url) {
+                            Text("개인정보 처리방침")
+                                .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
                     }
                     if FeatureFlags.userServerAI && aiConsent {
                         Button("AI 전송 동의 철회", role: .destructive) {
                             showingGoals = false
                             aiConsent = false
                         }
-                        .frame(minHeight: 44)
+                        .buttonStyle(.fireflyDestructive)
                         .accessibilityHint("이후 목표와 자료를 AI로 보내지 않습니다. 동의 화면에서 기록과 익명 계정을 삭제할 수 있습니다.")
                     }
                 }
+                .listRowBackground(Color.clear)
             }
+            .scrollContentBackground(.hidden)
             .navigationTitle("목표 목록")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -465,12 +461,12 @@ struct CoreFlowView: View {
     private var goalView: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: FireflySpacing.content) {
                     if let goal = flow.goalDetails {
                         Text("목표").font(.headline).accessibilityAddTraits(.isHeader)
                         if editingGoal {
                             TextField("목표 문구", text: $goalStatement, axis: .vertical)
-                                .textFieldStyle(.roundedBorder).accessibilityLabel("목표 문구")
+                                .fireflyField().accessibilityLabel("목표 문구")
                             Text("문구만 고쳐요. 완료 조건과 진행 상태는 유지해요.")
                                 .fixedSize(horizontal: false, vertical: true)
                             commandButton("문구 저장", prominent: false) {
@@ -480,7 +476,7 @@ struct CoreFlowView: View {
                             .disabled(goalStatement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         } else {
                             Text(goal.statement).fixedSize(horizontal: false, vertical: true)
-                            Button("문구 수정") { editingGoal = true }.frame(minHeight: 44)
+                            Button("문구 수정") { editingGoal = true }.buttonStyle(.fireflyText)
                         }
                         Text("완료 조건").font(.headline).accessibilityAddTraits(.isHeader)
                         Text(goal.completionCriteria ?? "아직 확인하지 않았어요.")
@@ -492,17 +488,17 @@ struct CoreFlowView: View {
                             Button("목표 중단") {
                                 if run({ try flow.stopGoal() }) { showingGoal = false }
                             }
-                            .frame(minHeight: 44)
+                            .buttonStyle(.fireflyOutline)
                         }
                         Button("목표 삭제", role: .destructive) {
                             deletionGoal = goal
                             showingDeletion = true
                         }
-                        .frame(minHeight: 44)
+                        .buttonStyle(.fireflyDestructive)
                     }
                     if storageFailed { Text("저장하지 못했어요. 다시 시도해 주세요.") }
                 }
-                .padding(24)
+                .padding(FireflySpacing.screenX)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .navigationTitle("목표 보기")
@@ -534,20 +530,20 @@ struct CoreFlowView: View {
 
     /// 목표 보기의 보류 목록이다. 현재 행동이 있으면 재개할 때 그 행동이 보류로 간다.
     private func heldActions(_ deferred: [ActionCard]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: FireflySpacing.command) {
             Text("보류한 행동").font(.headline).accessibilityAddTraits(.isHeader)
             if case .currentAction = flow.screen {
                 Text("재개하면 하던 행동은 보류로 옮겨요.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(FireflyColor.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(deferred) { action in
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: FireflySpacing.compact) {
                     Text(action.task).fixedSize(horizontal: false, vertical: true)
                     Text("완료 조건: \(action.doneWhen)")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(FireflyColor.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     commandButton("재개", prominent: false) {
                         try flow.resume(action.id)
@@ -561,9 +557,9 @@ struct CoreFlowView: View {
 
     /// 대체 행동을 기다리거나 받지 못한 상태와 보류한 행동 목록을 보여준다. 각 행동은 '재개'할 수 있다.
     private func onHold(_ deferred: [ActionCard], status: HoldStatus) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: FireflySpacing.content) {
             Text(status == .noAction ? "보류 중" : "다음 행동 대기")
-                .font(.title2.bold())
+                .fireflyFont(.screenTitle)
                 .accessibilityAddTraits(.isHeader)
             switch status {
             case .waiting:
@@ -581,33 +577,33 @@ struct CoreFlowView: View {
             Text("보류한 행동")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-                .padding(.top, 8)
+                .padding(.top, FireflySpacing.compact)
             ForEach(deferred) { action in
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: FireflySpacing.command) {
                     Text(action.task)
                         .font(.body.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
                     Text("완료 조건: \(action.doneWhen)")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(FireflyColor.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     commandButton("재개", prominent: false) {
                         try flow.resume(action.id)
                     }
                     .accessibilityLabel("재개: \(action.task)")
                 }
-                .padding(16)
+                .padding(FireflySpacing.content)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                .background(FireflyColor.sheet, in: RoundedRectangle(cornerRadius: FireflyRadius.button))
             }
         }
     }
 
     private func actionCard(_ card: ActionCard, smaller: SmallerStatus?) -> some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: FireflySpacing.section) {
             HStack {
                 Text("지금 할 행동")
-                    .font(.title2.bold())
+                    .fireflyFont(.screenTitle)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Menu {
@@ -623,24 +619,25 @@ struct CoreFlowView: View {
                     Label("더 보기", systemImage: "ellipsis.circle")
                         .labelStyle(.iconOnly)
                         .font(.title2)
-                        .frame(minWidth: 44, minHeight: 44)
+                        .frame(minWidth: FireflySpacing.touchMin, minHeight: FireflySpacing.touchMin)
+                        .contentShape(Rectangle())
                 }
             }
 
             if undoneActionID == card.id {
                 Text("나눴던 작은 행동은 보류에 남겼어요. 목표 보기에서 재개할 수 있어요.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(FireflyColor.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let origin = card.origin {
                 Text("‘\(origin.task)’의 일부예요. 같은 작업의 남은 범위는 그대로 두었어요.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(FireflyColor.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: FireflySpacing.section) {
                 if let targetName = card.targetName {
                     Text("대상: \(targetName)")
                         .font(.headline)
@@ -648,23 +645,23 @@ struct CoreFlowView: View {
                 }
                 Label("약 \(card.estimatedMinutes)분 · 예상", systemImage: "clock")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(FireflyColor.inkSecondary)
                 Text(card.task)
-                    .font(.title2.weight(.semibold))
+                    .fireflyFont(.action)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Divider()
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: FireflySpacing.compact) {
                     Text("완료 조건")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(FireflyColor.inkSecondary)
                     Text(card.doneWhen)
                         .font(.body)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if card.targetDescription != nil || !card.materialLinks.isEmpty {
                     DisclosureGroup("설명과 자료", isExpanded: $detailsExpanded) {
-                        VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: FireflySpacing.command) {
                             if let description = card.targetDescription {
                                 Text(description)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -678,22 +675,21 @@ struct CoreFlowView: View {
                 }
                 resultSection("앞서 남긴 결과", results: card.previousResults)
                 resultSection("이 행동에 남긴 결과", results: card.results)
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: FireflySpacing.compact) {
                     Text("행동 결과")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(FireflyColor.inkSecondary)
                     TextField("문장이나 메모를 적어 주세요.", text: Binding(
                         get: { draftText },
                         set: { saveDraft($0, for: card.id) }
                     ), axis: .vertical)
                         .lineLimit(3...8)
                         .focused($resultFieldFocused)
-                        .padding(12)
-                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                        .fireflyField()
                         .accessibilityLabel("행동 결과 입력")
                     Text("작성 중인 내용은 자동 저장돼요.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(FireflyColor.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     commandButton("결과 남기기", prominent: false) {
                         try flow.recordResult(draftText, for: card.id)
@@ -705,17 +701,9 @@ struct CoreFlowView: View {
                     }
                 }
             }
-            .padding(24)
+            .padding(FireflySpacing.screenX)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(Color(.secondarySystemGroupedBackground))
-                    .shadow(color: accent.opacity(0.10), radius: 0, x: 0, y: 5)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 18)
-                    .strokeBorder(Color(.separator), lineWidth: 1)
-            }
+            .background(FireflyColor.sheet, in: RoundedRectangle(cornerRadius: FireflyRadius.sheet))
             .overlay {
                 if let splitGhost, !reduceMotion {
                     SplitGhostView(ghost: splitGhost) { self.splitGhost = nil }
@@ -755,7 +743,7 @@ struct CoreFlowView: View {
     }
 
     private func actionCommands(_ smaller: SmallerStatus?) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: FireflySpacing.command) {
             // '완료'를 더 작게 상태 위에 둔다(#64).
             commandButton("완료") {
                 try flow.complete()
@@ -772,7 +760,7 @@ struct CoreFlowView: View {
         case nil:
             smallerButton
         case .waiting:
-            HStack(spacing: 12) {
+            HStack(spacing: FireflySpacing.command) {
                 ProgressView()
                 Text("더 쉬운 행동을 준비하고 있어요.")
                     .font(.body)
@@ -798,7 +786,7 @@ struct CoreFlowView: View {
     }
 
     private func questionAnswer(_ question: String, prompt: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: FireflySpacing.command) {
             Text(verbatim: question)
                 .font(.body.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
@@ -806,9 +794,7 @@ struct CoreFlowView: View {
                 .accessibilityFocused($questionFocused)
             TextField(prompt, text: suggestionBinding($answerText), axis: .vertical)
                 .font(.body)
-                .padding(16)
-                .frame(minHeight: 44)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                .fireflyField()
                 .accessibilityLabel(question)
             commandButton("답하기") { try flow.answerQuestion(answerText) }
                 .disabled(answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -840,10 +826,10 @@ struct CoreFlowView: View {
     @ViewBuilder
     private func resultSection(_ title: String, results: [ActionResult]) -> some View {
         if !results.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: FireflySpacing.compact) {
                 Text(title)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(FireflyColor.inkSecondary)
                 ForEach(results) { result in
                     Text(result.body)
                         .fixedSize(horizontal: false, vertical: true)
@@ -928,23 +914,11 @@ struct CoreFlowView: View {
         return false
     }
 
-    @ViewBuilder
     private func commandButton(
         _ title: String, prominent: Bool = true, command: @escaping @MainActor () throws -> Void
     ) -> some View {
-        let button = Button {
-            run(command)
-        } label: {
-            Text(title)
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: 44)
-        }
-
-        if prominent {
-            button.buttonStyle(.borderedProminent).modifier(OnAccentLabel())
-        } else {
-            button.buttonStyle(.bordered)
-        }
+        Button(title) { run(command) }
+            .buttonStyle(FireflyButtonStyle(kind: prominent ? .primary : .outline))
     }
 
     private func reason(for problem: SuggestionProblem) -> String {
@@ -1076,33 +1050,10 @@ private struct SplitGhostView: View {
 
     private var piece: some View {
         Text(ghost.task)
-            .font(.title2.weight(.semibold))
-            .padding(24)
+            .fireflyFont(.action)
+            .padding(FireflySpacing.screenX)
             .padding(.top, 40)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
-            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color(.separator), lineWidth: 1) }
-    }
-}
-
-extension Color {
-    // 두 모드 모두 같은 색상이다. 다크 모드 값은 글자와 채운 버튼 글자의 대비를 4.5:1 이상으로 둔다(#61).
-    static let smallnextAccent = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.55, green: 0.78, blue: 0.50, alpha: 1)
-            : UIColor(red: 0.18, green: 0.27, blue: 0.16, alpha: 1)
-    })
-}
-
-/// 채운 버튼 글자를 강조색 위에서 읽히게 한다. 비활성일 때는 시스템의 비활성 색을 그대로 둔다.
-struct OnAccentLabel: ViewModifier {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func body(content: Content) -> some View {
-        if isEnabled {
-            content.foregroundStyle(Color(UIColor { $0.userInterfaceStyle == .dark ? .black : .white }))
-        } else {
-            content
-        }
+            .background(FireflyColor.sheet, in: RoundedRectangle(cornerRadius: FireflyRadius.sheet))
     }
 }

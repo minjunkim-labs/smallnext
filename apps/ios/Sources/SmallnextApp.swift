@@ -18,16 +18,20 @@ struct SmallnextApp: App {
         WindowGroup {
             Group {
                 if let flow {
-                    if FeatureFlags.userServerAI && !aiConsent {
-                        AIConsentView(agree: { aiConsent = true },
-                                      deleteLocalData: { try flow.deleteAllGoals(confirmed: true) },
-                                      deleteAccount: account.flatMap { account in
-                                          account.exists ? { try await account.delete() } : nil
-                                      },
-                                      hasLocalData: !flow.goals.isEmpty || flow.goalInput != GoalInput())
-                    } else {
-                        CoreFlowView(flow: flow)
+                    // 핵심 흐름(`ios_core_flow`) 화면만 늘 밤 장면으로 둔다.
+                    Group {
+                        if FeatureFlags.userServerAI && !aiConsent {
+                            AIConsentView(agree: { aiConsent = true },
+                                          deleteLocalData: { try flow.deleteAllGoals(confirmed: true) },
+                                          deleteAccount: account.flatMap { account in
+                                              account.exists ? { try await account.delete() } : nil
+                                          },
+                                          hasLocalData: !flow.goals.isEmpty || flow.goalInput != GoalInput())
+                        } else {
+                            CoreFlowView(flow: flow)
+                        }
                     }
+                    .fireflyNight()
                 } else {
                     ContentView(storageFailed: storageFailed)
                 }
