@@ -33,12 +33,12 @@ Cargo.lock과 `cargo metadata --locked`의 패키지 메타데이터를 확인�
 | axum | 0.8.9 | MIT | [tokio-rs/axum](https://github.com/tokio-rs/axum) |
 | hmac | 0.13.0 | MIT OR Apache-2.0 | [RustCrypto/MACs](https://github.com/RustCrypto/MACs) |
 | http-body | 1.1.0 | MIT | [hyperium/http-body](https://github.com/hyperium/http-body) |
-| jsonwebtoken | 11.1.0 | MIT | [Keats/jsonwebtoken](https://github.com/Keats/jsonwebtoken) |
+| jsonwebtoken | 12.0.0 | MIT | [Keats/jsonwebtoken](https://github.com/Keats/jsonwebtoken) |
 | reqwest | 0.13.5 | MIT OR Apache-2.0 | [seanmonstar/reqwest](https://github.com/seanmonstar/reqwest) |
 | serde | 1.0.229 | MIT OR Apache-2.0 | [serde-rs/serde](https://github.com/serde-rs/serde) |
 | serde_json | 1.0.154 | MIT OR Apache-2.0 | [serde-rs/json](https://github.com/serde-rs/json) |
 | sha2 | 0.11.1 | MIT OR Apache-2.0 | [RustCrypto/hashes](https://github.com/RustCrypto/hashes) |
-| sqlx | 0.8.6 | MIT OR Apache-2.0 | [launchbadge/sqlx](https://github.com/launchbadge/sqlx) |
+| sqlx | 0.9.1 | MIT OR Apache-2.0 | [launchbadge/sqlx](https://github.com/launchbadge/sqlx) |
 | tokio | 1.54.1 | MIT | [tokio-rs/tokio](https://github.com/tokio-rs/tokio) |
 | tracing / tracing-subscriber | 0.1.44 / 0.3.23 | MIT | [tokio-rs/tracing](https://github.com/tokio-rs/tracing) |
 | utoipa | 6.0.0 | MIT OR Apache-2.0 | [juhaku/utoipa](https://github.com/juhaku/utoipa) |

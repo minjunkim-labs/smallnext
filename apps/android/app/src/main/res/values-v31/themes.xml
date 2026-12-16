@@ -1,0 +1,12 @@
+<resources>
+    <!-- Android 12 이상의 시스템 시작 화면이다. 먹색 바탕에 아이콘 기호만 둔다. -->
+    <style name="Theme.Smallnext.Launch">
+        <item name="android:windowBackground">@drawable/launch_screen</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">@color/icon_ground</item>
+        <item name="android:navigationBarColor">@color/icon_ground</item>
+        <item name="android:windowSplashScreenBackground">@color/icon_ground</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+    </style>
+</resources>

@@ -3,6 +3,7 @@ package dev.smallnext.app
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
@@ -29,10 +30,18 @@ import dev.smallnext.app.progress.ServerAISettings
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 시작 화면(Theme.Smallnext.Launch)이 끝나면 앱 테마로 돌아간다.
+        setTheme(R.style.Theme_Smallnext)
         super.onCreate(savedInstanceState)
         val flags = FeatureFlags.forLaunch(this, intent)
         CrashReporting.start(this, flags.crashReporting, intent)
-        enableEdgeToEdge()
+        if (flags.coreFlow) {
+            // 늘 밤(DESIGN): 기기 설정과 관계없이 시스템 막대 글자를 밝게 둔다. OFF의 시작 화면은 그대로다.
+            val night = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            enableEdgeToEdge(statusBarStyle = night, navigationBarStyle = night)
+        } else {
+            enableEdgeToEdge()
+        }
         setContent {
             if (flags.coreFlow) {
                 val app = application as SmallnextApplication

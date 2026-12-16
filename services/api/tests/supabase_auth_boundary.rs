@@ -31,7 +31,7 @@ async fn session_and_client_privileges_fail_closed_without_changing_auth_schema(
         "this synthetic Auth test requires an isolated database"
     );
     let schema = format!("test_supabase_boundary_{}", std::process::id());
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
         .execute(&admin)
         .await
         .unwrap();
@@ -49,22 +49,22 @@ async fn session_and_client_privileges_fail_closed_without_changing_auth_schema(
                 .await
                 .unwrap();
         if !exists {
-            sqlx::query(&format!("CREATE ROLE {role} NOLOGIN"))
+            sqlx::query(sqlx::AssertSqlSafe(format!("CREATE ROLE {role} NOLOGIN")))
                 .execute(&admin)
                 .await
                 .unwrap();
             created.push(role);
         }
         if role != "smallnext_api" {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} GRANT ALL ON TABLES TO {role}"
-            ))
+            )))
             .execute(&admin)
             .await
             .unwrap();
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} GRANT EXECUTE ON FUNCTIONS TO {role}"
-            ))
+            )))
             .execute(&admin)
             .await
             .unwrap();
@@ -154,7 +154,7 @@ async fn session_and_client_privileges_fail_closed_without_changing_auth_schema(
             .unwrap();
         for table in ["auth.users", "auth.sessions"] {
             assert!(
-                sqlx::query(&format!("SELECT * FROM {table}"))
+                sqlx::query(sqlx::AssertSqlSafe(format!("SELECT * FROM {table}")))
                     .fetch_all(&restricted)
                     .await
                     .is_err()
@@ -228,17 +228,19 @@ async fn session_and_client_privileges_fail_closed_without_changing_auth_schema(
         .unwrap();
     assert!(!active(&pool, user, session).await);
     pool.close().await;
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "DROP SCHEMA auth CASCADE; DROP SCHEMA {schema} CASCADE"
-    ))
+    )))
     .execute(&admin)
     .await
     .unwrap();
     for role in created {
-        sqlx::raw_sql(&format!("DROP OWNED BY {role}; DROP ROLE {role}"))
-            .execute(&admin)
-            .await
-            .unwrap();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "DROP OWNED BY {role}; DROP ROLE {role}"
+        )))
+        .execute(&admin)
+        .await
+        .unwrap();
     }
     admin.close().await;
 }

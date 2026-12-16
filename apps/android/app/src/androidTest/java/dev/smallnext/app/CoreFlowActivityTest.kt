@@ -51,11 +51,11 @@ class CoreFlowActivityTest {
         launch(coreFlow = true).use { scenario ->
             waitFor("목표를 한 문장으로 적어 주세요.")
             compose.onNode(hasSetTextAction()).performTextInput("이력서 정리하기")
-            compose.onNodeWithText("목표 정리").performScrollTo().performClick()
+            compose.onNodeWithText("첫 행동 받기").performScrollTo().performClick()
             waitFor("확인하고 시작")
             compose.onNodeWithText("확인하고 시작").performScrollTo().performClick()
             waitFor("이력서 파일 하나 열기")
-            compose.onNodeWithText("약 3분 · 예상").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("약 3분").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("완료").performClick()
             waitFor("최근 경력 한 항목의 기간 확인하기")
 

@@ -28,5 +28,12 @@
     <string>$(SMALLNEXT_FIREBASE_PROJECT_ID)</string>
     <key>SmallnextFirebaseAPIKey</key>
     <string>$(SMALLNEXT_FIREBASE_API_KEY)</string>
+    <key>UILaunchScreen</key>
+    <dict>
+        <key>UIColorName</key>
+        <string>LaunchBackground</string>
+        <key>UIImageName</key>
+        <string>LaunchSymbol</string>
+    </dict>
 </dict>
 </plist>
