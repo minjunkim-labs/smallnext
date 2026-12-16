@@ -745,6 +745,41 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(action.frame.minY, app.buttons["목표"].frame.maxY)
         XCTAssertLessThan(action.frame.minY, app.windows.firstMatch.frame.maxY)
         XCTAssertNotNil(attach(app, name: "action-largest-text"))
+        // 병이 숨은 채 완료하면 연출 중에도 병을 다시 보이지 않는다. `하나 끝났어요.`는 바로 행동 글 자리에 나온다.
+        let actionTop = action.frame.minY
+        app.buttons["완료"].tap()
+        // 병이 숨으면 모션 줄이기처럼 약 1초만 보이므로 누른 직후 바로 본다.
+        let done = app.staticTexts["하나 끝났어요."]
+        XCTAssertTrue(done.exists)
+        XCTAssertLessThan(abs(done.frame.minY - actionTop), 24)
+        XCTAssertNotNil(attach(app, name: "completion-largest-text"))
+    }
+
+    /// 완료 햅틱과 `하나 끝났어요.`는 누른 직후 바로 나온다. 연출 중에 같은 목표의 보류 결과(제안 실패)가 와도 연출을 끊지 않고, 보류 화면은 연출이 끝난 뒤 나온다.
+    func testHoldProblemDuringTheCompletionWaitsForItToEnd() {
+        continueAfterFailure = false
+        let app = localApp()
+        let first = "목표와 관련된 첫 자료 하나 열기"
+        let replacement = "목표에 대해 떠오르는 생각 한 줄 적기"
+        startLocalGoal(app, goal: "완료 중 보류 확인 \(UUID().uuidString)", firstAction: first)
+        app.buttons["나중에"].tap()
+        XCTAssertTrue(app.staticTexts[replacement].waitForExistence(timeout: 10))
+        app.terminate()
+        // 닫힌 포트라 다음 제안은 연출 중에 바로 연결 문제로 끝난다.
+        app.launchArguments = ["-ios_core_flow", "YES", "-user_server_ai", "NO", "-suggestion_timing", "NO",
+                               "-development_ai_url", "http://127.0.0.1:9"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts[replacement].waitForExistence(timeout: 10))
+        app.buttons["완료"].tap()
+        let done = app.staticTexts["하나 끝났어요."]
+        XCTAssertTrue(done.waitForExistence(timeout: 1))
+        let problem = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "연결이 끊겨")).firstMatch
+        XCTAssertFalse(problem.exists)
+        XCTAssertNotNil(attach(app, name: "completion-before-hold"))
+        XCTAssertTrue(problem.waitForExistence(timeout: 10))
+        XCTAssertFalse(done.exists)
+        XCTAssertTrue(app.staticTexts["완료한 행동 1개"].exists)
+        XCTAssertNotNil(attach(app, name: "hold-after-completion"))
     }
 
     private func resultField(_ app: XCUIApplication) -> XCUIElement { app.textFields["행동 결과 입력"] }
