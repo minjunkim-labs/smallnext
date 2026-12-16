@@ -229,32 +229,44 @@ internal fun CoreFlowScreen(
     var shownCompleted by remember { mutableStateOf(completedNow) }
     // 되돌린 원래 행동이다. 이 행동이 현재 행동인 동안 작은 행동이 보류로 간 것을 알린다.
     var undoneActionId by remember { mutableStateOf<Long?>(null) }
+    // 완료 연출 중에 바뀐 화면의 안내다. 보이는 화면과 맞추고 완료 안내를 덮지 않도록 연출이 끝날 때 읽는다.
+    var heldAnnouncement by remember { mutableStateOf<String?>(null) }
     // 같은 문장이 이어져도 다시 읽히도록 보이지 않는 문자로 값을 바꾼다.
     val announce = { message: String -> announcement = if (announcement == message) "$message\u200B" else message }
     // 같은 화면 값이어도 목표가 바뀌면 다시 본다.
     LaunchedEffect(screen, state.goal?.id) {
         val sameGoal = shownGoalId == state.goal?.id
-        // 다른 목표로 옮기거나, 진행 화면(현재 행동·다음 행동 대기)을 떠나면(예: 목표 중단·삭제) 이전 연출을 끝낸다.
-        if (!sameGoal || (screen !is ProgressScreen.CurrentAction && screen !is ProgressScreen.AwaitingNextAction)) {
+        // 다른 목표로 옮기거나, 진행 화면(현재 행동·다음 행동 대기·보류)을 떠나면(예: 목표 중단·삭제) 이전 연출을 끝낸다.
+        // 같은 목표의 보류 결과는 완료 연출을 끊지 않는다. 보류 화면은 연출이 끝난 뒤 나온다.
+        if (!sameGoal || (screen !is ProgressScreen.CurrentAction && screen !is ProgressScreen.AwaitingNextAction && screen !is ProgressScreen.OnHold)) {
             completion = null
             scatter = null
+            heldAnnouncement = null
         }
         if (shown != screen) {
-            // 목표가 바뀌면 이전 목표의 화면은 비교하지 않는다. 다른 목표의 행동을 완료·보류했다고 읽지 않도록 새 화면만 알린다.
-            announcement(
-                if (sameGoal) shown else ProgressScreen.GoalInput,
-                screen,
-                if (sameGoal) shownDeferred else emptyList(),
-                state.goal?.deferredActions.orEmpty(),
-                resources,
-            )?.let(announce)
             val old = (shown as? ProgressScreen.CurrentAction)?.card
             val new = (screen as? ProgressScreen.CurrentAction)?.card
             // 같은 목표에서 보이던 행동이 사라지며 완료 수가 하나 늘었으면 그 행동을 완료한 것이다.
-            if (sameGoal && old != null && new?.id != old.id && completedNow == shownCompleted + 1) {
+            val completing = sameGoal && old != null && new?.id != old.id && completedNow == shownCompleted + 1
+            // 목표가 바뀌면 이전 목표의 화면은 비교하지 않는다. 다른 목표의 행동을 완료·보류했다고 읽지 않도록 새 화면만 알린다.
+            val deferred = state.goal?.deferredActions.orEmpty()
+            val message = announcement(if (sameGoal) shown else ProgressScreen.GoalInput, screen, if (sameGoal) shownDeferred else emptyList(), deferred, resources)
+            when {
+                // 연출 중에 바뀐 화면은 연출이 끝날 때 읽는다.
+                completion != null -> heldAnnouncement = message
+                // 대기 화면을 거치지 않고 결과(다음 행동·오류)가 바로 왔다. 완료를 먼저 알리고 결과는 연출이 끝날 때 읽는다.
+                completing && !screen.isWaitingForSuggestion -> {
+                    announce(resources.getString(R.string.announce_completed))
+                    heldAnnouncement = announcement(ProgressScreen.AwaitingNextAction(null), screen, shownDeferred, deferred, resources)
+                }
+                else -> message?.let(announce)
+            }
+            if (completing) {
                 arrived = false
-                // 병이 숨은 동안(큰 글꼴)에는 모션 줄이기처럼 불티 없이 문구와 햅틱만 남긴다(DESIGN 큰 글꼴).
-                completion = Completion(old.id, anchors.text, shownCompleted, reduced() || anchors.jar == null)
+                // 완료를 누른 직후 햅틱과 `하나 끝났어요.`를 바로 낸다. 병에 닿는 순간은 병의 새 점만 켠다.
+                Haptics.complete(view)
+                // 병이 숨은 동안(큰 글꼴)에는 연출 중에도 병을 숨기고, 모션 줄이기처럼 불티 없이 문구와 햅틱만 남긴다(DESIGN 큰 글꼴).
+                completion = Completion(old.id, anchors.text, shownCompleted, reduced() || anchors.jar == null, jar = anchors.jar != null)
             } else {
                 if (old != null && new != null && old.id != new.id) {
                     if (new.origin?.id == old.id) {
@@ -273,14 +285,15 @@ internal fun CoreFlowScreen(
         shownGoalId = state.goal?.id
         shownDeferred = state.goal?.deferredActions.orEmpty()
     }
-    // 완료: 불티가 병에 닿는 순간 새 점과 햅틱, 연출이 끝나면 다음 화면. 모션 줄이기면 바로 새 점과 햅틱, 약 1초 뒤 다음 화면이다.
+    // 완료: 불티가 병에 닿는 순간 새 점, 연출이 끝나면 다음 화면. 모션 줄이기면 바로 새 점, 약 1초 뒤 다음 화면이다. 햅틱은 시작할 때 냈다.
     LaunchedEffect(completion) {
         val running = completion ?: return@LaunchedEffect
         if (!running.reduced) delay((FireflyMotion.COMPLETE_MILLIS * FireflyMotion.COMPLETE_ARRIVE).toLong())
         arrived = true
-        Haptics.complete(view)
         delay(if (running.reduced) REDUCED_COMPLETION_MILLIS else (FireflyMotion.COMPLETE_MILLIS * (1 - FireflyMotion.COMPLETE_ARRIVE)).toLong())
         completion = null
+        heldAnnouncement?.let(announce)
+        heldAnnouncement = null
         // 연출 중에 도착한 다음 행동은 지금 보인다.
         if (flow.state.value.screen is ProgressScreen.CurrentAction) Haptics.light(view)
     }
