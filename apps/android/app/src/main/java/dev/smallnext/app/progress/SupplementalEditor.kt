@@ -15,7 +15,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import dev.smallnext.app.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -73,7 +72,7 @@ internal fun SupplementalEditor(
         onFeedback(0, false)
         saving(false) { flow.updateSupplementalDraft(value, goalId) }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.commandGap)) {
         LabeledField(stringResource(R.string.supplemental_input_label), text, Modifier.focusRequester(focus))
         Text(stringResource(R.string.supplemental_draft_note), style = MaterialTheme.typography.bodyMedium)
         CommandButton(R.string.supplemental_confirm) {

@@ -4,11 +4,10 @@
     <string name="storage_error">저장 공간을 열 수 없습니다. 앱을 다시 실행해 주세요.</string>
 
     <!-- 핵심 흐름(android_core_flow). iOS CoreFlowView와 같은 문구다. -->
-    <string name="goal_view">목표 보기</string>
     <string name="goal_heading">목표</string>
     <string name="goal_input_title">목표를 한 문장으로 적어 주세요.</string>
     <string name="goal_input_label">목표 한 문장</string>
-    <string name="prepare_goal">목표 정리</string>
+    <string name="prepare_goal">첫 행동 받기</string>
     <string name="goal_context_toggle">아는 맥락 보태기 (선택)</string>
     <string name="goal_deadline_label">기한 (선택)</string>
     <string name="goal_current_state_label">현재 상태 (선택)</string>
@@ -31,19 +30,21 @@
     <string name="confirm_goal">확인하고 시작</string>
     <string name="preparing_goal">목표를 정리하고 있어요.</string>
     <string name="check_completion_criteria">완료 조건을 확인해 주세요.</string>
-    <string name="preparing_first_action">첫 행동을 준비하고 있어요.</string>
-    <string name="next_action_title">다음 행동 대기</string>
-    <string name="preparing_next_action">다음 행동을 준비하고 있어요.</string>
+    <string name="next_action_title">다음 행동을 찾고 있어요.</string>
+    <!-- 대기 화면의 오류 제목. 사과하지 않고 원인 뒤에 다음 행동을 붙인다. -->
+    <string name="problem_title">%1$s 다시 시도해 주세요.</string>
     <string name="retry">다시 시도</string>
+    <!-- 사용 한도는 바로 다시 해도 풀리지 않는다. '다시 시도' 대신 쓴다. -->
+    <string name="budget_limit_notice">행동 제안 사용 한도에 도달했어요. 한도가 다시 채워지면 이어서 받을 수 있어요.</string>
+    <string name="request_suggestion">행동 제안 받기</string>
     <string name="cancel">취소</string>
-    <string name="current_action_title">지금 할 행동</string>
-    <string name="estimated_minutes">약 %1$d분 · 예상</string>
+    <string name="estimated_minutes">약 %1$d분</string>
+    <string name="done_when">끝나면: %1$s</string>
+    <string name="completed_count">%1$d개 완료</string>
+    <string name="notes">설명·메모</string>
+    <string name="completion_done">하나 끝났어요.</string>
     <string name="complete">완료</string>
-    <string name="target_name">대상: %1$s</string>
-    <string name="details_and_materials">설명과 자료</string>
     <!-- 접기 버튼의 TalkBack 상태다. iOS DisclosureGroup은 시스템이 읽는다. -->
-    <string name="expanded">펼침</string>
-    <string name="collapsed">접힘</string>
     <string name="previous_results">앞서 남긴 결과</string>
     <string name="action_results">이 행동에 남긴 결과</string>
     <string name="action_result_input">행동 결과 입력</string>
@@ -60,36 +61,37 @@
     <string name="preparing_smaller">더 쉬운 행동을 준비하고 있어요.</string>
     <string name="smaller_question_prompt">가장 먼저 막히는 지점</string>
     <string name="answer">답하기</string>
-    <string name="more">더 보기</string>
     <string name="undo_split">되돌리기</string>
     <string name="split_origin">‘%1$s’의 일부예요. 같은 작업의 남은 범위는 그대로 두었어요.</string>
-    <string name="undo_notice">나눴던 작은 행동은 보류에 남겼어요. 목표 보기에서 재개할 수 있어요.</string>
+    <string name="undo_notice">나눴던 작은 행동은 나중에 할 행동에 남겼어요. 목표에서 다시 시작할 수 있어요.</string>
     <string name="announce_split">더 쉬운 행동으로 나눴어요. ‘%1$s’의 일부예요.</string>
     <string name="answer_too_long">답을 보내기에는 내용이 너무 길어요. 답을 줄여 주세요. 작성 중인 내용은 유지했어요.</string>
-    <string name="announce_undo">나누기 전 행동으로 되돌렸어요. 작은 행동은 보류에 남겼어요.</string>
+    <string name="announce_undo">나누기 전 행동으로 되돌렸어요. 작은 행동은 나중에 할 행동에 남겼어요.</string>
 
-    <!-- 나중에·보류 중·재개(#354) -->
+    <!-- 나중에·보류 중·다시 시작(#354, #486) -->
     <string name="defer">나중에</string>
-    <string name="on_hold_title">보류 중</string>
-    <string name="on_hold_no_action">지금 할 수 있는 다른 행동이 없어요. 보류한 행동을 재개하거나 다른 행동을 다시 찾아요.</string>
+    <string name="on_hold_title">나중에 할 행동</string>
+    <string name="on_hold_no_action">지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.</string>
     <string name="find_another_action">다른 행동 다시 찾기</string>
-    <string name="deferred_actions">보류한 행동</string>
-    <string name="deferred_done_when">완료 조건: %1$s</string>
-    <string name="resume">재개</string>
-    <string name="resume_label">재개: %1$s</string>
-    <string name="resume_moves_current">재개하면 하던 행동은 보류로 옮겨요.</string>
-    <string name="announce_deferred">행동을 보류했어요.</string>
-    <string name="announce_on_hold">보류 중. 지금 할 수 있는 다른 행동이 없어요.</string>
-    <string name="announce_resumed">보류한 행동을 재개했어요.</string>
-    <string name="announce_resumed_swapped">보류한 행동을 재개했어요. 하던 행동은 보류로 옮겼어요.</string>
+    <string name="deferred_actions">나중에 할 행동</string>
+    <string name="deferred_done_when">끝나면: %1$s</string>
+    <string name="resume">다시 시작</string>
+    <string name="resume_label">다시 시작: %1$s</string>
+    <string name="resume_moves_current">다시 시작하면 하던 행동은 나중에 할 행동으로 옮겨요.</string>
+    <string name="announce_deferred">나중에 할 행동으로 옮겼어요.</string>
+    <string name="announce_on_hold">나중에 할 행동. 지금 할 수 있는 다른 행동이 없어요.</string>
+    <string name="announce_resumed">나중에 할 행동을 다시 시작했어요.</string>
+    <string name="announce_resumed_swapped">나중에 할 행동을 다시 시작했어요. 하던 행동은 나중에 할 행동으로 옮겼어요.</string>
 
     <!-- 여러 목표: 목록·전환·문구 수정·중단·삭제(#355). iOS CoreFlowView와 같은 문구다. -->
-    <string name="goal_list">목표 목록</string>
     <string name="new_goal">새 목표</string>
     <string name="close">닫기</string>
     <string name="no_saved_goals">저장한 목표가 없어요.</string>
     <string name="goal_in_progress">진행 중</string>
-    <string name="goal_stopped">목표 중단</string>
+    <string name="goal_status_stopped">중단</string>
+    <string name="stop_goal">중단</string>
+    <string name="stop_goal_label">목표 중단</string>
+    <string name="stopped_goal_title">중단한 목표</string>
     <string name="completed_actions">완료한 행동 %1$d개</string>
     <string name="selected_goal">선택한 목표</string>
     <string name="goal_statement_label">목표 문구</string>
@@ -105,7 +107,7 @@
     <string name="ai_consent_title">AI 제안 전송 동의</string>
     <string name="ai_consent_sending">작은 행동을 제안하려면 입력한 목표, 완료 조건, 자료 링크·발췌, 행동 기록과 답을 Smallnext 서버를 거쳐 Anthropic(Claude)으로 보냅니다.</string>
     <string name="ai_consent_anonymous">요청에는 익명 계정이 함께 쓰입니다. 이름이나 연락처는 묻지 않습니다.</string>
-    <string name="ai_consent_required">모든 행동 제안에 AI를 쓰므로 동의해야 시작할 수 있습니다. 동의 전에는 AI로 아무것도 보내지 않습니다. 목표 목록에서 언제든 동의를 철회할 수 있습니다.</string>
+    <string name="ai_consent_required">모든 행동 제안에 AI를 쓰므로 동의해야 시작할 수 있습니다. 동의 전에는 AI로 아무것도 보내지 않습니다. ‘목표’에서 언제든 동의를 철회할 수 있습니다.</string>
     <string name="privacy_policy">개인정보 처리방침</string>
     <string name="ai_consent_agree">동의하고 계속</string>
     <string name="ai_consent_agree_hint">목표와 자료를 Anthropic으로 보내는 데 동의합니다.</string>
@@ -132,8 +134,8 @@
     <string name="insufficient_info_previous">이전 입력에 대한 안내예요.</string>
     <string name="go_back">돌아가기</string>
     <string name="go_back_to_action_hint">현재 행동으로 돌아갑니다. 저장한 행동과 안내를 유지합니다.</string>
-    <string name="go_back_to_goals_hint">목표 목록으로 돌아갑니다. 저장한 목표와 안내를 유지합니다.</string>
-    <string name="go_back_to_goals_answer_hint">목표 목록으로 돌아갑니다. 작성 중인 답은 보존합니다.</string>
+    <string name="go_back_to_goals_hint">목표로 돌아갑니다. 저장한 목표와 안내를 유지합니다.</string>
+    <string name="go_back_to_goals_answer_hint">목표로 돌아갑니다. 작성 중인 답은 보존합니다.</string>
 
     <!-- 보충 입력과 새 정보로 다시 제안(#357). iOS CoreFlowView와 같은 문구다. -->
     <string name="supplemental_changed_since_notice">이 안내 이후 새 정보를 저장했어요. 아직 다시 제안받지 않았어요.</string>

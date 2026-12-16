@@ -27,6 +27,7 @@ PROTOCOLS = {
     "375f9752e5512160c1b1e55cb33ade85ebd41cc8a31ad1b00e1ac92e4af89ea1": "cancellation-marker-v1",
     "880282c7189886ebded1a558f58e82b559e15ff62ffad16bd7c29fa74f3e7d11": "cancellation-marker-v1",
     "efd3c86de40152cc86f619622c03ea16b7ce3bd6766c70f3159d30d8f7e91037": "volatile-cancellation-v1",
+    "ea6935f160340af892058baacd30f56604418018a31be71bb78968cc951042e5": "cancellation-marker-v1",
 }
 
 
