@@ -764,7 +764,7 @@ internal fun SmallerSection(
             }
             is SmallerStatus.Question -> Unit
             is SmallerStatus.Problem -> {
-                Text(stringResource(status.problem.reason), style = MaterialTheme.typography.bodyLarge)
+                Text(problemDetail(LocalResources.current, status.problem), style = MaterialTheme.typography.bodyLarge)
                 CommandButton(R.string.smaller, enabled, prominent = false, minHeight = minHeight, onClick = smaller)
             }
         }
@@ -1184,8 +1184,8 @@ internal fun ResultSection(@StringRes title: Int, results: List<ActionResult>) {
 private fun SuggestionStatus(@StringRes waiting: Int, problem: SuggestionProblem?, flow: ProgressFlow, run: (suspend () -> Unit) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
         if (problem != null) {
-            Text(stringResource(problem.reason), style = MaterialTheme.typography.bodyLarge)
-            CommandButton(R.string.retry) { run(flow::retrySuggestion) }
+            Text(problemDetail(LocalResources.current, problem), style = MaterialTheme.typography.bodyLarge)
+            CommandButton(problem.requestLabel) { run(flow::retrySuggestion) }
         } else {
             val message = stringResource(waiting)
             // iOS처럼 진행 표시에도 대기 문장을 이름으로 붙인다.
@@ -1205,11 +1205,11 @@ private fun WaitingStatus(problem: SuggestionProblem?, reduceMotion: Boolean, fl
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
         if (problem != null) {
             Text(
-                stringResource(R.string.problem_title, stringResource(problem.reason)),
+                problemTitle(LocalResources.current, problem),
                 Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleLarge,
             )
-            CommandButton(R.string.retry) { run(flow::retrySuggestion) }
+            CommandButton(problem.requestLabel) { run(flow::retrySuggestion) }
         } else {
             val message = stringResource(R.string.next_action_title)
             Heading(R.string.next_action_title, MaterialTheme.typography.titleLarge)
@@ -1222,7 +1222,21 @@ private fun WaitingStatus(problem: SuggestionProblem?, reduceMotion: Boolean, fl
 }
 
 private fun waitingTitle(resources: Resources, problem: SuggestionProblem?): String =
-    problem?.let { resources.getString(R.string.problem_title, resources.getString(it.reason)) } ?: resources.getString(R.string.next_action_title)
+    problem?.let { problemTitle(resources, it) } ?: resources.getString(R.string.next_action_title)
+
+/** 사용 한도는 바로 다시 해도 풀리지 않는다. 이때만 `다시 시도` 대신 한도가 다시 채워지는 때와 요청 버튼을 보인다. */
+private val SuggestionProblem.isBudgetLimit get() = this is SuggestionProblem.Failure && failure == SuggestionFailure.BUDGET_LIMIT
+
+/** 대기 화면의 오류 제목이다. 다른 오류는 `… 다시 시도해 주세요.`다. */
+private fun problemTitle(resources: Resources, problem: SuggestionProblem): String =
+    if (problem.isBudgetLimit) resources.getString(R.string.budget_limit_notice) else resources.getString(R.string.problem_title, resources.getString(problem.reason))
+
+/** 짧은 오류 문장이다. 사용 한도만 다시 채워지는 때를 함께 알린다. */
+internal fun problemDetail(resources: Resources, problem: SuggestionProblem): String =
+    resources.getString(if (problem.isBudgetLimit) R.string.budget_limit_notice else problem.reason)
+
+@get:StringRes
+private val SuggestionProblem.requestLabel: Int get() = if (isBudgetLimit) R.string.request_suggestion else R.string.retry
 
 @Composable
 internal fun Heading(@StringRes text: Int, style: androidx.compose.ui.text.TextStyle, modifier: Modifier = Modifier) {
@@ -1351,7 +1365,7 @@ internal fun announcement(old: ProgressScreen, new: ProgressScreen, oldDeferred:
                     // 초안 자동 저장은 같은 상태를 다시 알리지 않는다. 질문은 초점을 옮겨 읽힌다.
                     if ((old as ProgressScreen.CurrentAction).smaller != new.smaller) when (val smaller = new.smaller) {
                         SmallerStatus.Waiting -> add(resources.getString(R.string.preparing_smaller))
-                        is SmallerStatus.Problem -> add(resources.getString(smaller.problem.reason))
+                        is SmallerStatus.Problem -> add(problemDetail(resources, smaller.problem))
                         is SmallerStatus.Question, null -> Unit
                     }
                 } else {
@@ -1380,9 +1394,8 @@ internal fun announcement(old: ProgressScreen, new: ProgressScreen, oldDeferred:
             is ProgressScreen.AwaitingNextAction -> add(waitingTitle(resources, new.problem))
             // 질문은 초점을 옮겨 읽힌다. iOS는 초점을 옮기지 않고 질문을 안내한다.
             is ProgressScreen.PreparingGoal -> if (new.problem != null || new.question == null) add(
-                resources.getString(
-                    new.problem?.reason ?: if (new.completionCriteria == null) R.string.preparing_goal else R.string.check_completion_criteria,
-                ),
+                new.problem?.let { problemDetail(resources, it) }
+                    ?: resources.getString(if (new.completionCriteria == null) R.string.preparing_goal else R.string.check_completion_criteria),
             )
             // iOS와 같이 중단한 목표가 보이는 화면으로 바뀔 때마다 안내한다.
             is ProgressScreen.StoppedGoal -> add(resources.getString(R.string.announce_goal_stopped))

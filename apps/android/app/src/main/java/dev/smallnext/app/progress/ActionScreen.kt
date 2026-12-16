@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
@@ -351,7 +352,7 @@ private fun SmallerLine(status: SmallerStatus?, cancel: () -> Unit, enabled: Boo
             }
             TextButton(cancel, Modifier.heightIn(min = FireflySpacing.touchMin), enabled) { Text(stringResource(R.string.cancel), color = FireflyColors.ink) }
         }
-        is SmallerStatus.Problem -> Text(stringResource(status.problem.reason), style = MaterialTheme.typography.bodyMedium)
+        is SmallerStatus.Problem -> Text(problemDetail(LocalResources.current, status.problem), style = MaterialTheme.typography.bodyMedium)
         is SmallerStatus.Question, null -> Unit
     }
 }
