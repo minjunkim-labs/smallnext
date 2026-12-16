@@ -592,10 +592,13 @@ final class ScreenTimingTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts[replacement].waitForExistence(timeout: 10))
         app.buttons["완료"].tap()
+        // 누른 직후 바로 본다. `waitForExistence`는 기다린 시간을 다 쓸 수 있어 연출(약 1.3초)을 넘길 수 있다.
         let done = app.staticTexts["하나 끝났어요."]
-        XCTAssertTrue(done.waitForExistence(timeout: 1))
+        XCTAssertTrue(done.exists)
         let problem = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "연결이 끊겨")).firstMatch
-        XCTAssertFalse(problem.exists)
+        // 연결 문제는 바로 오지만 연출이 끝날 때까지 완료 문구가 남고 보류 화면은 나오지 않는다.
+        XCTAssertFalse(problem.waitForExistence(timeout: 0.5))
+        XCTAssertTrue(done.exists)
         XCTAssertNotNil(attach(app, name: "completion-before-hold"))
         XCTAssertTrue(problem.waitForExistence(timeout: 10))
         XCTAssertFalse(done.exists)
