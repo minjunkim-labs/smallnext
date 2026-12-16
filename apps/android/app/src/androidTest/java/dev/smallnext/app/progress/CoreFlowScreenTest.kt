@@ -795,7 +795,8 @@ class CoreFlowScreenTest {
             provider.release()
             flow.awaitSuggestion()
         }
-        show(flow)
+        // 큰 글꼴에서는 막대가 원래 본문에 있다. 기기 설정과 관계없이 보통 글꼴로 본다.
+        show(flow, fontScale = 1f)
         waitForText(short.task)
         val jarShown = { compose.onAllNodes(hasTestTag(FIREFLY_JAR), useUnmergedTree = true).fetchSemanticsNodes().any { it.size.height > 0 } }
         assertTrue(jarShown())
