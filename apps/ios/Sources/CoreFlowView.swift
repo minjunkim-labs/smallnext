@@ -301,7 +301,7 @@ struct CoreFlowView: View {
                         goalField("막힌 점 (선택)", field: \.blocker)
                         goalField("자료 링크 (선택, 한 줄에 하나)", field: \.materialLinks, keyboard: .URL)
                         goalField("고른 발췌·요약 (선택)", field: \.materialExcerpt)
-                        goalField("지금 쓸 수 있는 시간 (선택, 분)", field: \.availableMinutes, keyboard: .numberPad)
+                        goalField("지금 쓸 수 있는 시간 (선택, 분)", field: \.availableMinutes, keyboard: .asciiCapableNumberPad)
                         Text("자료는 링크와 직접 고른 발췌·요약만 보내요. 링크의 내용은 자동으로 읽지 않아요.")
                             .font(.footnote).fixedSize(horizontal: false, vertical: true)
                     }
@@ -434,6 +434,7 @@ struct CoreFlowView: View {
     }
 
     /// 링크 칸은 URL 키보드(Return은 한 줄에 하나를 위한 줄바꿈), 분 칸은 숫자 키보드를 쓴다. 나머지는 글자 키보드다.
+    /// 분은 `Int`로 읽어 ASCII 숫자만 받으므로, 지역 설정의 현지 숫자를 내지 않는 ASCII 숫자 키보드를 쓴다.
     private func goalField(_ title: String, field: WritableKeyPath<GoalInput, String>, keyboard: UIKeyboardType = .default) -> some View {
         VStack(alignment: .leading, spacing: FireflySpacing.compact) {
             Text(title).font(.subheadline).fixedSize(horizontal: false, vertical: true)
