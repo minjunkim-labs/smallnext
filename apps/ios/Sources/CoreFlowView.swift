@@ -310,7 +310,7 @@ struct CoreFlowView: View {
             }
         case .insufficientInfo(let notice, let isPrevious):
             VStack(alignment: .leading, spacing: FireflySpacing.content) {
-                Text("지금은 새 행동을 제안하기 어려워요")
+                Text("지금은 새 행동을 제안하기 어려워요.")
                     .fireflyFont(.screenTitle)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($noticeFocused)
@@ -832,7 +832,7 @@ struct CoreFlowView: View {
                     .buttonStyle(.fireflyQuiet)
             }
         case .problem(let problem):
-            Text(reason(for: problem)).fireflyFont(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(detail(for: problem)).fireflyFont(.secondary).fixedSize(horizontal: false, vertical: true)
         case .question, nil:
             EmptyView()
         }
@@ -919,7 +919,7 @@ struct CoreFlowView: View {
             questionAnswer(question, prompt: "가장 먼저 막히는 지점")
                 .id(Self.smallerQuestionID)
         case .problem(let problem):
-            Text(reason(for: problem))
+            Text(detail(for: problem))
                 .font(.body)
             smallerButton
         }
@@ -949,16 +949,14 @@ struct CoreFlowView: View {
         .onAppear { questionFocused = true }
     }
 
-    /// 기다리는 중이면 '취소'를, 문제가 있으면 짧은 이유와 '다시 시도'를 보여준다.
+    /// 목표 정리 단계의 상태다. 기다리는 중이면 '취소'를, 문제가 있으면 목표 정리를 말하는 짧은 이유와 '다시 시도'를 보여준다.
     @ViewBuilder
     private func suggestionStatus(_ waitingMessage: String, problem: SuggestionProblem?) -> some View {
         if let problem {
-            Text(reason(for: problem))
+            Text(goalReason(for: problem))
                 .font(.body)
-            if let hint = hint(for: problem) {
-                secondaryText(hint)
-            }
-            commandButton(retryLabel(problem)) {
+            secondaryText(hint(for: problem))
+            commandButton(isBudgetLimit(problem) ? "목표 정리 요청" : "다시 시도") {
                 try flow.retrySuggestion()
             }
         } else {
@@ -981,9 +979,7 @@ struct CoreFlowView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             if let problem {
-                if let hint = hint(for: problem) {
-                    Text(hint).font(.body).fixedSize(horizontal: false, vertical: true)
-                }
+                Text(hint(for: problem)).font(.body).fixedSize(horizontal: false, vertical: true)
                 commandButton(retryLabel(problem)) { try flow.retrySuggestion() }
             } else {
                 WaitingFirefly()
@@ -996,14 +992,25 @@ struct CoreFlowView: View {
 
     /// 대기 화면의 안내 문장이다. 오류는 사과하지 않고 원인 뒤에 다음 행동을 붙인다. 화면에서는 원인이 제목, 다음 행동이 본문이다.
     private func waitingTitle(_ problem: SuggestionProblem?) -> String {
-        problem.map { problem in [reason(for: problem), hint(for: problem)].compactMap { $0 }.joined(separator: " ") } ?? "다음 행동을 찾고 있어요."
+        problem.map { problemAnnouncement($0, reason: reason(for: $0)) } ?? "다음 행동을 찾고 있어요."
     }
 
-    /// 오류 다음에 할 일이다. 사용 한도는 원인 문장이 이미 다시 채워지는 때를 알려 붙이지 않는다.
+    /// 오류 낭독 문장이다. 원인 뒤에 다음 행동을 붙인다.
+    private func problemAnnouncement(_ problem: SuggestionProblem, reason: String) -> String {
+        "\(reason) \(hint(for: problem))"
+    }
+
+    /// `더 작게` 줄처럼 한 줄로 보이는 짧은 오류 문장이다. 사용 한도만 다시 채워지는 때를 함께 알린다.
+    private func detail(for problem: SuggestionProblem) -> String {
+        isBudgetLimit(problem) ? waitingTitle(problem) : reason(for: problem)
+    }
+
+    /// 오류 다음에 할 일이다. 사용 한도는 바로 다시 해도 풀리지 않아 다시 채워지는 때를, 직접 취소는 다시 하라고 시키지 않는 문장을 쓴다.
     /// `unavailable`은 설정 없음 말고도 서버가 바쁜 때 같은 일시적인 원인을 함께 묶어 `다시 시도`를 남긴다.
-    private func hint(for problem: SuggestionProblem) -> String? {
+    private func hint(for problem: SuggestionProblem) -> String {
         switch problem {
-        case .failure(.budgetLimit): nil
+        case .failure(.budgetLimit): "한도가 다시 채워지면 이어서 받을 수 있어요."
+        case .cancelled: "원할 때 다시 시도할 수 있어요."
         case .failure(.connectionLost): "인터넷 연결을 확인한 뒤 다시 시도해 주세요."
         case .failure(.unavailable): "적어 둔 목표와 행동은 그대로 있어요. 잠시 뒤 다시 시도해 주세요."
         default: "다시 시도해 주세요."
@@ -1138,10 +1145,25 @@ struct CoreFlowView: View {
             case .timedOut:
                 "행동 제안 시간이 초과됐어요."
             case .budgetLimit:
-                "행동 제안 사용 한도에 도달했어요. 한도가 다시 채워지면 이어서 받을 수 있어요."
+                "행동 제안 사용 한도에 도달했어요."
             case .unavailable:
                 "지금은 행동 제안을 받을 수 없어요."
             }
+        }
+    }
+
+    /// 목표 정리 단계의 원인 문장이다. 이 단계의 요청과 결과는 목표 정리라고 말한다. 사용 한도·사용 불가는 기능 전체의 상태라 `reason(for:)`와 같다.
+    private func goalReason(for problem: SuggestionProblem) -> String {
+        switch problem {
+        case .unsuitable: "목표를 알맞게 정리하지 못했어요."
+        case .interrupted: "목표 정리가 중단됐어요."
+        case .cancelled: "목표 정리를 취소했어요."
+        case .failure(.connectionLost): "연결이 끊겨 목표를 정리하지 못했어요."
+        case .failure(.rejected): "목표 정리 요청이 거절됐어요."
+        case .failure(.undecidable): "목표를 어떻게 정리할지 정하지 못했어요."
+        case .failure(.failed): "목표를 정리하지 못했어요."
+        case .failure(.timedOut): "목표 정리 시간이 초과됐어요."
+        case .failure(.budgetLimit), .failure(.unavailable): reason(for: problem)
         }
     }
 
@@ -1213,7 +1235,7 @@ struct CoreFlowView: View {
             switch smaller {
             case .waiting: messages.append("더 쉬운 행동을 준비하고 있어요.")
             case .question(let question): messages.append(question)
-            case .problem(let problem): messages.append(reason(for: problem))
+            case .problem(let problem): messages.append(detail(for: problem))
             case nil: break
             }
         case .currentAction(let card, _):
@@ -1243,7 +1265,8 @@ struct CoreFlowView: View {
             }
         case .preparingGoal(let question, let criteria, let problem):
             // 오류는 화면처럼 원인 뒤에 다음 행동을 붙여 읽는다.
-            messages.append(problem.map { waitingTitle($0) } ?? question ?? (criteria == nil ? "목표를 정리하고 있어요." : "완료 조건을 확인해 주세요."))
+            messages.append(problem.map { problemAnnouncement($0, reason: goalReason(for: $0)) }
+                ?? question ?? (criteria == nil ? "목표를 정리하고 있어요." : "완료 조건을 확인해 주세요."))
         case .insufficientInfo:
             break // 제목으로 접근성 초점을 옮긴 뒤 본문과 돌아가기를 순서대로 읽는다.
         case .actionQuestion:

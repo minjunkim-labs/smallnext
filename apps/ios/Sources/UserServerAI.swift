@@ -171,6 +171,14 @@ final class SupabaseAnonymousIdentity {
         } catch {
             if Task.isCancelled || error is CancellationError { throw CancellationError() }
             if let failure = error as? SuggestionFailure { throw failure }
+            // 가입·갱신이 서버에 닿지 못하면 연결 문제다. Android도 시간 초과를 구분할 수 없어 두 앱 모두 연결 끊김으로 본다.
+            if let error = error as? URLError {
+                switch error.code {
+                case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .timedOut:
+                    throw SuggestionFailure.connectionLost
+                default: break
+                }
+            }
             throw SuggestionFailure.unavailable
         }
     }

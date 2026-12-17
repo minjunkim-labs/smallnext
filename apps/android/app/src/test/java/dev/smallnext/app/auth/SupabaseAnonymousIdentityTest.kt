@@ -72,6 +72,22 @@ class SupabaseAnonymousIdentityTest {
         assertEquals(listOf("/auth/v1/token", "/auth/v1/token", "/auth/v1/token"), f.transport.paths)
     }
 
+    /** 가입·갱신이 서버에 닿지 못하면 사용 불가가 아니라 연결 끊김이다. 저장소의 IOException과 Auth 거절은 사용 불가로 남는다. */
+    @Test
+    fun networkFailureDuringSignUpOrRefreshIsConnectionLost() = runBlocking {
+        val failures = listOf(java.net.UnknownHostException(), java.net.ConnectException(), java.net.SocketTimeoutException())
+        for (expired in listOf(false, true)) for (failure in failures) {
+            val f = fixture()
+            if (expired) f.store.value = StoreSessionManager.encode(session(expired = true))
+            f.transport.networkFailure = failure
+            assertFailure(SuggestionFailure.CONNECTION_LOST) { f.identity.idToken() }
+            assertEquals("$failure", listOf(if (expired) "/auth/v1/token" else "/auth/v1/signup"), f.transport.paths)
+        }
+        val locked = fixture()
+        locked.store.failReads = true
+        assertFailure(SuggestionFailure.UNAVAILABLE) { locked.identity.idToken() }
+    }
+
     @Test
     fun testAuthenticationFailureDoesNotRetry() = runBlocking {
         val f = fixture(status = 403, delayMillis = 100)
@@ -357,6 +373,9 @@ class SupabaseAnonymousIdentityTest {
 
         @Volatile var logoutFails = false
 
+        /** 가입·갱신 요청이 서버에 닿지 못한 것처럼 던질 예외다. */
+        @Volatile var networkFailure: java.io.IOException? = null
+
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
             paths += request.url.encodedPath
@@ -373,6 +392,7 @@ class SupabaseAnonymousIdentityTest {
                     response(chain, 200, """{"id":"00000000-0000-0000-0000-000000000001","aud":"authenticated","is_anonymous":true}""")
                 }
             }
+            networkFailure?.let { throw it }
             if (delayMillis > 0) Thread.sleep(delayMillis)
             val body = if (status == 200) {
                 """{"access_token":"synthetic-access","token_type":"bearer","expires_in":3600,"refresh_token":"synthetic-refresh-new",""" +
@@ -406,12 +426,12 @@ class SupabaseAnonymousIdentityTest {
         }
 
         override fun read(): String? {
-            if (failReads) error("synthetic read failure")
+            if (failReads) throw java.io.IOException("synthetic read failure")
             return value
         }
 
         override fun write(value: String) {
-            if (failWrites) error("synthetic write failure")
+            if (failWrites) throw java.io.IOException("synthetic write failure")
             this.value = value
         }
 
