@@ -779,6 +779,9 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[next].waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.buttons["완료"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["하나 끝났어요."].exists)
+        // 보류 직후 대체 행동에서도 `설명·메모`가 열린다(#491).
+        openNotes(app)
+        closeNotes(app)
     }
 
     /// 가장 큰 접근성 글꼴에서도 행동 글이 머리줄 아래 첫 화면에 있다(병은 줄거나 숨는다).
