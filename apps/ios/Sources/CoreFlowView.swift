@@ -51,7 +51,6 @@ struct CoreFlowView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
-    private let accent = FireflyColor.firefly
     private static let effectSpace = "fireflyEffects"
 
     private var trimmedGoal: String {
@@ -129,7 +128,6 @@ struct CoreFlowView: View {
                 actionBar(smaller)
             }
         }
-        .tint(accent)
         // 불티 층은 화면 위에 겹치지만 터치를 받지 않고 스크린리더가 건너뛴다.
         .overlay {
             if let completion, !completion.reduced {
@@ -487,7 +485,7 @@ struct CoreFlowView: View {
                                 if goal.id == flow.goalDetails?.id {
                                     Label("선택한 목표", systemImage: "checkmark")
                                         .font(.subheadline)
-                                        .foregroundStyle(accent)
+                                        .foregroundStyle(FireflyColor.firefly)
                                 }
                             }
                             .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
