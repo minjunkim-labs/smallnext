@@ -831,9 +831,8 @@ class CoreFlowScreenTest {
             compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
         }
         runBlocking { flow.selectGoal(other) }
+        assertCompletionCancelledBeforeItsNaturalEnd()
         compose.mainClock.autoAdvance = true
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isEmpty() }
-        compose.waitUntil(5_000) { !embersShown }
     }
 
     // 완료 연출 중에 목표를 중단하면 연출을 끝내고 중단한 목표 화면을 바로 보인다.
@@ -849,9 +848,8 @@ class CoreFlowScreenTest {
             compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
         }
         runBlocking { flow.stopGoal() }
+        assertCompletionCancelledBeforeItsNaturalEnd()
         compose.mainClock.autoAdvance = true
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isEmpty() }
-        compose.waitUntil(5_000) { !embersShown }
     }
 
     // 병이 숨은 큰 글꼴의 완료: 모션 줄이기처럼 불티 없이 `하나 끝났어요.`만 보인다.
@@ -993,6 +991,18 @@ class CoreFlowScreenTest {
             flow.awaitSuggestion()
         }
         return flow to provider
+    }
+
+    // 시계를 멈춘 채 한 프레임씩 넘기며 연출이 사라지는지 본다. 연출이 저절로 끝나는 시간(COMPLETE_MILLIS)의 절반 안에 사라져야 취소다.
+    // 연출은 이 함수를 부르기 몇 프레임 전에 시작했으므로 절반으로 잡아 자연 종료와 겹치지 않게 한다.
+    private fun assertCompletionCancelledBeforeItsNaturalEnd() {
+        val start = compose.mainClock.currentTime
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isEmpty() && !embersShown
+        }
+        val elapsed = compose.mainClock.currentTime - start
+        assertTrue("연출이 ${elapsed}ms 뒤에 사라졌다. 취소가 아니라 저절로 끝났다.", elapsed < FireflyMotion.COMPLETE_MILLIS / 2)
     }
 
     private val embersShown get() = compose.onAllNodes(hasTestTag(EMBERS), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -1317,7 +1327,7 @@ class CoreFlowScreenTest {
     private fun pressBack() {
         compose.waitForIdle()
         // 키는 초점을 가진 창으로 간다. 막 열린 대화상자·시트가 아직 초점을 받지 못했으면 그 아래 창이 키를 받아 엉뚱한 창이 닫힌다(#470).
-        compose.waitUntil(5_000) { topWindowHasFocus() }
+        compose.waitUntil("맨 위 창(막 연 대화상자·시트)이 5초 안에 초점을 받지 못했다. 뒤로 키가 아래 창으로 갈 수 있다", 5_000) { topWindowHasFocus() }
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
     }
 
@@ -1344,7 +1354,6 @@ class CoreFlowScreenTest {
         show(flow)
         waitForText(third.task)
         openGoalList()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표") and isHeading).fetchSemanticsNodes().size == 1 }
         compose.onAllNodes(hasText("완료한 행동 1개")).assertCountEquals(1)
         compose.onAllNodes(hasText("완료한 행동 0개")).assertCountEquals(1)
         compose.onAllNodes(hasText("진행 중")).assertCountEquals(1)
@@ -1380,7 +1389,6 @@ class CoreFlowScreenTest {
         val secondId = goalIds(flow).last()
 
         openGoalList()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표") and isHeading).fetchSemanticsNodes().size == 1 }
         goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
         waitForSheetTitleGone("목표")
         waitForText(second.task)
@@ -1389,7 +1397,6 @@ class CoreFlowScreenTest {
         resultField.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
 
         openGoalList()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표") and isHeading).fetchSemanticsNodes().size == 1 }
         goalRow(secondGoal).performSemanticsAction(SemanticsActions.OnClick)
         waitForSheetTitleGone("목표")
         waitForText(third.task)
@@ -1404,7 +1411,6 @@ class CoreFlowScreenTest {
         show(flow)
         waitForText(third.task)
         openGoalList()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표") and isHeading).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText("새 목표").performSemanticsAction(SemanticsActions.OnClick)
         waitForSheetTitleGone("목표")
         waitForText("목표를 한 문장으로 적어 주세요.")
@@ -1412,13 +1418,11 @@ class CoreFlowScreenTest {
         compose.waitUntil(5_000) { flow.state.value.goalInput.statement == "아직 제출하지 않은 목표" }
 
         openGoalList()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표") and isHeading).fetchSemanticsNodes().size == 1 }
         goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
         waitForSheetTitleGone("목표")
         waitForText(second.task)
 
         openGoalList()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표") and isHeading).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText("새 목표").performSemanticsAction(SemanticsActions.OnClick)
         waitForSheetTitleGone("목표")
         waitForText("목표를 한 문장으로 적어 주세요.")
@@ -1432,12 +1436,10 @@ class CoreFlowScreenTest {
         show(flow)
         waitForText(third.task)
         openGoalList()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표") and isHeading).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText("닫기").performSemanticsAction(SemanticsActions.OnClick)
         waitForSheetTitleGone("목표")
 
         openGoalView()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표") and isHeading).fetchSemanticsNodes().size == 1 }
         compose.onAllNodes(hasText("목표 문구") and isHeading).assertCountEquals(1)
         compose.onAllNodes(hasText("완료 조건") and isHeading).assertCountEquals(1)
         compose.onNode(hasContentDescription("목표 중단")).assertHeightIsAtLeast(48.dp)
@@ -1500,7 +1502,6 @@ class CoreFlowScreenTest {
 
         // 이미 중단했으므로 목표 시트에 '중단' 버튼이 없다.
         openGoalView()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표") and isHeading).fetchSemanticsNodes().size == 1 }
         compose.onAllNodes(hasContentDescription("목표 중단") and hasClickAction()).assertCountEquals(0)
     }
 
@@ -1538,7 +1539,6 @@ class CoreFlowScreenTest {
         compose.onNode(hasSetTextAction() and hasText("아직 제출하지 않은 목표")).assertExists()
         // 삭제 뒤 다른 목표를 골라도 목표 시트가 저절로 열리지 않는다.
         openGoalList()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표") and isHeading).fetchSemanticsNodes().size == 1 }
         goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
         waitForSheetTitleGone("목표")
         waitForText(second.task)
@@ -1555,7 +1555,6 @@ class CoreFlowScreenTest {
         val rows = count("SELECT COUNT(*) FROM goal") to count("SELECT COUNT(*) FROM action")
 
         openGoalList()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표") and isHeading).fetchSemanticsNodes().size == 1 }
         pressBack()
         waitForSheetTitleGone("목표")
         assertEquals(before, flow.state.value)
@@ -1583,7 +1582,6 @@ class CoreFlowScreenTest {
         show(flow, fontScale = 2f)
         waitForText(third.task)
         openGoalList()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표") and isHeading).fetchSemanticsNodes().size == 1 }
         for (text in listOf("완료한 행동 1개", "선택한 목표", secondGoal)) {
             compose.onAllNodes(hasText(text), useUnmergedTree = true).onFirst().performScrollTo()
             assertFullyLaidOut(text, unmerged = true)
@@ -1612,7 +1610,6 @@ class CoreFlowScreenTest {
         waitForText(third.task)
         val before = flow.state.value
         openGoalView()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표") and isHeading).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText("닫기").performScrollTo().assertHeightIsAtLeast(48.dp).performSemanticsAction(SemanticsActions.OnClick)
         waitForSheetTitleGone("목표")
         assertEquals(before.screen, flow.state.value.screen)
@@ -1631,12 +1628,6 @@ class CoreFlowScreenTest {
         if (!rejecting) sql("DROP TRIGGER reject_draft_update")
     }
 
-    private fun awaitGoalListSheet() =
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표") and isHeading).fetchSemanticsNodes().size == 1 }
-
-    private fun awaitGoalViewSheet() =
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표") and isHeading).fetchSemanticsNodes().size == 1 }
-
     private val savedDraftCount get() = count("SELECT COUNT(*) FROM action_note WHERE is_draft AND body = '가나'")
 
     @Test
@@ -1647,7 +1638,6 @@ class CoreFlowScreenTest {
         leaveUnsavedDraft(rejecting = false)
         assertEquals(0L, savedDraftCount)
         openGoalList()
-        awaitGoalListSheet()
         goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
         waitForSheetTitleGone("목표")
         waitForText(second.task)
@@ -1661,7 +1651,6 @@ class CoreFlowScreenTest {
         waitForText(third.task)
         leaveUnsavedDraft(rejecting = false)
         openGoalList()
-        awaitGoalListSheet()
         compose.onNodeWithText("새 목표").performSemanticsAction(SemanticsActions.OnClick)
         waitForSheetTitleGone("목표")
         waitForText("목표를 한 문장으로 적어 주세요.")
@@ -1675,7 +1664,6 @@ class CoreFlowScreenTest {
         waitForText(third.task)
         leaveUnsavedDraft(rejecting = false)
         openGoalView()
-        awaitGoalViewSheet()
         compose.onNode(hasContentDescription("목표 중단") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         waitForText("진행 상태와 입력·기록을 보관했어요.")
         waitForSheetTitleGone("목표")
@@ -1707,7 +1695,6 @@ class CoreFlowScreenTest {
         leaveUnsavedDraft(rejecting = true)
 
         openGoalList()
-        awaitGoalListSheet()
         clickBlockedCommand(flow) { goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick) }
         assertEquals(goalId, flow.state.value.goal?.id)
         compose.onAllNodes(hasText("목표") and isHeading).assertCountEquals(1)
@@ -1715,7 +1702,6 @@ class CoreFlowScreenTest {
         waitForSheetTitleGone("목표")
 
         openGoalView()
-        awaitGoalViewSheet()
         clickBlockedCommand(flow) { compose.onNode(hasContentDescription("목표 중단") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick) }
         assertEquals(0L, count("SELECT COUNT(*) FROM goal WHERE status = 'stopped'"))
         assertEquals(third.task, flow.currentCard().task)
@@ -1752,7 +1738,6 @@ class CoreFlowScreenTest {
 
     private fun selectFirstGoalFromList() {
         openGoalList()
-        awaitGoalListSheet()
         goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
         waitForSheetTitleGone("목표")
     }
@@ -2038,13 +2023,9 @@ class CoreFlowScreenTest {
         compose.onNode(hasText(label) and hasSetTextAction())
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(text)))
 
-    private fun waitForGoalList() =
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표") and isHeading).fetchSemanticsNodes().size == 1 }
-
     /** 목표 시트를 열어 '새 목표'를 누른다. 옮기지 못하면 시트는 열려 있다. */
     private fun pressNewGoal(flow: ProgressFlow) {
         openGoalList()
-        waitForGoalList()
         compose.onNodeWithText("새 목표").performSemanticsAction(SemanticsActions.OnClick)
         settle(flow)
     }
@@ -2067,7 +2048,6 @@ class CoreFlowScreenTest {
         compose.onNode(hasSetTextAction() and hasText("목표 한 문장")).performTextInput("저장하지 못한 새 목표")
         settle(flow)
         openGoalList()
-        waitForGoalList()
         goalRow(firstGoal).performSemanticsAction(SemanticsActions.OnClick)
         settle(flow)
         assertEquals(ProgressScreen.GoalInput, flow.state.value.screen)

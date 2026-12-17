@@ -51,7 +51,6 @@ struct CoreFlowView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
-    private let accent = FireflyColor.firefly
     private static let effectSpace = "fireflyEffects"
 
     private var trimmedGoal: String {
@@ -105,6 +104,8 @@ struct CoreFlowView: View {
                 .frame(maxWidth: .infinity)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
+            // 분 칸의 숫자 키보드에는 Return이 없다. 아래로 끌어 키보드를 닫는다.
+            .scrollDismissesKeyboard(.interactively)
             // 질문이 오거나 다시 열 때 막대가 사라지므로, 카드 아래의 질문을 보이게 한다.
             .onChange(of: smallerQuestionShown, initial: true) { _, shown in
                 guard shown else { return }
@@ -129,7 +130,6 @@ struct CoreFlowView: View {
                 actionBar(smaller)
             }
         }
-        .tint(accent)
         // 불티 층은 화면 위에 겹치지만 터치를 받지 않고 스크린리더가 건너뛴다.
         .overlay {
             if let completion, !completion.reduced {
@@ -487,7 +487,7 @@ struct CoreFlowView: View {
                                 if goal.id == flow.goalDetails?.id {
                                     Label("선택한 목표", systemImage: "checkmark")
                                         .font(.subheadline)
-                                        .foregroundStyle(accent)
+                                        .foregroundStyle(FireflyColor.firefly)
                                 }
                             }
                             .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
