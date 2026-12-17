@@ -3,11 +3,14 @@ package dev.smallnext.app.auth
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.http.SslError
+import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,7 +39,10 @@ import dev.smallnext.app.R
 import dev.smallnext.app.progress.FireflySpacing
 import dev.smallnext.app.progress.SmallnextTheme
 
-/** [challenge]에 열린 요청이 있을 때만 전체 화면 CAPTCHA를 띄운다. 닫기·뒤로 가기·화면 사라짐은 모두 실패다. */
+/**
+ * [challenge]에 열린 요청이 있을 때만 전체 화면 CAPTCHA를 띄운다. 닫기·뒤로 가기·화면 사라짐은 모두 실패다.
+ * 회전 등 설정 변경으로 Activity가 다시 만들어질 때는 실패로 치지 않는다. 요청은 앱 수명의 [challenge]에 남아 새 화면이 다시 연다.
+ */
 @Composable
 fun TurnstileHost(
     challenge: TurnstileChallenge = TurnstileChallenge.shared,
@@ -44,9 +50,10 @@ fun TurnstileHost(
 ) {
     val request by challenge.request.collectAsState()
     val open = request ?: return
+    val activity = LocalActivity.current
     key(open.id) {
         val finish: (String?) -> Unit = { challenge.finish(open.id, it) }
-        DisposableEffect(Unit) { onDispose { finish(null) } }
+        DisposableEffect(Unit) { onDispose { if (activity?.isChangingConfigurations != true) finish(null) } }
         Dialog({ finish(null) }, DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false)) {
             SmallnextTheme {
                 Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -80,6 +87,8 @@ fun TurnstileWebView(request: TurnstileChallenge.Request, finish: (String?) -> U
             WebView(context).apply {
                 contentDescription = title
                 settings.javaScriptEnabled = true
+                // Turnstile 모바일 구현 요구 사항이다. 저장소는 화면을 닫을 때 지운다.
+                settings.domStorageEnabled = true
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 webViewClient = object : WebViewClient() {
@@ -129,8 +138,14 @@ fun TurnstileWebView(request: TurnstileChallenge.Request, finish: (String?) -> U
         },
         modifier = Modifier.fillMaxSize(),
         onRelease = { view ->
+            // 해제 중 콜백이 요청을 실패시키지 않게 한다. 설정 변경 뒤 새 화면이 같은 요청을 이어 연다.
+            view.webViewClient = WebViewClient()
             view.stopLoading()
             if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) WebViewCompat.removeWebMessageListener(view, BRIDGE)
+            // iOS의 비영구 저장소처럼 실행 사이에 쿠키·웹 저장소·캐시를 남기지 않는다. 앱의 WebView는 이 화면 하나뿐이다.
+            view.clearCache(true)
+            WebStorage.getInstance().deleteAllData()
+            CookieManager.getInstance().removeAllCookies { CookieManager.getInstance().flush() }
             view.destroy()
         },
     )
