@@ -184,9 +184,11 @@ print(json.dumps({'type':'turn.completed'}))
         )
     }
     fn calls(&self) -> Vec<Value> {
+        // Polling can read while a running fake CLI is still writing; its last line ends with '\n'.
         std::fs::read_to_string(self.dir.0.join("calls.jsonl"))
             .unwrap_or_default()
-            .lines()
+            .split_inclusive('\n')
+            .filter(|s| s.ends_with('\n'))
             .map(|s| serde_json::from_str(s).unwrap())
             .collect()
     }
