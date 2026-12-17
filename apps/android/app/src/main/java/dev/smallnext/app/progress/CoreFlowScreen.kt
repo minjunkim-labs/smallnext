@@ -133,6 +133,14 @@ import kotlinx.coroutines.withContext
  */
 internal fun animationsRemoved() = !ValueAnimator.areAnimatorsEnabled()
 
+/**
+ * 기다리던 다음 행동 [new]가 도착했는지 본다. 이전 화면 [shown]이 다음 행동 대기이거나 보류 목록이 있는 대기여야 한다.
+ * 사용자가 보류 행동([shownDeferred])을 다시 꺼내거나 다른 목표로 옮긴 것([sameGoal]이 거짓)은 도착이 아니다.
+ */
+internal fun arrivedNextAction(sameGoal: Boolean, shown: ProgressScreen, shownDeferred: List<ActionCard>, new: ActionCard?): Boolean =
+    new != null && sameGoal && (shown is ProgressScreen.AwaitingNextAction ||
+        ((shown as? ProgressScreen.OnHold)?.status == HoldStatus.Waiting && shownDeferred.none { it.id == new.id }))
+
 /** iOS 접근성 글꼴 크기(AX1 이상)에 대응하는 글꼴 배율이다. 이 배율부터 머리 영역을 쌓고 고정 버튼을 본문으로 옮긴다. */
 internal const val LARGE_FONT_SCALE = 1.5f
 
@@ -278,7 +286,7 @@ internal fun CoreFlowScreen(
                     if (old.origin?.id == new.id) undoneActionId = new.id
                 }
                 // 기다리던 다음 행동이 도착했다. 완료 연출 중이면 연출이 끝날 때 울린다.
-                if (new != null && completion == null && shown is ProgressScreen.AwaitingNextAction) Haptics.light(view)
+                if (completion == null && arrivedNextAction(sameGoal, shown, shownDeferred, new)) Haptics.light(view)
             }
             if (new?.id != undoneActionId) undoneActionId = null
         }

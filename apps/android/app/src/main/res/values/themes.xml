@@ -7,10 +7,12 @@
     </style>
 
     <!-- 앱을 여는 동안만 쓰는 테마다. MainActivity가 onCreate에서 Theme.Smallnext로 바꾼다. 기기의 밝은·어두운 설정과 관계없이 같다. -->
-    <style name="Theme.Smallnext.Launch">
+    <!-- values-v31도 이 공통 값을 물려받고 시스템 시작 화면 값만 더한다. -->
+    <style name="Theme.Smallnext.LaunchBase">
         <item name="android:windowBackground">@drawable/launch_screen</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:statusBarColor">@color/icon_ground</item>
         <item name="android:navigationBarColor">@color/icon_ground</item>
     </style>
+    <style name="Theme.Smallnext.Launch" parent="Theme.Smallnext.LaunchBase" />
 </resources>

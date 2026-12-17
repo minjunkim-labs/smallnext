@@ -69,7 +69,7 @@ enum Motion {
 /// 굵은 역할은 DESIGN의 크기를 기준으로 사용자의 글꼴 크기 설정에 맞춰 늘어난다.
 enum FireflyType {
     case action, actionQuiet, completion, screenTitle, sheetTitle
-    case body, bodyStrong, secondary, footnote
+    case secondary
 
     fileprivate var base: (size: CGFloat, style: Font.TextStyle)? {
         switch self {
@@ -78,7 +78,7 @@ enum FireflyType {
         case .completion: (26, .title)
         case .screenTitle: (23, .title2)
         case .sheetTitle: (21, .title3)
-        case .body, .bodyStrong, .secondary, .footnote: nil
+        case .secondary: nil
         }
     }
 }
@@ -95,10 +95,7 @@ private struct FireflyFont: ViewModifier {
 
     func body(content: Content) -> some View {
         switch type {
-        case .body: content.font(.body)
-        case .bodyStrong: content.font(.body.weight(.semibold))
         case .secondary: content.font(.subheadline)
-        case .footnote: content.font(.footnote)
         default: content.font(.system(size: size, weight: .bold))
         }
     }
