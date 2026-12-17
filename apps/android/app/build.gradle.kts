@@ -34,6 +34,19 @@ android {
             buildConfigField("String", key, "\"$literal\"")
         }
     }
+    // 릴리스 서명 값은 Git 밖(~/.gradle/gradle.properties 또는 -P)에서만 받는다. 넷 다 없으면 지금처럼 서명 없이 빌드한다.
+    val signing = listOf("STORE_FILE", "STORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+        .associateWith { providers.gradleProperty("SMALLNEXT_RELEASE_$it").orNull?.takeIf(String::isNotEmpty) }
+    if (signing.values.any { it != null }) {
+        val missing = signing.filterValues { it == null }.keys
+        if (missing.isNotEmpty()) throw GradleException("Release signing needs all four properties; missing: " + missing.joinToString { "SMALLNEXT_RELEASE_$it" })
+        signingConfigs.create("release") {
+            storeFile = file(signing.getValue("STORE_FILE")!!)
+            storePassword = signing.getValue("STORE_PASSWORD")
+            keyAlias = signing.getValue("KEY_ALIAS")
+            keyPassword = signing.getValue("KEY_PASSWORD")
+        }
+    }
     buildTypes {
         all {
             // minify OFF라 올릴 매핑이 없다. 업로드에는 google-services 설정도 필요하다.
@@ -43,6 +56,7 @@ android {
         }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
         }
     }
     compileOptions {
