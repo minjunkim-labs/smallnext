@@ -3,6 +3,7 @@ package dev.smallnext.app.progress
 import dev.smallnext.app.FeatureFlags
 import dev.smallnext.app.auth.SessionStore
 import dev.smallnext.app.auth.SupabaseAnonymousIdentity
+import dev.smallnext.app.auth.TurnstileConfiguration
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,11 +21,13 @@ class ServerAITest {
         privacyPolicyUrl = "https://example.invalid/privacy",
     )
     private var creations = 0
+    private var captcha: TurnstileConfiguration? = null
 
     private val consent = AIConsent(MemoryConsentStore())
 
-    private fun provider(enabled: Boolean, settings: ServerAISettings) = ServerAI.provider(enabled, settings, consent) { url, key ->
+    private fun provider(enabled: Boolean, settings: ServerAISettings) = ServerAI.provider(enabled, settings, consent) { url, key, captcha ->
         creations += 1
+        this.captcha = captcha
         SupabaseAnonymousIdentity.create(url, key, EmptyStore)
     }
 
@@ -44,10 +47,11 @@ class ServerAITest {
         cases += valid.copy(privacyPolicyUrl = "http://example.invalid/privacy")
         cases += valid.copy(privacyPolicyUrl = "https://user@example.invalid/privacy")
         cases += valid.copy(publishableKey = "sb_secret_invalid")
-        // Android는 CAPTCHA를 지원하지 않는다. 설정이 하나라도 있으면 iOS와 달리 Auth client를 만들지 않는다.
+        // CAPTCHA 값이 하나만 있거나 잘못되면 iOS처럼 Auth client를 만들지 않는다.
         cases += valid.copy(captchaUrl = "https://captcha.example.invalid")
         cases += valid.copy(turnstileSiteKey = "synthetic-site")
-        cases += valid.copy(captchaUrl = "https://captcha.example.invalid", turnstileSiteKey = "synthetic-site")
+        cases += valid.copy(captchaUrl = "http://captcha.example.invalid", turnstileSiteKey = "synthetic-site")
+        cases += valid.copy(captchaUrl = "https://captcha.example.invalid", turnstileSiteKey = "invalid key")
         for (settings in cases) {
             val provider = provider(true, settings)
             assertSame(settings.toString(), UnavailableSuggestionProvider, provider)
@@ -63,6 +67,12 @@ class ServerAITest {
         assertEquals(0, creations)
         assertTrue(provider(true, valid) is ConsentGatedProvider)
         assertEquals(1, creations)
+        assertNull(captcha)
+        val withCaptcha = valid.copy(captchaUrl = "https://CAPTCHA.example.invalid:443", turnstileSiteKey = "synthetic-site")
+        assertTrue(provider(true, withCaptcha) is ConsentGatedProvider)
+        assertEquals(2, creations)
+        assertEquals("https://captcha.example.invalid", captcha?.origin)
+        assertEquals("synthetic-site", captcha?.siteKey)
     }
 
     /** `android_server_ai`만 공급자를 고른다. iOS `user_server_ai` 값과 무관하다. */
