@@ -105,6 +105,8 @@ struct CoreFlowView: View {
                 .frame(maxWidth: .infinity)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
+            // 분 칸의 숫자 키보드에는 Return이 없다. 아래로 끌어 키보드를 닫는다.
+            .scrollDismissesKeyboard(.interactively)
             // 질문이 오거나 다시 열 때 막대가 사라지므로, 카드 아래의 질문을 보이게 한다.
             .onChange(of: smallerQuestionShown, initial: true) { _, shown in
                 guard shown else { return }
