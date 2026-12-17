@@ -279,7 +279,11 @@ Debug 빌드에서만 실행 인텐트 extra로 로컬 확인용 ON을 지정할
 정보 부족 안내 화면에서 '새 정보 추가'로 보충 내용을 적습니다. 입력은 이 목표의 초안으로 자동 저장하고 AI에 보내지 않습니다. '확인하고 저장'을 눌러야 확인값이 됩니다. 확인값이 안내를 받은 입력과 달라질 때만 '새 정보로 다시 제안'이 나타나며, 누르면 확인해 저장한 내용만 담아 원래 요청 종류를 한 번 이어갑니다. 초안·공백·같은 내용·다른 목표의 안내는 보내지 않습니다. 보충 내용은 UTF-8 32KiB까지이고, 더한 전체 요청 본문이 상한을 넘으면 보내지 않고 저장한 내용·초안·안내를 보존합니다. 문구와 규칙은 iOS와 같습니다. 다른 점은 자동 저장 실패를 알릴 때 초점을 입력란에 두는 것과, 요청이 이미 시작된 뒤 상태가 바뀌면 보내기 전에 막지 않고 취소한다는 것입니다. 확인값을 바꾸면 대기 요청과 답하지 않은 질문은 이전 입력에 대한 것이라 중단합니다. `android_core_flow` OFF에서는 이 화면이 없습니다.
 제안은 Debug 고정 공급자(`src/debug`)가 만듭니다. Release에는 이 공급자가 없고 제안은 `사용 불가`입니다.
 `android_server_ai`를 켜고 로컬 설정이 유효하면 사용자 서버 `POST /v1/suggestions` 공급자(`ServerSuggestionProvider`)를 씁니다. 토큰은 Supabase 익명 계정의 access token입니다.
-설정이 없거나 잘못되면 익명 계정을 만들지 않고 제안은 `사용 불가`입니다. CAPTCHA 설정이 하나라도 있어도 같습니다. Android에는 CAPTCHA 화면이 없습니다.
+설정이 없거나 잘못되면 익명 계정을 만들지 않고 제안은 `사용 불가`입니다.
+CAPTCHA 설정(`SMALLNEXT_AUTH_CAPTCHA_URL`, `SMALLNEXT_TURNSTILE_SITE_KEY`)은 iOS와 같은 검사를 거칩니다. 둘 다 없으면 CAPTCHA 없이 가입하고, 하나만 있거나 형식이 틀리면 `사용 불가`입니다.
+CAPTCHA를 켜면 신규 익명 가입 직전에만 전체 화면 '익명 로그인 확인'이 `/auth/captcha/` 페이지를 WebView로 엽니다. 세션 갱신은 이 화면을 열지 않습니다.
+WebView는 그 페이지 밖으로 이동하지 않습니다. JavaScript 다리 `smallnextTurnstile`(androidx.webkit `WebMessageListener`)는 그 원점의 frame에만 들어가고, main frame·정확한 페이지·nonce가 맞는 토큰 메시지 하나만 받습니다.
+'취소'·뒤로 가기·페이지 실패·120초 초과는 가입 요청을 보내지 않고 기존 `사용 불가` 문구로 끝납니다. 이 다리를 지원하지 않는 WebView도 같습니다. 토큰·페이지 query·UID는 로그에 남기지 않습니다.
 `android_server_ai`가 OFF이면 Debug는 고정 공급자, Release는 `사용 불가`입니다. iOS `user_server_ai` 값과는 무관합니다.
 `android_server_ai`가 ON이고 AI 전송 동의가 없으면 첫 화면 전에 'AI 제안 전송 동의' 화면만 나옵니다. 동의는 앱 전용 설정(`smallnext_consent`)에 저장하고 자동 백업과 기기 간 이전에서 제외합니다. 서버 공급자는 요청마다 동의를 다시 확인해 없으면 `사용 불가`로 끝내고 아무것도 보내지 않습니다.
 `목표` 시트의 'AI 전송 동의 철회'는 동의 화면으로 돌아갑니다. 기록은 지우지 않습니다. 기기에 목표나 작성 중인 새 목표 입력이 있으면 동의 화면의 '이 기기의 목표와 기록 삭제'로 동의 없이 확인 대화상자를 거쳐 모두 지웁니다. 이 기기에 익명 세션이 있으면 같은 버튼이 '목표·기록과 익명 계정 삭제'가 되어 기기 기록을 먼저 지운 뒤 `DELETE /v1/account`를 보냅니다(204만 성공, 401은 거절, 리다이렉트를 따르지 않고 시간 제한 40초). 서버 삭제가 성공한 뒤에만 기기의 세션을 지우고, 실패하면 버튼이 남습니다. 204를 잃은 뒤 401을 받으면 Auth가 `user_not_found`로 확인할 때만 삭제된 것으로 봅니다. 세션 저장소를 읽지 못하면 세션이 있다고 보고 삭제를 성공으로 표시하지 않습니다. 세션이 없으면 계정을 만들지 않습니다. 동의를 철회한 뒤에도 지울 수 있습니다. 삭제와 철회의 진행 상태·결과 문구·계정 삭제 표시는 화면이 아니라 Activity의 `ConsentViewModel`이 갖습니다. 서버 응답을 기다리는 동안 화면이 다시 만들어져도(회전 등) '삭제하는 중'과 결과 문구가 이어지고, 그동안 동의·삭제·철회 버튼은 눌리지 않아 요청이 겹치지 않습니다. 결과 문구와 계정 삭제 표시는 프로세스가 죽은 뒤에도 되살리고, 진행 중이던 삭제는 이어지지 않습니다. 처리방침 링크는 사용자 정보 없는 https 주소일 때만 보이고 기기 브라우저로 엽니다. `android_server_ai`가 OFF이면 동의 화면·철회 버튼·처리방침 링크는 없습니다.
@@ -291,7 +295,31 @@ SMALLNEXT_API_BASE_URL=
 SMALLNEXT_SUPABASE_URL=
 SMALLNEXT_SUPABASE_PUBLISHABLE_KEY=
 SMALLNEXT_PRIVACY_POLICY_URL=
+# 선택. 둘 다 넣거나 둘 다 비웁니다.
+SMALLNEXT_AUTH_CAPTCHA_URL=
+SMALLNEXT_TURNSTILE_SITE_KEY=
 ```
+
+### Android 릴리스 AAB
+
+`release` 빌드 타입은 Git 밖 Gradle 속성 넷이 모두 있을 때만 서명합니다. 넷 다 없으면 지금처럼 서명 없이 빌드합니다. 일부만 있으면 빌드가 멈춥니다.
+Play Console 앱 등록과 업로드 키 생성은 사람이 합니다. 키스토어 파일과 비밀번호는 저장소 밖에 두고 커밋하지 않습니다.
+
+```properties
+# ~/.gradle/gradle.properties
+SMALLNEXT_RELEASE_STORE_FILE=/절대/경로/upload-keystore.jks
+SMALLNEXT_RELEASE_STORE_PASSWORD=
+SMALLNEXT_RELEASE_KEY_ALIAS=
+SMALLNEXT_RELEASE_KEY_PASSWORD=
+```
+
+```sh
+cd apps/android
+./gradlew bundleRelease
+```
+
+결과는 `apps/android/app/build/outputs/bundle/release/app-release.aab`입니다. 서명은 `jarsigner -verify app-release.aab`로 확인하고 Play Console에 올립니다.
+서버 AI·Crashlytics 설정(`SMALLNEXT_*`)도 같은 파일에서 읽습니다. 출시 빌드의 플래그 기본값은 등록 파일을 따릅니다.
 
 ```sh
 adb shell am start -n dev.smallnext.app/.MainActivity --ez android_core_flow true
