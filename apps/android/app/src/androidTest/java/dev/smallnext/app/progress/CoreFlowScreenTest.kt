@@ -938,7 +938,7 @@ class CoreFlowScreenTest {
 
     /** 대기·보류 화면의 오류 낭독 문장이다(`problem_announcement`: 원인과 다음 행동). */
     private fun problemAnnouncement(problem: SuggestionProblem) = InstrumentationRegistry.getInstrumentation().targetContext.let {
-        it.getString(dev.smallnext.app.R.string.problem_announcement, it.getString(problem.reason), it.getString(problem.hint!!))
+        it.getString(dev.smallnext.app.R.string.problem_announcement, it.getString(problem.reason), it.getString(problem.hint))
     }
 
     private fun currentAnnouncement() =
@@ -1236,14 +1236,15 @@ class CoreFlowScreenTest {
         compose.onNode(hasContentDescription("다시 시작: ${first.task}")).performScrollTo().assertHeightIsAtLeast(48.dp)
     }
 
-    // 목표 확인 중 오류는 화면처럼 원인 뒤에 다음 행동을 붙여 읽는다. 사용 한도는 원인 문장만 읽는다.
+    // 목표 확인 중 오류는 화면처럼 목표 정리를 말하는 원인 뒤에 다음 행동을 붙여 읽는다. 사용 한도도 다시 채워지는 때를 이어 읽는다.
     @Test
     fun goalPreparationProblemAnnouncesReasonAndNextStep() {
         val resources = context.resources
         val preparing = ProgressScreen.PreparingGoal(null, null, null)
         fun announced(failure: SuggestionFailure) =
             announcement(preparing, ProgressScreen.PreparingGoal(null, null, SuggestionProblem.Failure(failure)), emptyList(), emptyList(), resources)
-        assertEquals("연결이 끊겨 행동을 받지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.", announced(SuggestionFailure.CONNECTION_LOST))
+        assertEquals("연결이 끊겨 목표를 정리하지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.", announced(SuggestionFailure.CONNECTION_LOST))
+        assertEquals("목표를 정리하지 못했어요. 다시 시도해 주세요.", announced(SuggestionFailure.FAILED))
         assertEquals("지금은 행동 제안을 받을 수 없어요. 적어 둔 목표와 행동은 그대로 있어요. 잠시 뒤 다시 시도해 주세요.", announced(SuggestionFailure.UNAVAILABLE))
         assertEquals("행동 제안 사용 한도에 도달했어요. 한도가 다시 채워지면 이어서 받을 수 있어요.", announced(SuggestionFailure.BUDGET_LIMIT))
     }
@@ -1787,7 +1788,7 @@ class CoreFlowScreenTest {
 
     // 정보 부족 안내와 행동 확인 질문(#356)
 
-    private val noticeTitle = "지금은 새 행동을 제안하기 어려워요"
+    private val noticeTitle = "지금은 새 행동을 제안하기 어려워요."
     private val goBack = "돌아가기"
 
     /** 첫 행동 요청부터 [candidates]를 받는 흐름이다. 목표를 확인하고 결과가 적용될 때까지 기다린다. */

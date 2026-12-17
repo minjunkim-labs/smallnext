@@ -12,8 +12,10 @@ import io.github.jan.supabase.auth.exception.AuthRestException
 import io.github.jan.supabase.auth.exception.NoSessionFoundException
 import io.github.jan.supabase.auth.user.UserSession
 import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.exceptions.HttpRequestException
 import io.github.jan.supabase.logging.LogLevel
 import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
@@ -109,7 +111,11 @@ class SupabaseAnonymousIdentity internal constructor(
             task.await()
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
-            throw (error as? SuggestionException) ?: SuggestionException(SuggestionFailure.UNAVAILABLE)
+            throw (error as? SuggestionException) ?: SuggestionException(
+                // SDK는 요청이 서버에 닿지 못하면 원인을 버린 HttpRequestException을, 요청 시간 제한에는 HttpRequestTimeoutException을 던진다.
+                // iOS처럼 연결 문제로 본다. 저장소 IOException과 Auth 거절은 사용 불가로 남긴다.
+                if (error is HttpRequestException || error is HttpRequestTimeoutException) SuggestionFailure.CONNECTION_LOST else SuggestionFailure.UNAVAILABLE,
+            )
         }
         // 취소한 호출에는 토큰을 돌려주지 않는다.
         currentCoroutineContext().ensureActive()

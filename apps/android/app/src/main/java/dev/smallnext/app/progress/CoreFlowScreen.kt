@@ -1194,14 +1194,14 @@ internal fun ResultSection(@StringRes title: Int, results: List<ActionResult>) {
     }
 }
 
-/** 기다리는 중이면 진행 표시와 '취소'를, 문제가 있으면 짧은 이유와 '다시 시도'를 보여준다. */
+/** 목표 정리 단계의 상태다. 기다리는 중이면 진행 표시와 '취소'를, 문제가 있으면 목표 정리를 말하는 짧은 이유와 '다시 시도'를 보여준다. */
 @Composable
 private fun SuggestionStatus(@StringRes waiting: Int, problem: SuggestionProblem?, flow: ProgressFlow, run: (suspend () -> Unit) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
         if (problem != null) {
-            Text(problemDetail(LocalResources.current, problem), style = MaterialTheme.typography.bodyLarge)
-            problem.hint?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            CommandButton(problem.requestLabel) { run(flow::retrySuggestion) }
+            Text(stringResource(problem.goalReason), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(problem.hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            CommandButton(if (problem.isBudgetLimit) R.string.request_goal_preparation else R.string.retry) { run(flow::retrySuggestion) }
         } else {
             val message = stringResource(waiting)
             // iOS처럼 진행 표시에도 대기 문장을 이름으로 붙인다.
@@ -1221,11 +1221,11 @@ private fun WaitingStatus(problem: SuggestionProblem?, reduceMotion: Boolean, fl
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
         if (problem != null) {
             Text(
-                problemDetail(LocalResources.current, problem),
+                stringResource(problem.reason),
                 Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleLarge,
             )
-            problem.hint?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyLarge) }
+            Text(stringResource(problem.hint), style = MaterialTheme.typography.bodyLarge)
             CommandButton(problem.requestLabel) { run(flow::retrySuggestion) }
         } else {
             val message = stringResource(R.string.next_action_title)
@@ -1244,27 +1244,27 @@ private fun waitingTitle(resources: Resources, problem: SuggestionProblem?): Str
 /** 사용 한도는 바로 다시 해도 풀리지 않는다. 이때만 `다시 시도` 대신 한도가 다시 채워지는 때와 요청 버튼을 보인다. */
 private val SuggestionProblem.isBudgetLimit get() = this is SuggestionProblem.Failure && failure == SuggestionFailure.BUDGET_LIMIT
 
-/** 대기 화면의 오류 낭독 문장이다. 원인 뒤에 다음 행동을 붙인다. 사용 한도는 원인 문장만 읽는다. */
-private fun problemTitle(resources: Resources, problem: SuggestionProblem): String =
-    problem.hint?.let { resources.getString(R.string.problem_announcement, problemDetail(resources, problem), resources.getString(it)) }
-        ?: problemDetail(resources, problem)
+/** 오류 낭독 문장이다. 원인([reason]) 뒤에 다음 행동을 붙인다. */
+private fun problemTitle(resources: Resources, problem: SuggestionProblem, @StringRes reason: Int = problem.reason): String =
+    resources.getString(R.string.problem_announcement, resources.getString(reason), resources.getString(problem.hint))
 
 /**
- * 오류 다음에 할 일이다. 사용 한도는 원인 문장이 이미 다시 채워지는 때를 알려 붙이지 않는다.
+ * 오류 다음에 할 일이다. 사용 한도는 바로 다시 해도 풀리지 않아 다시 채워지는 때를, 직접 취소는 다시 하라고 시키지 않는 문장을 쓴다.
  * `UNAVAILABLE`은 설정 없음 말고도 서버가 바쁜 때 같은 일시적인 원인을 함께 묶어 `다시 시도`를 남긴다.
  */
 @get:StringRes
-internal val SuggestionProblem.hint: Int?
+internal val SuggestionProblem.hint: Int
     get() = when {
-        isBudgetLimit -> null
+        isBudgetLimit -> R.string.problem_hint_budget_limit
+        this == SuggestionProblem.Cancelled -> R.string.problem_hint_cancelled
         this is SuggestionProblem.Failure && failure == SuggestionFailure.CONNECTION_LOST -> R.string.problem_hint_connection_lost
         this is SuggestionProblem.Failure && failure == SuggestionFailure.UNAVAILABLE -> R.string.problem_hint_unavailable
         else -> R.string.problem_hint_retry
     }
 
-/** 짧은 오류 문장이다. 사용 한도만 다시 채워지는 때를 함께 알린다. */
+/** `더 작게` 줄처럼 한 줄로 보이는 짧은 오류 문장이다. 사용 한도만 다시 채워지는 때를 함께 알린다. */
 internal fun problemDetail(resources: Resources, problem: SuggestionProblem): String =
-    resources.getString(if (problem.isBudgetLimit) R.string.budget_limit_notice else problem.reason)
+    if (problem.isBudgetLimit) problemTitle(resources, problem) else resources.getString(problem.reason)
 
 @get:StringRes
 private val SuggestionProblem.requestLabel: Int get() = if (isBudgetLimit) R.string.request_suggestion else R.string.retry
@@ -1382,6 +1382,23 @@ internal val SuggestionProblem.reason: Int
         }
     }
 
+/** 목표 정리 단계의 원인 문장이다. 이 단계의 요청과 결과는 목표 정리라고 말한다. 사용 한도·사용 불가는 기능 전체의 상태라 [reason]과 같다. */
+@get:StringRes
+internal val SuggestionProblem.goalReason: Int
+    get() = when (this) {
+        SuggestionProblem.Unsuitable -> R.string.goal_problem_unsuitable
+        SuggestionProblem.Interrupted -> R.string.goal_problem_interrupted
+        SuggestionProblem.Cancelled -> R.string.goal_problem_cancelled
+        is SuggestionProblem.Failure -> when (failure) {
+            SuggestionFailure.CONNECTION_LOST -> R.string.goal_failure_connection_lost
+            SuggestionFailure.REJECTED -> R.string.goal_failure_rejected
+            SuggestionFailure.UNDECIDABLE -> R.string.goal_failure_undecidable
+            SuggestionFailure.FAILED -> R.string.goal_failure_failed
+            SuggestionFailure.TIMED_OUT -> R.string.goal_failure_timed_out
+            SuggestionFailure.BUDGET_LIMIT, SuggestionFailure.UNAVAILABLE -> reason
+        }
+    }
+
 /**
  * iOS `announceChange`와 같은 조건과 문장이다. [oldDeferred]·[deferred]는 바뀌기 전·뒤의 보류 목록이다.
  * iOS와 달리 재개한 행동이 바뀌기 전에 보류였는지도 본다. 보류 직후 대체 행동이 한 프레임 안에 오면 보류 중 화면을 건너뛰기 때문이다.
@@ -1427,7 +1444,7 @@ internal fun announcement(old: ProgressScreen, new: ProgressScreen, oldDeferred:
             // 질문은 초점을 옮겨 읽힌다. iOS는 초점을 옮기지 않고 질문을 안내한다.
             is ProgressScreen.PreparingGoal -> if (new.problem != null || new.question == null) add(
                 // 오류는 화면처럼 원인 뒤에 다음 행동을 붙여 읽는다.
-                new.problem?.let { problemTitle(resources, it) }
+                new.problem?.let { problemTitle(resources, it, it.goalReason) }
                     ?: resources.getString(if (new.completionCriteria == null) R.string.preparing_goal else R.string.check_completion_criteria),
             )
             // iOS와 같이 중단한 목표가 보이는 화면으로 바뀔 때마다 안내한다.
