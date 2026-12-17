@@ -1368,11 +1368,6 @@ private fun DeferredAction(action: ActionCard, resume: () -> Unit) {
     }
 }
 
-@Composable
-private fun SecondaryButton(@StringRes title: Int, enabled: Boolean = true, onClick: () -> Unit) {
-    CommandButton(title, enabled, prominent = false, onClick = onClick)
-}
-
 @get:StringRes
 internal val SuggestionProblem.reason: Int
     get() = when (this) {

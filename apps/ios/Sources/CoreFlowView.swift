@@ -29,8 +29,6 @@ struct CoreFlowView: View {
     @AccessibilityFocusState private var supplementalInputFocused: Bool
     @AccessibilityFocusState private var supplementalFeedbackFocused: Bool
     @FocusState private var supplementalKeyboardFocused: Bool
-    /// 분할 직전 행동의 할 일이다. 값이 있는 동안 나뉘는 움직임을 보여준다.
-    @State private var splitGhost: SplitGhost?
     /// 완료 연출이다. 값이 있는 동안 다음 화면 대신 `하나 끝났어요.`를 보인다. 진행 모델은 기다리지 않는다.
     @State private var completion: Completion?
     /// 완료 불티가 병에 닿았는지다. 닿은 뒤 병이 새 점을 보인다.
@@ -1200,16 +1198,6 @@ struct CoreFlowView: View {
         }
     }
 
-    /// 분할로 카드가 바뀔 때만 나뉘는 움직임을 보여준다. 모션 감소가 켜져 있으면 쓰지 않는다.
-    private func startSplitMotion(from oldScreen: ProgressScreen, to newScreen: ProgressScreen) {
-        guard !reduceMotion,
-              case .currentAction(let oldCard, _) = oldScreen,
-              case .currentAction(let newCard, _) = newScreen,
-              newCard.origin?.id == oldCard.id
-        else { return }
-        splitGhost = SplitGhost(task: oldCard.task)
-    }
-
     /// `completed`는 이 변화로 완료 연출을 시작했는지다. 완료 안내는 따로 먼저 읽는다.
     private func announceChange(from oldScreen: ProgressScreen, to newScreen: ProgressScreen, completed: Bool) {
         var messages: [String] = []
@@ -1285,48 +1273,5 @@ struct CoreFlowView: View {
         case .awaitingNextAction(.none), .onHold(_, .waiting): true
         default: false
         }
-    }
-}
-
-struct SplitGhost: Equatable {
-    let id = UUID()
-    let task: String
-}
-
-/// 분할 직전 카드의 위·아래 두 조각이 갈라지며 사라진다. 모션 감소가 켜져 있으면 쓰지 않는다.
-private struct SplitGhostView: View {
-    let ghost: SplitGhost
-    let onFinish: @MainActor () -> Void
-    @State private var apart = false
-
-    var body: some View {
-        GeometryReader { proxy in
-            let height = proxy.size.height
-            ZStack(alignment: .topLeading) {
-                piece.mask(alignment: .top) { Rectangle().frame(height: height * 0.48) }
-                    .offset(x: apart ? -6 : 0, y: apart ? -9 : 0)
-                piece.mask(alignment: .bottom) { Rectangle().frame(height: height * 0.48) }
-                    .offset(x: apart ? 12 : 0, y: apart ? 24 : 0)
-            }
-            .opacity(apart ? 0 : 0.85)
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .id(ghost.id)
-        .task(id: ghost.id) {
-            apart = false
-            withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: Motion.split)) { apart = true }
-            try? await Task.sleep(for: .seconds(Motion.split))
-            onFinish()
-        }
-    }
-
-    private var piece: some View {
-        Text(ghost.task)
-            .fireflyFont(.action)
-            .padding(FireflySpacing.screenX)
-            .padding(.top, 40)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(FireflyColor.sheet, in: RoundedRectangle(cornerRadius: FireflyRadius.sheet))
     }
 }
