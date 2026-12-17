@@ -2422,7 +2422,7 @@
       "prefix_sha256": "f01ccd20df59eeae0218ed8481f7f5674731d2f9ff22a8c0b7f0193359bc3f8b"
     },
     ".github/pull_request_template.md": {
-      "sha256": "4412728e802ba79206836f74111ad2832fc6cbfddac4322375cf1cbd64eddca2"
+      "sha256": "a6b5cdf74237db873adabe5162c4d2290ff7ca2af85100bd9a10d0580b8e76bf"
     },
     "AGENTS.md": {
       "block_sha256": "c71e1bc549d49a25630d0c73894af19ffe7be495c03686c08c5ed056dabc8700"
@@ -2449,5 +2449,5 @@
   "profiles": [
     "ops"
   ],
-  "version": "2.13.4"
+  "version": "2.13.5"
 }

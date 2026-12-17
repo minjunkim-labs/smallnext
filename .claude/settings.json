@@ -20,7 +20,7 @@
               "-I",
               "${CLAUDE_PROJECT_DIR}/.claude/hooks/allow_enqueue.py",
               "--sha256",
-              "c7a2937f6fbe134e964302ae1753643dc5662f83e6c684c2462fd18a9485c697",
+              "8947fd84f93954a60394b1edcc51aed753c650fadd5b68430e76b3563fb7b56c",
               "--repo",
               "minjunkim-labs/smallnext"
             ],
