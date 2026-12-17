@@ -58,11 +58,9 @@ enum FireflyMotion {
     static let reducedCompletion = 1.0
 }
 
-/// 기존 카드 전환과 분할에 쓰는 값이다.
+/// 화면 교체 전환 값이다.
 enum Motion {
     static let nextCard = FireflyMotion.screenFade
-    /// 분할 전환 시간이다. 실제 휴대폰에서 이 값 하나로 조정한다.
-    static let split: Double = 0.34
 }
 
 /// 글꼴 역할이다. 글꼴 파일은 번들하지 않고 시스템 고딕만 쓴다(명조 없음).
