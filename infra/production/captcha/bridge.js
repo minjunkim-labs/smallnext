@@ -6,6 +6,9 @@
   const nonce = parameters.get("nonce");
   const sitekey = parameters.get("sitekey");
   let finished = false;
+  // iOS WKWebView handler first. Android WebMessageListener injects `smallnextTurnstile` only into this origin and takes strings.
+  const ios = () => window.webkit?.messageHandlers?.turnstile;
+  const android = () => window.smallnextTurnstile;
   const valid = window.top === window.self && window.location.protocol === "https:" &&
     window.location.pathname === "/auth/captcha/" && /^[a-f0-9-]{36}$/.test(nonce || "") &&
     /^[A-Za-z0-9_-]{1,256}$/.test(sitekey || "");
@@ -14,12 +17,14 @@
     if (finished) return;
     finished = true;
     document.getElementById("status").textContent = type === "success" ? "확인을 완료했습니다." : "확인을 완료하지 못했습니다. 앱에서 취소한 뒤 다시 시도하십시오.";
-    const bridge = window.webkit?.messageHandlers?.turnstile;
-    if (valid && bridge) bridge.postMessage({ type, token, nonce, origin: window.location.origin });
+    if (!valid) return;
+    const message = { type, token, nonce, origin: window.location.origin };
+    if (ios()) ios().postMessage(message);
+    else if (android()) android().postMessage(JSON.stringify(message));
   }
 
   window.smallnextTurnstileReady = () => {
-    if (!valid || !window.webkit?.messageHandlers?.turnstile) { finish("error"); return; }
+    if (!valid || !(ios() || android())) { finish("error"); return; }
     try {
       window.turnstile.render("#challenge", {
         sitekey, theme: "auto", language: "ko", retry: "never",

@@ -2,6 +2,7 @@ package dev.smallnext.app.progress
 
 import dev.smallnext.app.BuildConfig
 import dev.smallnext.app.auth.SupabaseAnonymousIdentity
+import dev.smallnext.app.auth.TurnstileConfiguration
 import java.net.URI
 
 /** Git 밖 Gradle 설정(`SMALLNEXT_*`)이 빌드 값으로 넣은 공개 client 설정이다. 없으면 빈 문자열이다. */
@@ -34,19 +35,19 @@ object ServerAI {
         enabled: Boolean,
         settings: ServerAISettings,
         consent: AIConsent,
-        identity: (projectUrl: String, publishableKey: String) -> SupabaseAnonymousIdentity,
+        identity: (projectUrl: String, publishableKey: String, captcha: TurnstileConfiguration?) -> SupabaseAnonymousIdentity,
     ): ActionSuggestionProvider? {
         if (!enabled) return null
         fun value(text: String) = text.takeIf { it.isNotEmpty() && it.none(Char::isWhitespace) }
         val api = value(settings.apiBaseUrl)?.takeIf(ServerSuggestionProvider::endpoint)
         val project = value(settings.supabaseUrl)?.takeIf(ServerSuggestionProvider::endpoint)
         val key = value(settings.publishableKey)?.takeIf(publishableKey::matches)
-        // Android는 CAPTCHA 화면이 없다. CAPTCHA 설정이 하나라도 있으면 Auth client를 만들지 않는다.
-        val captcha = settings.captchaUrl.isNotEmpty() || settings.turnstileSiteKey.isNotEmpty()
-        if (api == null || project == null || key == null || !privacyPolicy(settings.privacyPolicyUrl) || captcha) {
+        // CAPTCHA 두 값은 둘 다 없거나 둘 다 유효해야 한다. 하나만 있거나 잘못되면 Auth client를 만들지 않는다.
+        val captcha = runCatching { TurnstileConfiguration.load(settings.captchaUrl, settings.turnstileSiteKey) }
+        if (api == null || project == null || key == null || !privacyPolicy(settings.privacyPolicyUrl) || captcha.isFailure) {
             return UnavailableSuggestionProvider
         }
-        return ConsentGatedProvider(ServerSuggestionProvider.create(api, identity(project, key)::idToken), consent)
+        return ConsentGatedProvider(ServerSuggestionProvider.create(api, identity(project, key, captcha.getOrNull())::idToken), consent)
     }
 
     /** 사용자 정보가 없는 https 처리방침 주소만 받는다. iOS `AIConsent.privacyPolicyURL`과 같다. */

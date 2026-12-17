@@ -24,7 +24,7 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Crashlytics와 서버 AI의 공개 클라이언트 설정. Git 밖(~/.gradle/gradle.properties 또는 -P)에서만 받는다. 없으면 빈 값이다.
-        // 서버 AI 값의 검증은 앱의 `ServerAI`가 한다. CAPTCHA 두 값은 하나라도 있으면 서버 AI를 `사용 불가`로 둔다.
+        // 서버 AI 값의 검증은 앱의 `ServerAI`가 한다. CAPTCHA 두 값은 둘 다 있어야 하고, 하나만 있으면 서버 AI를 `사용 불가`로 둔다.
         val keys = listOf("FIREBASE_APP_ID", "FIREBASE_SENDER_ID", "FIREBASE_PROJECT_ID", "FIREBASE_API_KEY") +
             listOf("API_BASE_URL", "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "PRIVACY_POLICY_URL") +
             listOf("AUTH_CAPTCHA_URL", "TURNSTILE_SITE_KEY")
@@ -32,6 +32,19 @@ android {
             val value = providers.gradleProperty("SMALLNEXT_$key").getOrElse("")
             val literal = value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
             buildConfigField("String", key, "\"$literal\"")
+        }
+    }
+    // 릴리스 서명 값은 Git 밖(~/.gradle/gradle.properties 또는 -P)에서만 받는다. 넷 다 없으면 지금처럼 서명 없이 빌드한다.
+    val signing = listOf("STORE_FILE", "STORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+        .associateWith { providers.gradleProperty("SMALLNEXT_RELEASE_$it").orNull?.takeIf(String::isNotEmpty) }
+    if (signing.values.any { it != null }) {
+        val missing = signing.filterValues { it == null }.keys
+        if (missing.isNotEmpty()) throw GradleException("Release signing needs all four properties; missing: " + missing.joinToString { "SMALLNEXT_RELEASE_$it" })
+        signingConfigs.create("release") {
+            storeFile = file(signing.getValue("STORE_FILE")!!)
+            storePassword = signing.getValue("STORE_PASSWORD")
+            keyAlias = signing.getValue("KEY_ALIAS")
+            keyPassword = signing.getValue("KEY_PASSWORD")
         }
     }
     buildTypes {
@@ -43,6 +56,7 @@ android {
         }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
         }
     }
     compileOptions {
@@ -107,6 +121,8 @@ dependencies {
     // Auth만 쓴다. Postgrest·Realtime·Storage 등 다른 모듈은 넣지 않는다.
     implementation(libs.supabase.auth)
     implementation(libs.ktor.client.okhttp)
+    // CAPTCHA 페이지의 원점·main frame을 확인하는 WebMessageListener에 쓴다.
+    implementation(libs.webkit)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.crashlytics)
     testImplementation(libs.junit)

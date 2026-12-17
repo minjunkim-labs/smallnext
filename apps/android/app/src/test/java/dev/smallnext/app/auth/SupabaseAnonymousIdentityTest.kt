@@ -291,6 +291,28 @@ class SupabaseAnonymousIdentityTest {
         assertEquals(1, f.transport.paths.count { it == "/auth/v1/signup" })
     }
 
+    /** iOS `UserServerAI`처럼 CAPTCHA 토큰은 신규 익명 가입에만 보낸다. 닫거나 실패하면 가입 요청을 보내지 않는다. */
+    @Test
+    fun captchaTokenIsSentOnlyWithNewAnonymousSignUp() = runBlocking {
+        var asked = 0
+        val f = fixture(captchaToken = { asked += 1; "synthetic-captcha" })
+        assertEquals("synthetic-access", f.identity.idToken())
+        assertEquals("synthetic-access", f.identity.idToken())
+        assertEquals(1, asked)
+        assertEquals(listOf("/auth/v1/signup"), f.transport.paths)
+        assertTrue(f.transport.bodies.single().contains("\"captcha_token\":\"synthetic-captcha\""))
+
+        val refresh = fixture(captchaToken = { error("refresh must not ask for CAPTCHA") })
+        refresh.store.value = StoreSessionManager.encode(session(expired = true))
+        assertEquals("synthetic-access", refresh.identity.idToken())
+        assertEquals(listOf("/auth/v1/token"), refresh.transport.paths)
+
+        val closed = fixture(captchaToken = { throw SuggestionException(SuggestionFailure.UNAVAILABLE) })
+        assertFailure(SuggestionFailure.UNAVAILABLE) { closed.identity.idToken() }
+        assertTrue(closed.transport.paths.isEmpty())
+        assertNull(closed.store.value)
+    }
+
     private suspend fun assertFailure(expected: SuggestionFailure, block: suspend () -> Unit) {
         try {
             block()
@@ -311,15 +333,22 @@ class SupabaseAnonymousIdentityTest {
 
     private class Fixture(val identity: SupabaseAnonymousIdentity, val transport: AuthTransport, val store: MemoryStore)
 
-    private fun fixture(status: Int = 200, delayMillis: Long = 0, errorCode: String = "invalid_credentials"): Fixture {
+    private fun fixture(
+        status: Int = 200,
+        delayMillis: Long = 0,
+        errorCode: String = "invalid_credentials",
+        captchaToken: (suspend () -> String)? = null,
+    ): Fixture {
         val transport = AuthTransport(status, delayMillis, errorCode)
         val store = MemoryStore()
         val client = OkHttpClient.Builder().addInterceptor(transport).build()
-        return Fixture(SupabaseAnonymousIdentity.create("https://auth.example.invalid", "sb_publishable_synthetic", store, client), transport, store)
+        val identity = SupabaseAnonymousIdentity.create("https://auth.example.invalid", "sb_publishable_synthetic", store, client, captchaToken)
+        return Fixture(identity, transport, store)
     }
 
     private class AuthTransport(private val status: Int, private val delayMillis: Long, private val errorCode: String) : Interceptor {
         val paths: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        val bodies: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
         @Volatile var logoutScope: String? = null
 
@@ -331,6 +360,7 @@ class SupabaseAnonymousIdentityTest {
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
             paths += request.url.encodedPath
+            bodies += request.body?.let { body -> okio.Buffer().also(body::writeTo).readUtf8() } ?: ""
             if (request.url.encodedPath == "/auth/v1/logout") {
                 logoutScope = request.url.queryParameter("scope")
                 if (logoutFails) throw java.io.IOException("synthetic network failure")
