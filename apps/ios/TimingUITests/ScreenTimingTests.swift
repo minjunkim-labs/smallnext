@@ -242,7 +242,7 @@ final class ScreenTimingTests: XCTestCase {
         app.buttons["첫 행동 받기"].tap()
         XCTAssertTrue(app.buttons["확인하고 시작"].waitForExistence(timeout: 10))
         app.buttons["확인하고 시작"].tap()
-        let title = "지금은 새 행동을 제안하기 어려워요"
+        let title = "지금은 새 행동을 제안하기 어려워요."
         let reason = "현재 제공된 정보로는 **당시 역할**을 확인할 수 없어요."
         XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts[reason].exists)
@@ -319,7 +319,7 @@ final class ScreenTimingTests: XCTestCase {
         app.buttons["첫 행동 받기"].tap()
         XCTAssertTrue(app.buttons["확인하고 시작"].waitForExistence(timeout: 10))
         app.buttons["확인하고 시작"].tap()
-        let title = "지금은 새 행동을 제안하기 어려워요"
+        let title = "지금은 새 행동을 제안하기 어려워요."
         XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["새 정보로 다시 제안"].exists)
         app.buttons["새 정보 추가"].tap()
@@ -355,7 +355,7 @@ final class ScreenTimingTests: XCTestCase {
         continueAfterFailure = false
         let url = try XCTUnwrap(ProcessInfo.processInfo.environment["SMALLNEXT_TIMING_TEST_URL"])
         let question = "직접 확인할 수 있는 기록이 있나요?"
-        let title = "지금은 새 행동을 제안하기 어려워요"
+        let title = "지금은 새 행동을 제안하기 어려워요."
         for kind in ["first_action", "smaller", "next_action", "replacement"] {
             let app = XCUIApplication()
             app.launchArguments = ["-ios_core_flow", "YES", "-user_server_ai", "NO", "-development_ai_url", url, "-suggestion_timing", "NO"]
@@ -633,7 +633,8 @@ final class ScreenTimingTests: XCTestCase {
         app.buttons["취소"].tap()
         let cancelled = "행동 제안을 취소했어요."
         XCTAssertTrue(app.staticTexts[cancelled].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["다시 시도해 주세요."].exists)
+        // 직접 취소했으므로 본문은 다시 하라고 시키지 않는다.
+        XCTAssertTrue(app.staticTexts["원할 때 다시 시도할 수 있어요."].exists)
         XCTAssertFalse(app.staticTexts[waiting].exists)
         assertTouchTarget(app.buttons["다시 시도"], "다시 시도")
         app.terminate()
@@ -712,7 +713,7 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertNotNil(attach(app, name: "state-stopped-goal"))
     }
 
-    /// 사용 한도(HTTP 429)는 바로 다시 해도 풀리지 않는다. 제목은 다시 채워지는 때를 알리고 `다시 시도해 주세요.`를 붙이지 않으며 버튼은 `행동 제안 받기`다.
+    /// 사용 한도(HTTP 429)는 바로 다시 해도 풀리지 않는다. 제목은 원인, 본문은 다시 채워지는 때이고 `다시 시도해 주세요.`를 붙이지 않으며 버튼은 `행동 제안 받기`다.
     func testBudgetLimitTellsWhenItRefillsWithoutRetryWording() throws {
         continueAfterFailure = false
         let server = try StatusServer(status: 429)
@@ -730,8 +731,12 @@ final class ScreenTimingTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["확인하고 시작"].waitForExistence(timeout: 10))
         app.buttons["확인하고 시작"].tap()
-        let notice = "행동 제안 사용 한도에 도달했어요. 한도가 다시 채워지면 이어서 받을 수 있어요."
+        let notice = "행동 제안 사용 한도에 도달했어요."
         XCTAssertTrue(app.staticTexts[notice].waitForExistence(timeout: 20))
+        // 원인은 제목, 다시 채워지는 때는 제목 아래의 따로 된 본문이다.
+        let refill = app.staticTexts["한도가 다시 채워지면 이어서 받을 수 있어요."]
+        XCTAssertTrue(refill.exists)
+        XCTAssertGreaterThanOrEqual(refill.frame.minY, app.staticTexts[notice].frame.maxY)
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "다시 시도해 주세요")).firstMatch.exists)
         XCTAssertFalse(app.buttons["다시 시도"].exists)
         assertTouchTarget(app.buttons["행동 제안 받기"], "행동 제안 받기")

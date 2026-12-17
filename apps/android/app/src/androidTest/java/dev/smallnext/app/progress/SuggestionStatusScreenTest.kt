@@ -127,15 +127,30 @@ class SuggestionStatusScreenTest {
         )
         assertEquals(SuggestionFailure.entries.size + 3, expected.size)
         for ((problem, text) in expected) assertEquals(text, context.getString(problem.reason))
-        // 원인 아래 본문(다음 행동)도 iOS `hint(for:)`와 같다. 사용 한도는 본문이 없다.
+        // 원인 아래 본문(다음 행동)도 iOS `hint(for:)`와 같다.
         val hints = mapOf(
             SuggestionProblem.Failure(SuggestionFailure.CONNECTION_LOST) to "인터넷 연결을 확인한 뒤 다시 시도해 주세요.",
             SuggestionProblem.Failure(SuggestionFailure.UNAVAILABLE) to "적어 둔 목표와 행동은 그대로 있어요. 잠시 뒤 다시 시도해 주세요.",
             SuggestionProblem.Failure(SuggestionFailure.FAILED) to "다시 시도해 주세요.",
-            SuggestionProblem.Cancelled to "다시 시도해 주세요.",
+            SuggestionProblem.Failure(SuggestionFailure.BUDGET_LIMIT) to "한도가 다시 채워지면 이어서 받을 수 있어요.",
+            SuggestionProblem.Cancelled to "원할 때 다시 시도할 수 있어요.",
         )
-        for ((problem, text) in hints) assertEquals(text, context.getString(problem.hint!!))
-        assertEquals(null, SuggestionProblem.Failure(SuggestionFailure.BUDGET_LIMIT).hint)
+        for ((problem, text) in hints) assertEquals(text, context.getString(problem.hint))
+        // 목표 정리 단계는 iOS `goalReason(for:)`와 같다. 사용 한도·사용 불가는 기능 전체의 상태라 위와 같다.
+        val goal = mapOf(
+            SuggestionProblem.Unsuitable to "목표를 알맞게 정리하지 못했어요.",
+            SuggestionProblem.Interrupted to "목표 정리가 중단됐어요.",
+            SuggestionProblem.Cancelled to "목표 정리를 취소했어요.",
+            SuggestionProblem.Failure(SuggestionFailure.CONNECTION_LOST) to "연결이 끊겨 목표를 정리하지 못했어요.",
+            SuggestionProblem.Failure(SuggestionFailure.REJECTED) to "목표 정리 요청이 거절됐어요.",
+            SuggestionProblem.Failure(SuggestionFailure.UNDECIDABLE) to "목표를 어떻게 정리할지 정하지 못했어요.",
+            SuggestionProblem.Failure(SuggestionFailure.FAILED) to "목표를 정리하지 못했어요.",
+            SuggestionProblem.Failure(SuggestionFailure.TIMED_OUT) to "목표 정리 시간이 초과됐어요.",
+            SuggestionProblem.Failure(SuggestionFailure.BUDGET_LIMIT) to "행동 제안 사용 한도에 도달했어요.",
+            SuggestionProblem.Failure(SuggestionFailure.UNAVAILABLE) to "지금은 행동 제안을 받을 수 없어요.",
+        )
+        assertEquals(expected.size, goal.size)
+        for ((problem, text) in goal) assertEquals(text, context.getString(problem.goalReason))
     }
 
     // 대기 중 '취소'는 공급자까지 닿고 취소 문장을 안내한다. '다시 시도'는 다시 기다리는 상태를 안내한다.
@@ -150,10 +165,10 @@ class SuggestionStatusScreenTest {
         compose.onNode(hasContentDescription("다음 행동을 찾고 있어요.") and hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
         button("취소").assertHeightIsAtLeast(48.dp).performScrollTo().performClick()
         waitForText("행동 제안을 취소했어요.")
-        assertAnnounced("행동 제안을 취소했어요. 다시 시도해 주세요.")
+        assertAnnounced("행동 제안을 취소했어요. 원할 때 다시 시도할 수 있어요.")
         // 원인은 대기 제목 대신 제목이 되고, 다음 행동은 제목이 아닌 본문이다.
         compose.onNode(hasText("행동 제안을 취소했어요.") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
-        compose.onNode(hasText("다시 시도해 주세요.") and SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading)).assertExists()
+        compose.onNode(hasText("원할 때 다시 시도할 수 있어요.") and SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading)).assertExists()
         compose.onAllNodes(hasText("다음 행동을 찾고 있어요.")).assertCountEquals(0)
         runBlocking { flow.awaitSuggestion() }
         assertTrue(provider.cancelled)
@@ -192,6 +207,7 @@ class SuggestionStatusScreenTest {
     }
 
     // 사용 한도(#487): '다시 시도'를 쓰지 않고 한도가 다시 채워지는 때를 알린다. '행동 제안 받기'는 누를 때만 다시 요청한다.
+    // 원인은 제목, 다시 채워지는 때는 본문이고 둘을 이어 읽는다.
     @Test
     fun budgetLimitTellsWhenItRefillsWithoutRetryWording() {
         val failure = Result.failure<SuggestionCandidate>(SuggestionException(SuggestionFailure.BUDGET_LIMIT))
@@ -200,11 +216,14 @@ class SuggestionStatusScreenTest {
         show(flow, fontScale = 2f)
         waitForText("다음 행동을 찾고 있어요.")
         provider.release()
-        val notice = "행동 제안 사용 한도에 도달했어요. 한도가 다시 채워지면 이어서 받을 수 있어요."
-        waitForText(notice)
-        assertAnnounced(notice)
-        assertFullyLaidOut(notice)
-        compose.onNode(hasText(notice) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
+        val title = "행동 제안 사용 한도에 도달했어요."
+        val body = "한도가 다시 채워지면 이어서 받을 수 있어요."
+        waitForText(title)
+        assertAnnounced("$title $body")
+        assertFullyLaidOut(title)
+        assertFullyLaidOut(body)
+        compose.onNode(hasText(title) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
+        compose.onNode(hasText(body) and SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading)).assertExists()
         compose.onAllNodes(hasText("다시 시도", substring = true)).assertCountEquals(0)
         Thread.sleep(50)
         assertEquals(1, provider.requests.size)

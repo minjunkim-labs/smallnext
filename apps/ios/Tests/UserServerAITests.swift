@@ -128,6 +128,26 @@ final class UserServerAITests: XCTestCase {
         XCTAssertEqual(requests, ["/auth/v1/token"])
     }
 
+    /// 가입·갱신이 서버에 닿지 못하면 사용 불가가 아니라 연결 끊김이다. 다른 URLError와 Auth 거절은 사용 불가로 남는다.
+    func testNetworkFailureDuringSignUpOrRefreshIsConnectionLost() async throws {
+        let codes: [(URLError.Code, SuggestionFailure)] = [
+            (.notConnectedToInternet, .connectionLost), (.cannotConnectToHost, .connectionLost),
+            (.cannotFindHost, .connectionLost), (.timedOut, .connectionLost), (.badServerResponse, .unavailable),
+        ]
+        for expired in [false, true] {
+            for (code, expected) in codes {
+                let f = fixture()
+                if expired { try f.storage.store(key: "test-session", value: JSONEncoder().encode(session(expired: true))) }
+                await f.transport.fail(with: URLError(code))
+                do { _ = try await f.identity.idToken(); XCTFail("must fail") }
+                catch { XCTAssertEqual(error as? SuggestionFailure, expected, "\(code)") }
+                // SDK는 전송 오류에 스스로 다시 보낼 수 있다. 갱신 실패가 새 가입으로 이어지지 않는지만 본다.
+                let requests = await f.transport.paths
+                XCTAssertEqual(Set(requests), [expired ? "/auth/v1/token" : "/auth/v1/signup"], "\(code)")
+            }
+        }
+    }
+
     func testAuthenticationFailureDoesNotRetry() async throws {
         let f = fixture(status: 403, delay: true)
         let first = Task { try await f.identity.idToken() }
@@ -366,10 +386,14 @@ private actor AuthTransport {
     var paths: [String] = []
     var captchaTokens: [String?] = []
     var missingUser = false
+    /// 가입·갱신 요청이 서버에 닿지 못한 것처럼 던질 오류다.
+    var failure: URLError?
     init(status: Int, delay: Bool) { self.status = status; self.delay = delay }
     func removeUser() { missingUser = true }
+    func fail(with error: URLError) { failure = error }
     func fetch(_ request: URLRequest) async throws -> (Data, URLResponse) {
         paths.append(request.url!.path)
+        if let failure, request.url!.path != "/auth/v1/user" { throw failure }
         if request.url!.path == "/auth/v1/user" {
             let body: [String: Any] = missingUser
                 ? ["code": "user_not_found", "message": "User from sub claim in JWT does not exist"]
