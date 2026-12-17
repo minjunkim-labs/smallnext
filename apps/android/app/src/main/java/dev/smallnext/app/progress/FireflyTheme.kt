@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.RadialGradientShader
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -88,13 +90,21 @@ object Motion {
 
 /** 글꼴 역할이다. 글꼴 파일은 번들하지 않고 시스템 고딕만 쓴다(명조 없음). */
 object FireflyType {
-    private val bold = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold)
-    val action = bold.copy(fontSize = 28.sp, lineHeight = 38.sp)
-    val actionQuiet = bold.copy(fontSize = 24.sp, lineHeight = 33.sp)
+    private val bold = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold).koreanWords()
+    // 행동 글은 줄 길이도 고르게 맞춘다.
+    private val heading = LineBreak.Heading.copy(wordBreak = LineBreak.WordBreak.Phrase)
+    val action = bold.copy(fontSize = 28.sp, lineHeight = 38.sp, lineBreak = heading)
+    val actionQuiet = bold.copy(fontSize = 24.sp, lineHeight = 33.sp, lineBreak = heading)
     val completion = bold.copy(fontSize = 26.sp, lineHeight = 36.sp)
     val screenTitle = bold.copy(fontSize = 23.sp, lineHeight = 31.sp)
     val sheetTitle = bold.copy(fontSize = 21.sp, lineHeight = 28.sp)
 }
+
+/**
+ * 한국어를 글자 중간이 아니라 띄어쓰기(어절)에서 끊는다. 줄바꿈 전략은 그대로 둔다. API 33 미만은 이 설정을 무시한다.
+ * 어절 단위 끊기는 글의 locale이 한국어일 때만 동작한다. 앱 문구는 한국어뿐이라 기기 언어와 관계없이 한국어로 둔다.
+ */
+private fun TextStyle.koreanWords() = copy(lineBreak = lineBreak.copy(wordBreak = LineBreak.WordBreak.Phrase), localeList = LocaleList("ko-KR"))
 
 private val fireflyColorScheme = darkColorScheme(
     primary = FireflyColors.firefly,
@@ -122,11 +132,11 @@ private val fireflyTypography = Typography().let { base ->
     val sans = FontFamily.SansSerif
     Typography(
         titleLarge = FireflyType.screenTitle,
-        titleMedium = base.titleMedium.copy(fontFamily = sans, fontWeight = FontWeight.Bold),
-        bodyLarge = base.bodyLarge.copy(fontFamily = sans, fontSize = 17.sp, lineHeight = 25.sp),
-        bodyMedium = base.bodyMedium.copy(fontFamily = sans, fontSize = 15.sp, lineHeight = 22.sp),
-        bodySmall = base.bodySmall.copy(fontFamily = sans, fontSize = 13.sp, lineHeight = 19.sp),
-        labelLarge = base.labelLarge.copy(fontFamily = sans, fontSize = 15.sp),
+        titleMedium = base.titleMedium.copy(fontFamily = sans, fontWeight = FontWeight.Bold).koreanWords(),
+        bodyLarge = base.bodyLarge.copy(fontFamily = sans, fontSize = 17.sp, lineHeight = 25.sp).koreanWords(),
+        bodyMedium = base.bodyMedium.copy(fontFamily = sans, fontSize = 15.sp, lineHeight = 22.sp).koreanWords(),
+        bodySmall = base.bodySmall.copy(fontFamily = sans, fontSize = 13.sp, lineHeight = 19.sp).koreanWords(),
+        labelLarge = base.labelLarge.copy(fontFamily = sans, fontSize = 15.sp).koreanWords(),
         headlineLarge = FireflyType.action,
     )
 }

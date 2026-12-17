@@ -781,6 +781,41 @@ class CoreFlowScreenTest {
         compose.onNode(hasText("완료") and hasClickAction()).assertIsEnabled()
     }
 
+    // 완료 뒤 다음 제안을 기다리는 화면으로 바뀐 첫 프레임부터 연출이 시작될 때까지도 막대는 그 자리에 있고,
+    // `완료`가 본문에 생기지 않으며, 병이 숨지 않는다. 그래서 연출은 불티가 병으로 들어가는 쪽으로 돈다.
+    @Test
+    fun completionKeepsTheBarPinnedAndTheJarShownWhileWaitingForTheNextAction() {
+        // 병이 보이도록 행동 글이 짧은 행동에서 시작한다(CI 320×640).
+        val short = ProposedAction("보고서 파일 열기", "파일이 열린다", 1)
+        val provider = ScriptedProvider(Action(short), Action(second), gated = true)
+        val flow = flow(goalPreparing(provider))
+        runBlocking {
+            flow.prepareGoal(GoalInput("분기 업무 보고서 초안 쓰기"))
+            flow.awaitSuggestion()
+            flow.confirmGoal("분기 업무 보고서 초안 쓰기")
+            provider.release()
+            flow.awaitSuggestion()
+        }
+        // 큰 글꼴에서는 막대가 원래 본문에 있다. 기기 설정과 관계없이 보통 글꼴로 본다.
+        show(flow, fontScale = 1f)
+        waitForText(short.task)
+        val jarShown = { compose.onAllNodes(hasTestTag(FIREFLY_JAR), useUnmergedTree = true).fetchSemanticsNodes().any { it.size.height > 0 } }
+        assertTrue(jarShown())
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) { flow.state.value.screen is ProgressScreen.AwaitingNextAction }
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
+            compose.onAllNodes(hasText("완료") and hasClickAction()).assertCountEquals(1)
+            assertTrue(jarShown())
+            embersShown
+        }
+        provider.release()
+        compose.mainClock.autoAdvance = true
+        waitForText(second.task)
+    }
+
     // 완료 연출 중에 다른 목표로 옮기면 연출을 끝내고 그 목표의 화면을 바로 보인다.
     @Test
     fun switchingGoalsEndsTheCompletion() {

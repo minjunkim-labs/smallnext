@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -107,6 +108,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -390,7 +393,10 @@ internal fun CoreFlowScreen(
     // 답 입력은 높아서 본문에 둔다. 질문이 나타나면 고정을 풀고 질문으로 스크롤한다.
     val asking = (screen as? ProgressScreen.CurrentAction)?.smaller is SmallerStatus.Question
     // 완료 연출 동안에는 다음 화면이 오기 전이라도 막대를 그 자리에 둔다(누를 수 없음).
-    val pinned = (screen is ProgressScreen.CurrentAction || completion != null) && !largeText && !compactHeight && !asking
+    // 화면 값이 바뀐 뒤 위 효과가 `completion`을 정하기 전까지는 직전 화면(`shown`)으로 본다. 그 틈에 고정을 풀면
+    // 나가는 행동 화면이 본문 명령을 그려 병이 숨고, 완료 연출이 병 없이 시작된다.
+    val pinned = (screen is ProgressScreen.CurrentAction || shown is ProgressScreen.CurrentAction || completion != null) &&
+        !largeText && !compactHeight && !asking
     val scroll = rememberScrollState()
     val currentCardId = (screen as? ProgressScreen.CurrentAction)?.card?.id
     // 누른 카드의 ID를 넘겨 그사이 바뀐 카드에는 실행하지 않는다.
@@ -1034,9 +1040,11 @@ private fun GoalInputContent(saved: GoalInput, save: (GoalInput) -> Unit, prepar
             GoalField(R.string.goal_deadline_label, deadline)
             GoalField(R.string.goal_current_state_label, currentState)
             GoalField(R.string.goal_blocker_label, blocker)
-            GoalField(R.string.goal_material_links_label, materialLinks)
+            // 링크는 한 줄에 하나라 Enter는 줄바꿈으로 둔다.
+            GoalField(R.string.goal_material_links_label, materialLinks, KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
             GoalField(R.string.goal_material_excerpt_label, materialExcerpt)
-            GoalField(R.string.goal_available_minutes_label, availableMinutes)
+            // 분은 숫자 하나라 Enter 대신 키보드를 닫는 완료 키를 둔다.
+            GoalField(R.string.goal_available_minutes_label, availableMinutes, KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done))
             Text(stringResource(R.string.goal_material_notice), style = MaterialTheme.typography.bodySmall)
         }
         CommandButton(R.string.prepare_goal, enabled = statement.text.isNotBlank()) { prepare(read()) }
@@ -1090,20 +1098,28 @@ internal fun <T> AutosaveChanges(stored: T, read: () -> T, save: (T) -> Unit) {
 }
 
 @Composable
-private fun GoalField(@StringRes label: Int, state: TextFieldState) = LabeledField(stringResource(label), state)
+private fun GoalField(@StringRes label: Int, state: TextFieldState, keyboardOptions: KeyboardOptions = KeyboardOptions.Default) =
+    LabeledField(stringResource(label), state, keyboardOptions = keyboardOptions)
 
 /**
  * 레이블을 입력란 위에 둔다(iOS `goalField`). 떠 있는 레이블은 큰 글꼴에서 테두리와 겹친다.
  * 레이블 위치는 `TextFieldState` 입력란만 정할 수 있다. 레이블은 입력란의 이름으로 읽히고 입력한 글자는 그대로 읽힌다.
  */
 @Composable
-internal fun LabeledField(label: String, state: TextFieldState, modifier: Modifier = Modifier, placeholder: String? = null) {
+internal fun LabeledField(
+    label: String,
+    state: TextFieldState,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+) {
     OutlinedTextField(
         state,
         Modifier.fillMaxWidth().then(modifier),
         labelPosition = TextFieldLabelPosition.Above(),
         label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } },
+        keyboardOptions = keyboardOptions,
     )
 }
 
