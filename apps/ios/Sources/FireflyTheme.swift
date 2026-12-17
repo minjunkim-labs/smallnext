@@ -132,6 +132,11 @@ extension View {
     }
 }
 
+/// 입력란의 안내 글(`TextField`의 `prompt:`)이다. 시스템 기본 placeholder 색은 밤 바탕 대비가 2.4:1이라 보조 글자 색(8.7:1)을 쓴다.
+func fireflyPrompt(_ text: String) -> Text {
+    Text(text).foregroundStyle(FireflyColor.inkSecondary)
+}
+
 /// 주·윤곽·삭제 버튼이다. 높이를 라벨 안에 두어 보이는 크기와 터치 영역이 같다.
 struct FireflyButtonStyle: ButtonStyle {
     enum Kind { case primary, outline, destructive }

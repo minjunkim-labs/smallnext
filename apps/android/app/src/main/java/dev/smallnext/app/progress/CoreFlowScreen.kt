@@ -1200,6 +1200,7 @@ private fun SuggestionStatus(@StringRes waiting: Int, problem: SuggestionProblem
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
         if (problem != null) {
             Text(problemDetail(LocalResources.current, problem), style = MaterialTheme.typography.bodyLarge)
+            problem.hint?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             CommandButton(problem.requestLabel) { run(flow::retrySuggestion) }
         } else {
             val message = stringResource(waiting)
@@ -1213,17 +1214,18 @@ private fun SuggestionStatus(@StringRes waiting: Int, problem: SuggestionProblem
 
 /**
  * 행동을 기다리는 화면의 제목과 상태다. 기다리면 제목 `다음 행동을 찾고 있어요.`와 헤매는 반딧불이, 이름이 붙은 진행 표시, `취소`가 보인다.
- * 제안 실패·연결 문제가 있으면 대기 제목을 쓰지 않고 원인과 다음 행동을 제목으로 둔다. 그 아래에 `다시 시도`가 온다.
+ * 제안 실패·연결 문제가 있으면 대기 제목 대신 원인을 짧은 제목으로 두고, 다음 행동은 그 아래 본문으로 둔다. 그 아래에 `다시 시도`가 온다.
  */
 @Composable
 private fun WaitingStatus(problem: SuggestionProblem?, reduceMotion: Boolean, flow: ProgressFlow, run: (suspend () -> Unit) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
         if (problem != null) {
             Text(
-                problemTitle(LocalResources.current, problem),
+                problemDetail(LocalResources.current, problem),
                 Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleLarge,
             )
+            problem.hint?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyLarge) }
             CommandButton(problem.requestLabel) { run(flow::retrySuggestion) }
         } else {
             val message = stringResource(R.string.next_action_title)
@@ -1242,9 +1244,23 @@ private fun waitingTitle(resources: Resources, problem: SuggestionProblem?): Str
 /** 사용 한도는 바로 다시 해도 풀리지 않는다. 이때만 `다시 시도` 대신 한도가 다시 채워지는 때와 요청 버튼을 보인다. */
 private val SuggestionProblem.isBudgetLimit get() = this is SuggestionProblem.Failure && failure == SuggestionFailure.BUDGET_LIMIT
 
-/** 대기 화면의 오류 제목이다. 다른 오류는 `… 다시 시도해 주세요.`다. */
+/** 대기 화면의 오류 낭독 문장이다. 원인 뒤에 다음 행동을 붙인다. 사용 한도는 원인 문장만 읽는다. */
 private fun problemTitle(resources: Resources, problem: SuggestionProblem): String =
-    if (problem.isBudgetLimit) resources.getString(R.string.budget_limit_notice) else resources.getString(R.string.problem_title, resources.getString(problem.reason))
+    problem.hint?.let { resources.getString(R.string.problem_announcement, problemDetail(resources, problem), resources.getString(it)) }
+        ?: problemDetail(resources, problem)
+
+/**
+ * 오류 다음에 할 일이다. 사용 한도는 원인 문장이 이미 다시 채워지는 때를 알려 붙이지 않는다.
+ * `UNAVAILABLE`은 설정 없음 말고도 서버가 바쁜 때 같은 일시적인 원인을 함께 묶어 `다시 시도`를 남긴다.
+ */
+@get:StringRes
+internal val SuggestionProblem.hint: Int?
+    get() = when {
+        isBudgetLimit -> null
+        this is SuggestionProblem.Failure && failure == SuggestionFailure.CONNECTION_LOST -> R.string.problem_hint_connection_lost
+        this is SuggestionProblem.Failure && failure == SuggestionFailure.UNAVAILABLE -> R.string.problem_hint_unavailable
+        else -> R.string.problem_hint_retry
+    }
 
 /** 짧은 오류 문장이다. 사용 한도만 다시 채워지는 때를 함께 알린다. */
 internal fun problemDetail(resources: Resources, problem: SuggestionProblem): String =
@@ -1410,7 +1426,8 @@ internal fun announcement(old: ProgressScreen, new: ProgressScreen, oldDeferred:
             is ProgressScreen.AwaitingNextAction -> add(waitingTitle(resources, new.problem))
             // 질문은 초점을 옮겨 읽힌다. iOS는 초점을 옮기지 않고 질문을 안내한다.
             is ProgressScreen.PreparingGoal -> if (new.problem != null || new.question == null) add(
-                new.problem?.let { problemDetail(resources, it) }
+                // 오류는 화면처럼 원인 뒤에 다음 행동을 붙여 읽는다.
+                new.problem?.let { problemTitle(resources, it) }
                     ?: resources.getString(if (new.completionCriteria == null) R.string.preparing_goal else R.string.check_completion_criteria),
             )
             // iOS와 같이 중단한 목표가 보이는 화면으로 바뀔 때마다 안내한다.

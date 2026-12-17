@@ -269,13 +269,13 @@ struct CoreFlowView: View {
                 Text(flow.goalDetails?.statement ?? "").fixedSize(horizontal: false, vertical: true)
                 if let question, problem == nil {
                     Text(question).font(.headline).fixedSize(horizontal: false, vertical: true)
-                    TextField("알고 있는 답", text: suggestionBinding($answerText), axis: .vertical)
+                    TextField("알고 있는 답", text: suggestionBinding($answerText), prompt: fireflyPrompt("알고 있는 답"), axis: .vertical)
                         .fireflyField().accessibilityLabel("목표 확인 질문 답")
                     commandButton("답 보내기") { try flow.answerGoalQuestion(answerText) }
                         .disabled(answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } else if criteria != nil, problem == nil {
                     Text("완료 조건").font(.headline)
-                    TextField("이 목표가 끝난 기준", text: suggestionBinding($criteriaText), axis: .vertical)
+                    TextField("이 목표가 끝난 기준", text: suggestionBinding($criteriaText), prompt: fireflyPrompt("이 목표가 끝난 기준"), axis: .vertical)
                         .fireflyField().accessibilityLabel("목표 완료 조건")
                     Text("현재 상태").font(.headline)
                     Text(flow.goalDetails?.context.currentState ?? "아직 알려주지 않았어요.")
@@ -390,7 +390,7 @@ struct CoreFlowView: View {
                     try flow.updateSupplementalDraft(text, for: goalID)
                     storageFailed = false
                 } catch { reportSupplementalFailure(error) }
-            }), axis: .vertical)
+            }), prompt: fireflyPrompt("추가로 알려줄 내용"), axis: .vertical)
             .fireflyField()
             .accessibilityLabel("추가로 알려줄 내용")
             .accessibilityHint("작성 중인 초안은 이 목표에만 저장하며 AI에 보내지 않습니다.")
@@ -451,7 +451,7 @@ struct CoreFlowView: View {
                         storageFailed = true
                     }
                 }
-            ), axis: .vertical)
+            ), prompt: fireflyPrompt(title), axis: .vertical)
                 .font(.body)
                 .keyboardType(keyboard)
                 // 링크는 대문자로 바꾸거나 자동 고침하지 않는다.
@@ -553,7 +553,7 @@ struct CoreFlowView: View {
     private func selectedGoal(_ goal: GoalDetails) -> some View {
         Text("목표 문구").font(.headline).accessibilityAddTraits(.isHeader)
         if editingGoal {
-            TextField("목표 문구", text: $goalStatement, axis: .vertical)
+            TextField("목표 문구", text: $goalStatement, prompt: fireflyPrompt("목표 문구"), axis: .vertical)
                 .fireflyField().accessibilityLabel("목표 문구")
             Text("문구만 고쳐요. 완료 조건과 진행 상태는 유지해요.")
                 .fixedSize(horizontal: false, vertical: true)
@@ -765,7 +765,7 @@ struct CoreFlowView: View {
                 TextField("문장이나 메모를 적어 주세요.", text: Binding(
                     get: { draftText },
                     set: { saveDraft($0, for: card.id) }
-                ), axis: .vertical)
+                ), prompt: fireflyPrompt("문장이나 메모를 적어 주세요."), axis: .vertical)
                     .lineLimit(3...8)
                     .fireflyField()
                     .accessibilityLabel("행동 결과 입력")
@@ -940,7 +940,7 @@ struct CoreFlowView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($questionFocused)
-            TextField(prompt, text: suggestionBinding($answerText), axis: .vertical)
+            TextField(prompt, text: suggestionBinding($answerText), prompt: fireflyPrompt(prompt), axis: .vertical)
                 .font(.body)
                 .fireflyField()
                 .accessibilityLabel(question)
@@ -957,6 +957,9 @@ struct CoreFlowView: View {
         if let problem {
             Text(reason(for: problem))
                 .font(.body)
+            if let hint = hint(for: problem) {
+                secondaryText(hint)
+            }
             commandButton(retryLabel(problem)) {
                 try flow.retrySuggestion()
             }
@@ -972,14 +975,17 @@ struct CoreFlowView: View {
     }
 
     /// 행동을 기다리는 화면의 제목과 상태다. 기다리면 제목 `다음 행동을 찾고 있어요.`와 헤매는 반딧불이, 같은 문장을 이름으로 단 진행 표시, `취소`가 보인다.
-    /// 제안 실패·연결 문제가 있으면 대기 제목을 쓰지 않고 원인과 다음 행동을 제목으로 둔다. 그 아래에 `다시 시도`가 온다.
+    /// 제안 실패·연결 문제가 있으면 대기 제목 대신 원인을 짧은 제목으로 두고, 다음 행동은 그 아래 본문으로 둔다. 그 아래에 `다시 시도`가 온다.
     private func waitingStatus(_ problem: SuggestionProblem?) -> some View {
         VStack(alignment: .leading, spacing: FireflySpacing.content) {
-            Text(waitingTitle(problem))
+            Text(problem.map(reason(for:)) ?? waitingTitle(nil))
                 .fireflyFont(.screenTitle)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             if let problem {
+                if let hint = hint(for: problem) {
+                    Text(hint).font(.body).fixedSize(horizontal: false, vertical: true)
+                }
                 commandButton(retryLabel(problem)) { try flow.retrySuggestion() }
             } else {
                 WaitingFirefly()
@@ -990,9 +996,20 @@ struct CoreFlowView: View {
         }
     }
 
-    /// 대기 화면의 제목이다. 오류는 사과하지 않고 원인 뒤에 다음 행동을 붙인다.
+    /// 대기 화면의 안내 문장이다. 오류는 사과하지 않고 원인 뒤에 다음 행동을 붙인다. 화면에서는 원인이 제목, 다음 행동이 본문이다.
     private func waitingTitle(_ problem: SuggestionProblem?) -> String {
-        problem.map { isBudgetLimit($0) ? reason(for: $0) : "\(reason(for: $0)) 다시 시도해 주세요." } ?? "다음 행동을 찾고 있어요."
+        problem.map { problem in [reason(for: problem), hint(for: problem)].compactMap { $0 }.joined(separator: " ") } ?? "다음 행동을 찾고 있어요."
+    }
+
+    /// 오류 다음에 할 일이다. 사용 한도는 원인 문장이 이미 다시 채워지는 때를 알려 붙이지 않는다.
+    /// `unavailable`은 설정 없음 말고도 서버가 바쁜 때 같은 일시적인 원인을 함께 묶어 `다시 시도`를 남긴다.
+    private func hint(for problem: SuggestionProblem) -> String? {
+        switch problem {
+        case .failure(.budgetLimit): nil
+        case .failure(.connectionLost): "인터넷 연결을 확인한 뒤 다시 시도해 주세요."
+        case .failure(.unavailable): "적어 둔 목표와 행동은 그대로 있어요. 잠시 뒤 다시 시도해 주세요."
+        default: "다시 시도해 주세요."
+        }
     }
 
     /// 사용 한도는 바로 다시 해도 풀리지 않는다. 이때만 `다시 시도` 대신 다시 채워지는 때와 요청 버튼을 보인다.
@@ -1125,7 +1142,7 @@ struct CoreFlowView: View {
             case .budgetLimit:
                 "행동 제안 사용 한도에 도달했어요. 한도가 다시 채워지면 이어서 받을 수 있어요."
             case .unavailable:
-                "지금은 행동 제안을 사용할 수 없어요."
+                "지금은 행동 제안을 받을 수 없어요."
             }
         }
     }
@@ -1237,7 +1254,8 @@ struct CoreFlowView: View {
             case .noAction: messages.append("나중에 할 행동. 지금 할 수 있는 다른 행동이 없어요.")
             }
         case .preparingGoal(let question, let criteria, let problem):
-            messages.append(problem.map(reason(for:)) ?? question ?? (criteria == nil ? "목표를 정리하고 있어요." : "완료 조건을 확인해 주세요."))
+            // 오류는 화면처럼 원인 뒤에 다음 행동을 붙여 읽는다.
+            messages.append(problem.map { waitingTitle($0) } ?? question ?? (criteria == nil ? "목표를 정리하고 있어요." : "완료 조건을 확인해 주세요."))
         case .insufficientInfo:
             break // 제목으로 접근성 초점을 옮긴 뒤 본문과 돌아가기를 순서대로 읽는다.
         case .actionQuestion:
