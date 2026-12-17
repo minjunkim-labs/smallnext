@@ -3,6 +3,7 @@ package dev.smallnext.app
 import android.app.Application
 import dev.smallnext.app.auth.KeystoreSessionStore
 import dev.smallnext.app.auth.SupabaseAnonymousIdentity
+import dev.smallnext.app.auth.TurnstileChallenge
 import dev.smallnext.app.data.AppDatabase
 import dev.smallnext.app.progress.AIConsent
 import dev.smallnext.app.progress.AccountDeletion
@@ -43,9 +44,10 @@ class SmallnextApplication : Application() {
      */
     fun progressFlow(flags: FeatureFlags): Deferred<ProgressFlow> = openedFlow ?: appScope.async {
         val settings = ServerAISettings.fromBuildConfig()
-        val server = ServerAI.provider(flags.serverAI, settings, consent) { url, key ->
+        val server = ServerAI.provider(flags.serverAI, settings, consent) { url, key, captcha ->
             val file = File(File(filesDir, KeystoreSessionStore.DIRECTORY), "session")
-            SupabaseAnonymousIdentity.create(url, key, KeystoreSessionStore(file)).also {
+            val token: (suspend () -> String)? = captcha?.let { { TurnstileChallenge.shared.token(it) } }
+            SupabaseAnonymousIdentity.create(url, key, KeystoreSessionStore(file), captchaToken = token).also {
                 account = AnonymousAccount(settings.apiBaseUrl, it)
             }
         }

@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.smallnext.app.auth.TurnstileHost
 import dev.smallnext.app.progress.CoreFlowApp
 import dev.smallnext.app.progress.ServerAI
 import dev.smallnext.app.progress.ServerAISettings
@@ -54,6 +55,8 @@ class MainActivity : ComponentActivity() {
                     // 처리방침 링크도 서버 AI가 켜져 있을 때만 새로 보인다. OFF의 목표 목록은 기존 그대로다.
                     privacyPolicyUrl = ServerAISettings.fromBuildConfig().privacyPolicyUrl.takeIf { flags.serverAI && ServerAI.privacyPolicy(it) },
                 )
+                // 신규 익명 가입의 CAPTCHA 화면이다. 서버 AI가 꺼져 있으면 두지 않는다.
+                if (flags.serverAI) TurnstileHost()
                 return@setContent
             }
             var storageFailed by remember { mutableStateOf(false) }

@@ -68,13 +68,15 @@ internal class StoreSessionManager(private val store: SessionStore) : SessionMan
 
 /**
  * 사용자 서버에 보낼 Supabase 익명 계정의 access token을 얻는다. iOS `SupabaseAnonymousIdentity.idToken`과 같은 규칙이다.
- * SDK에서 쓰는 기능은 넷뿐이다: 익명 가입, 요청할 때의 세션 갱신(자동 갱신 OFF), 현재 사용자 조회, 로컬 로그아웃.
+ * SDK에서 쓰는 기능은 넷뿐이다: 익명 가입(CAPTCHA 토큰 포함), 요청할 때의 세션 갱신(자동 갱신 OFF), 현재 사용자 조회, 로컬 로그아웃.
  * 토큰·UID·세션 값은 로그에 남기지 않는다.
  */
 class SupabaseAnonymousIdentity internal constructor(
     private val auth: Auth,
     private val store: SessionStore,
     private val sessions: StoreSessionManager,
+    /** CAPTCHA를 켰을 때만 있다. 신규 익명 가입 직전에만 부른다. 세션 갱신에는 쓰지 않는다. */
+    private val captchaToken: (suspend () -> String)? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     private val lock = Any()
@@ -213,7 +215,8 @@ class SupabaseAnonymousIdentity internal constructor(
             if (stored != null) throw SuggestionException(SuggestionFailure.UNAVAILABLE)
             // 가입 응답을 받은 뒤에는 저장 실패를 되돌릴 수 없다. 키를 쓸 수 없으면 가입하지 않는다.
             store.prepare()
-            auth.signInAnonymously()
+            // 닫기·실패는 예외로 끝나 가입 요청을 보내지 않는다.
+            auth.signInAnonymously(captchaToken = captchaToken?.invoke())
         }
         if (auth.currentUserOrNull()?.isAnonymous != true) throw SuggestionException(SuggestionFailure.REJECTED)
         val current = auth.currentSessionOrNull() ?: throw SuggestionException(SuggestionFailure.UNAVAILABLE)
@@ -235,6 +238,7 @@ class SupabaseAnonymousIdentity internal constructor(
             publishableKey: String,
             store: SessionStore,
             client: OkHttpClient = OkHttpClient(),
+            captchaToken: (suspend () -> String)? = null,
         ): SupabaseAnonymousIdentity {
             val sessions = StoreSessionManager(store)
             val supabase = createSupabaseClient(projectUrl, publishableKey) {
@@ -255,7 +259,7 @@ class SupabaseAnonymousIdentity internal constructor(
                     codeVerifierCache = MemoryCodeVerifierCache()
                 }
             }
-            return SupabaseAnonymousIdentity(supabase.auth, store, sessions)
+            return SupabaseAnonymousIdentity(supabase.auth, store, sessions, captchaToken)
         }
     }
 }
