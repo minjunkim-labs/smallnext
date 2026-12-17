@@ -47,8 +47,10 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
+import android.os.Build
 import android.view.KeyEvent
 import android.view.View
+import android.view.inspector.WindowInspector
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -246,9 +248,8 @@ class CoreFlowScreenTest {
         compose.onAllNodes(hasText("분기 업무 보고서 초안 쓰기")).assertCountEquals(2)
         // 문구를 고치기 전에는 시트에 입력란이 없다.
         assertEquals(0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
-        // 시스템 뒤로 가기는 시트를 먼저 닫고 진행 상태를 바꾸지 않는다. 시트 창이 다 열려 초점을 받은 뒤에 누른다.
-        compose.waitForIdle()
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        // 시스템 뒤로 가기는 시트를 먼저 닫고 진행 상태를 바꾸지 않는다.
+        pressBack()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("보고서 초안이 저장돼 있다")).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText(first.task).assertIsDisplayed()
 
@@ -1261,9 +1262,20 @@ class CoreFlowScreenTest {
     private fun goalRow(statement: String) = compose.onNode(hasText(statement) and hasClickAction())
 
     private fun pressBack() {
-        // 창이 다 열려 초점을 받은 뒤에 누른다.
         compose.waitForIdle()
+        // 키는 초점을 가진 창으로 간다. 막 열린 대화상자·시트가 아직 초점을 받지 못했으면 그 아래 창이 키를 받아 엉뚱한 창이 닫힌다(#470).
+        compose.waitUntil(5_000) { topWindowHasFocus() }
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+    }
+
+    // 이 프로세스에서 가장 나중에 붙은 창이 초점을 가졌는지 본다. API 29 미만에서는 창 목록을 읽을 수 없어 확인하지 않는다.
+    private fun topWindowHasFocus(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return true
+        var focused = false
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            focused = WindowInspector.getGlobalWindowViews().lastOrNull()?.hasWindowFocus() == true
+        }
+        return focused
     }
 
     // 목표 시트: 각 목표의 '완료한 행동 N개'·선택 표시·중단 상태가 보이고 읽힌다. 행과 버튼은 48dp 이상이다.
