@@ -278,9 +278,9 @@ internal fun CoreFlowScreen(
                     if (old.origin?.id == new.id) undoneActionId = new.id
                 }
                 // 기다리던 다음 행동이 도착했다. 완료 연출 중이면 연출이 끝날 때 울린다.
-                // 보류 목록이 있는 대기에서도 같다. 사용자가 보류 행동을 다시 꺼낸 것은 도착이 아니다.
-                val waiting = shown is ProgressScreen.AwaitingNextAction ||
-                    ((shown as? ProgressScreen.OnHold)?.status == HoldStatus.Waiting && shownDeferred.none { it.id == new?.id })
+                // 보류 목록이 있는 대기에서도 같다. 사용자가 보류 행동을 다시 꺼내거나 다른 목표로 옮긴 것은 도착이 아니다.
+                val waiting = sameGoal && (shown is ProgressScreen.AwaitingNextAction ||
+                    ((shown as? ProgressScreen.OnHold)?.status == HoldStatus.Waiting && shownDeferred.none { it.id == new?.id }))
                 if (new != null && completion == null && waiting) Haptics.light(view)
             }
             if (new?.id != undoneActionId) undoneActionId = null
