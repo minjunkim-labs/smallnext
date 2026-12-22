@@ -31,7 +31,7 @@ python3 <repo-baseline>/tools/apply_github_settings.py <smallnext 경로>
 공개 배포·production workflow는 현재 없다. [Draft CD](DRAFT_RELEASE.md)는 미공개 Release만 생성한다. 사용하지 않는 `release` Environment를 만들지 않는다. 공개 배포를 추가할 때 실제 쓰기 job과 사람 승인 보호를 함께 연결한다.
 Release immutability는 앞으로 공개할 Release에 적용한다. Draft에서 파일·source SHA·checksum·다운로드 검증을 완료한 뒤 공개한다. 이 설정 적용으로 기존 Draft를 공개하거나 기존 Release를 소급 잠그지 않는다.
 
-CodeQL은 [명시적인 workflow](../.github/workflows/codeql.yml)에서 Actions·Python·Rust·Kotlin·Swift를 분석한다. 기본 설정의 Android autobuild는 하위 프로젝트를 찾지 못했고 REST 언어 선택은 Rust를 거부했으므로 기본 설정을 끈다. 두 설정을 중복 실행하지 않는다.
+CodeQL은 [명시적인 workflow](../.github/workflows/codeql.yml)에서 Actions·Python·Rust·Kotlin·Swift를 분석한다. 기본 설정의 Android autobuild는 하위 프로젝트를 찾지 못했고 REST 언어 선택은 Rust를 거부했으므로 기본 설정을 끈다. 두 설정을 중복 실행하지 않는다. PR은 Actions·Python을 늘 분석하고, Rust·Kotlin·Swift는 `scripts/ci_scope.py`가 그 프로젝트를 고를 때만 분석한다. main push·주간·수동 실행은 모두 분석한다.
 Kotlin은 기존 고정 Java·Android SDK와 `make android-check`를 사용한다. 분석은 배포하지 않으며 production Secret을 받지 않는다. 결과 게시에 필요한 `security-events: write`는 분석 job에만 둔다. 새 쓰기 권한은 사람이 최종 head를 승인한 뒤 main에 반영한다.
 Swift는 제품 빌드와 다른 분석 전용 환경에서 분석한다([#142](https://github.com/minjunkim-labs/smallnext/issues/142)). GitHub는 [CodeQL 2.27.2 호환성 공지](https://github.blog/changelog/2026-10-09-codeql-2-27-2-improves-c-go-rust-and-javascript-analysis/#macos-27-compatibility)와 [macOS 27·Xcode 27 후속 공지](https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4/)에서 Xcode 27의 Swift 추적 미지원을 명시하고 macOS 26 이하·Xcode 26 이하를 권한다. 그래서 Swift job은 GitHub-hosted `macos-26` runner에서 Xcode 26.6(17F113)을 고정해 iOS 앱 scheme을 simulator용으로 빌드한다. 이 빌드가 SmallnextCore 패키지와 서드파티 패키지도 함께 컴파일한다. 분석용 Xcode 고정값은 workflow에만 두고 `.ci/toolchains.json`의 제품용 고정값과 iOS CI는 바꾸지 않는다.
 
