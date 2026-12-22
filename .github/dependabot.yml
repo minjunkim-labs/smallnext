@@ -13,6 +13,11 @@ updates:
     # Wait a week before proposing a newly published version: fresh releases are where hijacked packages show up.
     cooldown:
       default-days: 7
+    # Only workflows copied from repo-baseline use these two. A bump here would edit the copy, and `upgrade` skips an
+    # edited copy from then on. repo-baseline's own Dependabot watches them (security updates too); `upgrade` brings them.
+    ignore:
+      - dependency-name: "anthropics/claude-code-action"
+      - dependency-name: "actions/create-github-app-token"
     commit-message:
       prefix: chore
       include: scope

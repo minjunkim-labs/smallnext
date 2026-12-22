@@ -17,27 +17,50 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  analyze:
+  # Swift analysis holds a macOS runner for about 30 minutes, so a PR analyzes Rust, Kotlin and Swift only when the
+  # shared scope script selects their project. Main, weekly and manual runs analyze every language.
+  languages:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      include: ${{ steps.select.outputs.include }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          scope="$RUNNER_TEMP/scope.txt"
+          # Like project-checks.yml, a PR runs the base branch's scope script. No readable script means every language.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+             git show "$BASE_SHA:scripts/ci_scope.py" > "$RUNNER_TEMP/trusted-ci-scope.py"; then
+            GITHUB_OUTPUT="$scope" python3 "$RUNNER_TEMP/trusted-ci-scope.py"
+          else
+            printf '%s=true\n' api container ios android > "$scope"
+          fi
+          include='[{"language":"actions","runner":"ubuntu-24.04","build-mode":"none"},{"language":"python","runner":"ubuntu-24.04","build-mode":"none"}'
+          if grep -qxE '(api|container)=true' "$scope"; then
+            include+=',{"language":"rust","runner":"ubuntu-24.04","build-mode":"none"}'
+          fi
+          if grep -qx 'android=true' "$scope"; then
+            include+=',{"language":"java-kotlin","runner":"ubuntu-24.04","build-mode":"manual"}'
+          fi
+          if grep -qx 'ios=true' "$scope"; then
+            include+=',{"language":"swift","runner":"macos-26","build-mode":"manual"}'
+          fi
+          echo "include=$include]" >> "$GITHUB_OUTPUT"
+          echo "CodeQL languages: $include]" >> "$GITHUB_STEP_SUMMARY"
+
+  analyze:
+    needs: languages
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - language: actions
-            runner: ubuntu-24.04
-            build-mode: none
-          - language: python
-            runner: ubuntu-24.04
-            build-mode: none
-          - language: rust
-            runner: ubuntu-24.04
-            build-mode: none
-          - language: java-kotlin
-            runner: ubuntu-24.04
-            build-mode: manual
-          - language: swift
-            runner: macos-26
-            build-mode: manual
+        include: ${{ fromJSON(needs.languages.outputs.include) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.language == 'swift' && 60 || 30 }}
     permissions:
