@@ -19,6 +19,8 @@ pub(super) struct Admission {
 
 /// Held from admission until the request ends; dropping it frees the slot and the user.
 pub(super) struct Permit {
+    /// The request queued first, so an earlier identity check may be stale.
+    pub(super) waited: bool,
     _slot: OwnedSemaphorePermit,
     _user: UserPlace,
 }
@@ -56,15 +58,16 @@ impl Admission {
             uid: uid.into(),
         };
         // Semaphore permits go to waiters first, so this cannot overtake the queue.
-        let slot = match self.slots.clone().try_acquire_owned() {
-            Ok(slot) => Some(slot),
-            Err(_) => self.wait_for_slot().await,
+        let (slot, waited) = match self.slots.clone().try_acquire_owned() {
+            Ok(slot) => (Some(slot), false),
+            Err(_) => (self.wait_for_slot().await, true),
         };
         let Some(slot) = slot else {
             tracing::warn!("AI request rejected: capacity");
             return Err(StatusCode::SERVICE_UNAVAILABLE);
         };
         Ok(Permit {
+            waited,
             _slot: slot,
             _user: user,
         })
@@ -158,13 +161,14 @@ mod tests {
         tokio::task::yield_now().await;
         assert_eq!(admission.waiters(), MAX_WAITING);
         let started = Instant::now();
-        for uid in ["waiting-0", "active-0"] {
-            assert_eq!(
-                admission.enter(uid).await.err(),
-                Some(StatusCode::CONFLICT),
-                "{uid}"
-            );
-        }
+        assert_eq!(
+            admission.enter("waiting-0").await.err(),
+            Some(StatusCode::CONFLICT)
+        );
+        assert_eq!(
+            admission.enter("active-0").await.err(),
+            Some(StatusCode::CONFLICT)
+        );
         assert_eq!(
             admission.enter("overflow").await.err(),
             Some(StatusCode::SERVICE_UNAVAILABLE)

@@ -33,6 +33,9 @@ const MONTHLY_CEILING_MICRO_USD: u64 = 100_000_000;
 const DAILY_CEILING_MICRO_USD: u64 = 5_000_000;
 const USER_DAILY_CEILING: u64 = 50;
 
+// Both identity checks of one request share this limit.
+const AUTHENTICATION_LIMIT: Duration = Duration::from_secs(20);
+
 // Authentication 20 s + this wait + evaluation 120 s stay under the app's 160 s timeout.
 const SLOT_WAIT: Duration = Duration::from_secs(10);
 
@@ -186,29 +189,11 @@ pub(crate) async fn suggest(
     if let Err(status) = crate::transport::json_request(&headers) {
         return status.into_response();
     }
-    let uid = match tokio::time::timeout(
-        Duration::from_secs(20),
-        server
-            .config
-            .supabase
-            .authorize(&headers, &server.database, true),
-    )
-    .await
-    {
-        Ok(Ok(uid)) => uid,
-        Ok(Err(status)) => {
-            // Fixed text and status only: operators count rejected identities from host logs.
-            tracing::warn!(
-                status = status.as_u16(),
-                "AI request rejected: authentication"
-            );
-            return status.into_response();
-        }
-        Err(_) => {
-            tracing::warn!(status = 504, "AI request rejected: authentication");
-            return StatusCode::GATEWAY_TIMEOUT.into_response();
-        }
+    let uid = match authenticate(&server, &headers, AUTHENTICATION_LIMIT).await {
+        Ok(uid) => uid,
+        Err(status) => return status.into_response(),
     };
+    let authentication_left = AUTHENTICATION_LIMIT.saturating_sub(started.elapsed());
     let Ok(request) = serde_json::from_slice::<SuggestionRequest>(&body) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
@@ -223,6 +208,12 @@ pub(crate) async fn suggest(
         Ok(permit) => permit,
         Err(status) => return status.into_response(),
     };
+    // The session can end while a request queues. Check again before anything is reserved or sent.
+    if permit.waited
+        && let Err(status) = authenticate(&server, &headers, authentication_left).await
+    {
+        return status.into_response();
+    }
     let reservation = match budget::reserve(
         &server.database,
         &uid,
@@ -301,6 +292,28 @@ pub(crate) async fn suggest(
         Bytes::from(serde_json::to_vec(&response).expect("finite checked response"))
     };
     crate::transport::deferred_response(crate::timing::response(timing_id, started, future))
+}
+
+async fn authenticate(
+    server: &Server,
+    headers: &HeaderMap,
+    limit: Duration,
+) -> Result<String, StatusCode> {
+    let authorized = server
+        .config
+        .supabase
+        .authorize(headers, &server.database, true);
+    let status = match tokio::time::timeout(limit, authorized).await {
+        Ok(Ok(uid)) => return Ok(uid),
+        Ok(Err(status)) => status,
+        Err(_) => StatusCode::GATEWAY_TIMEOUT,
+    };
+    // Fixed text and status only: operators count rejected identities from host logs.
+    tracing::warn!(
+        status = status.as_u16(),
+        "AI request rejected: authentication"
+    );
+    Err(status)
 }
 
 #[utoipa::path(delete, path="/v1/account", security(("supabaseAccessToken"=[])),

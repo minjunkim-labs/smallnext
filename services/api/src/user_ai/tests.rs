@@ -2066,6 +2066,23 @@ async fn full_slots_wait_then_run_or_refuse_and_a_disconnected_waiter_reserves_n
     assert_eq!(result(waited).await["disposition"], "accepted");
     assert_eq!(fixture.charged_and_started().await.1, 17);
     assert_eq!(fixture.usage_rows("user-9").await, 0);
+
+    // A session that ends in the queue reserves and sends nothing once a slot frees up.
+    active.push(fixture.request("user-7", "active").await);
+    let calls = fixture.remote.calls.lock().unwrap().len();
+    let (ended, ()) = tokio::join!(fixture.request("user-9", "ended"), async {
+        waiters(1).await;
+        sqlx::query("UPDATE fixture_sessions SET active=FALSE WHERE user_id=$1")
+            .bind(identity("user-9"))
+            .execute(&fixture.database)
+            .await
+            .unwrap();
+        drop(active.pop());
+    });
+    assert_eq!(ended.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(fixture.remote.calls.lock().unwrap().len(), calls);
+    assert_eq!(fixture.charged_and_started().await.1, 18);
+    assert_eq!(fixture.usage_rows("user-9").await, 0);
     drop(active);
     http.abort();
     fixture.close().await;
