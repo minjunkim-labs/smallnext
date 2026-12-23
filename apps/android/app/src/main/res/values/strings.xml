@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Smallnext</string>
     <string name="welcome">작은 다음 행동을 준비하고 있어요.</string>
-    <string name="storage_error">저장 공간을 열 수 없습니다. 앱을 다시 실행해 주세요.</string>
+    <string name="storage_error">저장 공간을 열 수 없어요. 앱을 다시 실행해 주세요.</string>
 
     <!-- 핵심 흐름(android_core_flow). iOS CoreFlowView와 같은 문구다. -->
     <string name="goal_heading">목표</string>
@@ -153,22 +153,22 @@
     <string name="insufficient_info_title">지금은 새 행동을 제안하기 어려워요.</string>
     <string name="insufficient_info_previous">이전 입력에 대한 안내예요.</string>
     <string name="go_back">돌아가기</string>
-    <string name="go_back_to_action_hint">현재 행동으로 돌아갑니다. 저장한 행동과 안내를 유지합니다.</string>
-    <string name="go_back_to_goals_hint">목표로 돌아갑니다. 저장한 목표와 안내를 유지합니다.</string>
-    <string name="go_back_to_goals_answer_hint">목표로 돌아갑니다. 작성 중인 답은 보존합니다.</string>
+    <string name="go_back_to_action_hint">현재 행동으로 돌아가요. 저장한 행동과 안내를 유지해요.</string>
+    <string name="go_back_to_goals_hint">목표로 돌아가요. 저장한 목표와 안내를 유지해요.</string>
+    <string name="go_back_to_goals_answer_hint">목표로 돌아가요. 작성 중인 답은 보존해요.</string>
 
     <!-- 보충 입력과 새 정보로 다시 제안(#357). iOS CoreFlowView와 같은 문구다. -->
     <string name="supplemental_changed_since_notice">이 안내 이후 새 정보를 저장했어요. 아직 다시 제안받지 않았어요.</string>
     <string name="supplemental_add">새 정보 추가</string>
-    <string name="supplemental_add_hint">이 목표에 추가할 내용을 작성합니다. 저장만으로 AI에 보내지 않습니다.</string>
+    <string name="supplemental_add_hint">이 목표에 추가할 내용을 작성해요. 저장만으로 AI에 보내지 않아요.</string>
     <string name="supplemental_input_label">추가로 알려줄 내용</string>
     <string name="supplemental_draft_note">작성 중인 초안과 확인해 저장한 내용은 구분해 보관해요. 저장만으로 AI에 보내지 않아요.</string>
     <string name="supplemental_confirm">확인하고 저장</string>
-    <string name="supplemental_saved">보충 내용을 저장했어요.</string>
+    <string name="supplemental_saved">새 정보를 저장했어요.</string>
     <string name="supplemental_request">새 정보로 다시 제안</string>
-    <string name="supplemental_request_hint">확인해 저장한 추가 내용으로 원래 요청을 한 번 이어갑니다. 작성 중인 초안은 보내지 않습니다.</string>
+    <string name="supplemental_request_hint">확인해 저장한 새 정보로 원래 요청을 한 번 이어가요. 작성 중인 초안은 보내지 않아요.</string>
     <string name="supplemental_request_note">확인해 저장한 내용만 보내요. 편집 중인 초안은 보내지 않아요.</string>
-    <string name="supplemental_too_long">추가 내용은 UTF-8 32KiB까지 저장할 수 있어요. 작성한 내용을 줄여 주세요. 현재 편집 내용은 화면에 남아 있어요.</string>
+    <string name="supplemental_too_long">내용이 너무 길어서 저장하지 못했어요. 조금 줄여 주세요. 작성 중인 내용은 화면에 그대로 있어요.</string>
     <string name="supplemental_storage_failed">저장하지 못했어요. 현재 편집 내용을 유지했어요. 다시 시도해 주세요.</string>
     <string name="supplemental_request_too_long">보낼 전체 내용이 너무 길어요. 새 정보 추가에서 내용을 줄여 주세요. 저장한 내용과 작성 중인 초안은 유지했어요.</string>
 
@@ -177,7 +177,7 @@
     <string name="problem_interrupted">행동 제안이 중단됐어요.</string>
     <string name="problem_cancelled">행동 제안을 취소했어요.</string>
     <string name="failure_connection_lost">연결이 끊겨 행동을 받지 못했어요.</string>
-    <string name="failure_rejected">행동 제안 요청이 거절됐어요.</string>
+    <string name="failure_rejected">지금은 행동을 제안하지 못했어요.</string>
     <string name="failure_undecidable">다음 행동을 정하지 못했어요.</string>
     <string name="failure_failed">행동을 준비하지 못했어요.</string>
     <string name="failure_timed_out">행동 제안 시간이 초과됐어요.</string>
@@ -192,7 +192,7 @@
     <string name="goal_problem_interrupted">목표 정리가 중단됐어요.</string>
     <string name="goal_problem_cancelled">목표 정리를 취소했어요.</string>
     <string name="goal_failure_connection_lost">연결이 끊겨 목표를 정리하지 못했어요.</string>
-    <string name="goal_failure_rejected">목표 정리 요청이 거절됐어요.</string>
+    <string name="goal_failure_rejected">지금은 목표를 정리하지 못했어요.</string>
     <string name="goal_failure_undecidable">목표를 어떻게 정리할지 정하지 못했어요.</string>
     <string name="goal_failure_failed">목표를 정리하지 못했어요.</string>
     <string name="goal_failure_timed_out">목표 정리 시간이 초과됐어요.</string>

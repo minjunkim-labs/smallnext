@@ -1813,7 +1813,7 @@ class CoreFlowScreenTest {
         compose.onAllNodes(hasText("이전 입력에 대한 안내예요.")).assertCountEquals(0)
         compose.onAllNodes(hasText("다시 시도")).assertCountEquals(0)
         compose.onNodeWithText(goBack).assertHeightIsAtLeast(48.dp)
-            .assertClickLabel("목표로 돌아갑니다. 저장한 목표와 안내를 유지합니다.")
+            .assertClickLabel("목표로 돌아가요. 저장한 목표와 안내를 유지해요.")
             .performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(1L, count("SELECT COUNT(*) FROM app_metadata WHERE `key` LIKE 'supplemental_context:%'"))
@@ -1832,7 +1832,7 @@ class CoreFlowScreenTest {
         assertHeading(noticeTitle)
         compose.onNodeWithText(noticeTitle).assertIsFocused()
         compose.onNodeWithText(goBack).assertHeightIsAtLeast(48.dp)
-            .assertClickLabel("현재 행동으로 돌아갑니다. 저장한 행동과 안내를 유지합니다.")
+            .assertClickLabel("현재 행동으로 돌아가요. 저장한 행동과 안내를 유지해요.")
             .performScrollTo().performClick()
         waitForText(first.task)
         compose.onAllNodes(hasText(noticeTitle)).assertCountEquals(0)
@@ -1863,7 +1863,7 @@ class CoreFlowScreenTest {
         compose.onNode(hasSetTextAction() and hasText("알고 있는 답")).performTextInput(InsufficientInfoFixture.ANSWER)
         compose.waitUntil(5_000) { flow.state.value.suggestionInput?.text == InsufficientInfoFixture.ANSWER }
         compose.onNodeWithText(goBack).performScrollTo().assertHeightIsAtLeast(48.dp)
-            .assertClickLabel("목표로 돌아갑니다. 작성 중인 답은 보존합니다.")
+            .assertClickLabel("목표로 돌아가요. 작성 중인 답은 보존해요.")
         compose.onNodeWithText("답하기").assertHeightIsAtLeast(48.dp).performScrollTo().clickAfterTyping()
         waitForText(noticeTitle)
         assertHeading(noticeTitle)
@@ -1899,13 +1899,13 @@ class CoreFlowScreenTest {
     private val supplementalAdd = "새 정보 추가"
     private val supplementalConfirm = "확인하고 저장"
     private val supplementalRequest = "새 정보로 다시 제안"
-    private val supplementalSaved = "보충 내용을 저장했어요."
-    private val supplementalTooLong = "추가 내용은 UTF-8 32KiB까지 저장할 수 있어요. 작성한 내용을 줄여 주세요. 현재 편집 내용은 화면에 남아 있어요."
+    private val supplementalSaved = "새 정보를 저장했어요."
+    private val supplementalTooLong = "내용이 너무 길어서 저장하지 못했어요. 조금 줄여 주세요. 작성 중인 내용은 화면에 그대로 있어요."
     private val supplementalField get() = compose.onNode(hasText("추가로 알려줄 내용") and hasSetTextAction())
 
     private fun openSupplementalEditor() {
         compose.onNodeWithText(supplementalAdd).performScrollTo().assertHeightIsAtLeast(48.dp)
-            .assertClickLabel("이 목표에 추가할 내용을 작성합니다. 저장만으로 AI에 보내지 않습니다.").performClick()
+            .assertClickLabel("이 목표에 추가할 내용을 작성해요. 저장만으로 AI에 보내지 않아요.").performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("추가로 알려줄 내용") and hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
     }
 
@@ -1943,7 +1943,7 @@ class CoreFlowScreenTest {
         compose.onNodeWithText("확인해 저장한 내용만 보내요. 편집 중인 초안은 보내지 않아요.").assertExists()
         assertEquals(1, provider.requests.size)
         compose.onNodeWithText(supplementalRequest).assertHeightIsAtLeast(48.dp)
-            .assertClickLabel("확인해 저장한 추가 내용으로 원래 요청을 한 번 이어갑니다. 작성 중인 초안은 보내지 않습니다.")
+            .assertClickLabel("확인해 저장한 새 정보로 원래 요청을 한 번 이어가요. 작성 중인 초안은 보내지 않아요.")
             .performScrollTo().performClick()
         waitForText(second.task)
         assertEquals(listOf(SuggestionKind.FIRST_ACTION, SuggestionKind.FIRST_ACTION), provider.requests.map { it.kind })

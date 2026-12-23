@@ -273,7 +273,7 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertEqual(editor.value as? String, "제가 첫 문단을 작성했어요.")
         app.swipeUp()
         app.buttons["확인하고 저장"].tap()
-        XCTAssertTrue(app.staticTexts["보충 내용을 저장했어요."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["새 정보를 저장했어요."].waitForExistence(timeout: 5))
         let previousNotice = "이 안내 이후 새 정보를 저장했어요. 아직 다시 제안받지 않았어요."
         XCTAssertTrue(app.staticTexts[previousNotice].exists)
         XCTAssertTrue(app.buttons["새 정보로 다시 제안"].exists)
@@ -463,7 +463,7 @@ final class ScreenTimingTests: XCTestCase {
             editor.typeText(text)
             if !app.buttons["확인하고 저장"].isHittable { app.swipeUp() }
             app.buttons["확인하고 저장"].tap()
-            XCTAssertTrue(app.staticTexts["보충 내용을 저장했어요."].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["새 정보를 저장했어요."].waitForExistence(timeout: 5))
         }
         app.buttons["새 정보 추가"].tap()
         editor.typeText(" 편집 중")

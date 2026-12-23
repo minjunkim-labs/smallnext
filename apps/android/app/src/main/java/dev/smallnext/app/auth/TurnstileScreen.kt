@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -36,6 +37,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.smallnext.app.R
+import dev.smallnext.app.progress.FireflyColors
 import dev.smallnext.app.progress.FireflySpacing
 import dev.smallnext.app.progress.SmallnextTheme
 
@@ -86,6 +88,8 @@ fun TurnstileWebView(request: TurnstileChallenge.Request, finish: (String?) -> U
         factory = { context ->
             WebView(context).apply {
                 contentDescription = title
+                // 페이지를 읽기 전에 흰 바탕이 비치지 않게 한다.
+                setBackgroundColor(FireflyColors.night.toArgb())
                 settings.javaScriptEnabled = true
                 // Turnstile 모바일 구현 요구 사항이다. 저장소는 화면을 닫을 때 지운다.
                 settings.domStorageEnabled = true
