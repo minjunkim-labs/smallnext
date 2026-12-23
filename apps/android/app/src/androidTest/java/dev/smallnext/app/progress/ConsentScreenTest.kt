@@ -296,6 +296,16 @@ class ConsentScreenTest {
         assertEquals(listOf(privacy), openedLinks)
     }
 
+    // 목표 시트의 `AI와 내 정보`에도 처리방침 링크가 있고 기기 브라우저로 연다.
+    @Test
+    fun goalSheetPrivacyPolicyLinkOpensTheAddress() {
+        show(flowWithInput())
+        waitForText(request)
+        openGoals()
+        click("개인정보 처리방침")
+        assertEquals(listOf(privacy), openedLinks)
+    }
+
     @Test
     fun privacyPolicyLinkIsHiddenWithoutAnAddress() {
         show(flowWithInput(), url = null)
