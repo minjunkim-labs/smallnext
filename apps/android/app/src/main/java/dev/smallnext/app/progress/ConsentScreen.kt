@@ -141,6 +141,7 @@ internal fun AIConsentContent(
                         model.delete(withAccount = hasAccount, account = account, deleteLocalData = deleteLocalData)
                     },
                     Modifier.heightIn(min = FireflySpacing.touchMin),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 ) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = { TextButton({ confirming = false }, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(stringResource(R.string.cancel)) } },

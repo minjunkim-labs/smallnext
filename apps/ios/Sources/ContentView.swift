@@ -7,7 +7,7 @@ struct ContentView: View {
 
     var body: some View {
         Text(storageFailed
-             ? "저장 공간을 열 수 없습니다. 앱을 다시 실행해 주세요."
+             ? "저장 공간을 열 수 없어요. 앱을 다시 실행해 주세요."
              : "작은 다음 행동을 준비하고 있어요.")
             .font(.body)
             .fixedSize(horizontal: false, vertical: true)

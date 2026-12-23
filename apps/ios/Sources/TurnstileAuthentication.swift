@@ -107,13 +107,17 @@ struct TurnstileSheet: View {
             TurnstileWebView(request: request) { challenge.finish(id: request.id, result: $0) }
                 .navigationTitle("익명 로그인 확인")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(FireflyColor.night, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("취소") { challenge.finish(id: request.id, result: .failure(CancellationError())) }
-                            .accessibilityHint("로그인 확인을 중단합니다.")
+                            .accessibilityHint("로그인 확인을 중단해요.")
                     }
                 }
         }
+        .presentationBackground(FireflyColor.night)
+        .fireflyNight()
         .interactiveDismissDisabled()
         .onDisappear { challenge.finish(id: request.id, result: .failure(CancellationError())) }
     }
@@ -132,6 +136,12 @@ struct TurnstileWebView: UIViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.accessibilityLabel = "익명 로그인 확인"
+        // 페이지를 읽기 전과 끌어당긴 자리에 흰 바탕이 비치지 않게 한다.
+        let night = UIColor(FireflyColor.night)
+        view.isOpaque = false
+        view.backgroundColor = night
+        view.scrollView.backgroundColor = night
+        view.underPageBackgroundColor = night
         view.load(URLRequest(url: request.configuration.pageURL(nonce: request.id)))
         return view
     }

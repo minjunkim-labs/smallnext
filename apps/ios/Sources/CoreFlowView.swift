@@ -332,14 +332,14 @@ struct CoreFlowView: View {
                         editingSupplemental = true
                     }
                     .buttonStyle(.fireflyText)
-                    .accessibilityHint("이 목표에 추가할 내용을 작성합니다. 저장만으로 AI에 보내지 않습니다.")
+                    .accessibilityHint("이 목표에 추가할 내용을 작성해요. 저장만으로 AI에 보내지 않아요.")
                 }
                 if flow.canRequestWithNewInformation {
                     commandButton("새 정보로 다시 제안") {
                         try flow.retrySuggestion()
                         supplementalFeedback = nil
                     }
-                    .accessibilityHint("확인해 저장한 추가 내용으로 원래 요청을 한 번 이어갑니다. 작성 중인 초안은 보내지 않습니다.")
+                    .accessibilityHint("확인해 저장한 새 정보로 원래 요청을 한 번 이어가요. 작성 중인 초안은 보내지 않아요.")
                     Text("확인해 저장한 내용만 보내요. 편집 중인 초안은 보내지 않아요.")
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -354,7 +354,7 @@ struct CoreFlowView: View {
                         editingSupplemental = false
                     } else { showingGoals = true }
                 }
-                .accessibilityHint(notice.requestKind == .smaller ? "현재 행동으로 돌아갑니다. 저장한 행동과 안내를 유지합니다." : "목표로 돌아갑니다. 저장한 목표와 안내를 유지합니다.")
+                .accessibilityHint(notice.requestKind == .smaller ? "현재 행동으로 돌아가요. 저장한 행동과 안내를 유지해요." : "목표로 돌아가요. 저장한 목표와 안내를 유지해요.")
             }
             .accessibilityElement(children: .contain)
             .onAppear { if !editingSupplemental { noticeFocused = true } }
@@ -362,7 +362,7 @@ struct CoreFlowView: View {
             VStack(alignment: .leading, spacing: FireflySpacing.content) {
                 questionAnswer(question, prompt: "알고 있는 답")
                 commandButton("돌아가기", prominent: false) { showingGoals = true }
-                    .accessibilityHint("목표로 돌아갑니다. 작성 중인 답은 보존합니다.")
+                    .accessibilityHint("목표로 돌아가요. 작성 중인 답은 보존해요.")
             }
         case .awaitingFirstAction(_, let problem):
             waitingStatus(problem)
@@ -391,7 +391,7 @@ struct CoreFlowView: View {
             }), prompt: fireflyPrompt("추가로 알려줄 내용"), axis: .vertical)
             .fireflyField()
             .accessibilityLabel("추가로 알려줄 내용")
-            .accessibilityHint("작성 중인 초안은 이 목표에만 저장하며 AI에 보내지 않습니다.")
+            .accessibilityHint("작성 중인 초안은 이 목표에만 저장하며 AI에 보내지 않아요.")
             .accessibilityFocused($supplementalInputFocused)
             .focused($supplementalKeyboardFocused)
             Text("작성 중인 초안과 확인해 저장한 내용은 구분해 보관해요. 저장만으로 AI에 보내지 않아요.")
@@ -399,9 +399,9 @@ struct CoreFlowView: View {
             Button("확인하고 저장") {
                 if run({ try flow.confirmSupplementalContext(supplementalText, for: goalID) }) {
                     editingSupplemental = false
-                    supplementalFeedback = "보충 내용을 저장했어요."
+                    supplementalFeedback = "새 정보를 저장했어요."
                     supplementalFeedbackFocused = true
-                    AccessibilityNotification.Announcement("보충 내용을 저장했어요.").post()
+                    AccessibilityNotification.Announcement("새 정보를 저장했어요.").post()
                 }
             }
             .buttonStyle(.fireflyPrimary)
@@ -421,7 +421,7 @@ struct CoreFlowView: View {
     private func reportSupplementalFailure(_ error: Error) {
         let message: String
         if case ProgressFlowError.supplementalContextTooLarge = error {
-            message = "추가 내용은 UTF-8 32KiB까지 저장할 수 있어요. 작성한 내용을 줄여 주세요. 현재 편집 내용은 화면에 남아 있어요."
+            message = "내용이 너무 길어서 저장하지 못했어요. 조금 줄여 주세요. 작성 중인 내용은 화면에 그대로 있어요."
         } else {
             message = "저장하지 못했어요. 현재 편집 내용을 유지했어요. 다시 시도해 주세요."
         }
@@ -1137,7 +1137,7 @@ struct CoreFlowView: View {
             case .connectionLost:
                 "연결이 끊겨 행동을 받지 못했어요."
             case .rejected:
-                "행동 제안 요청이 거절됐어요."
+                "지금은 행동을 제안하지 못했어요."
             case .undecidable:
                 "다음 행동을 정하지 못했어요."
             case .failed:
@@ -1159,7 +1159,7 @@ struct CoreFlowView: View {
         case .interrupted: "목표 정리가 중단됐어요."
         case .cancelled: "목표 정리를 취소했어요."
         case .failure(.connectionLost): "연결이 끊겨 목표를 정리하지 못했어요."
-        case .failure(.rejected): "목표 정리 요청이 거절됐어요."
+        case .failure(.rejected): "지금은 목표를 정리하지 못했어요."
         case .failure(.undecidable): "목표를 어떻게 정리할지 정하지 못했어요."
         case .failure(.failed): "목표를 정리하지 못했어요."
         case .failure(.timedOut): "목표 정리 시간이 초과됐어요."
