@@ -1020,9 +1020,12 @@ async fn active_identity_is_user_scoped_and_disconnect_stops_checker_without_ref
     fixture.app = super::router(Some(fixture.config.clone()), fixture.database.clone());
     fixture.remote.delay_ms.store(5_000, Ordering::SeqCst);
     let response = fixture.request("allowed", "same-state").await;
-    // A duplicate cannot start even from another router instance.
+    // Another instance has its own admission, so only the PostgreSQL lock can refuse this one.
+    let replica = super::router(Some(fixture.config.clone()), fixture.database.clone());
+    let own = std::mem::replace(&mut fixture.app, replica);
     let duplicate = fixture.request("allowed", "same-state").await;
     assert_eq!(duplicate.status(), StatusCode::CONFLICT);
+    fixture.app = own;
     // Another goal of the same user cannot occupy the second shared slot.
     assert_eq!(
         fixture.request("allowed", "other-state").await.status(),
