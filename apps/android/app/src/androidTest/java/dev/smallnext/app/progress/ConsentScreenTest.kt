@@ -210,7 +210,7 @@ class ConsentScreenTest {
     private val request = "첫 행동 받기"
     private val title = "목표를 AI에 보내도 될까요?"
     private val rows = listOf(
-        "보내는 것" to "목표와 완료 조건, 보탠 정보(기한·현재 상태·막힌 점·시간·자료), 답, 행동 기록",
+        "보내는 것" to "목표와 완료 조건, 보탠 정보(기한·현재 상태·막힌 점·시간·자료), 새로 추가한 정보, 답, 행동 기록",
         "받는 곳" to "Anthropic의 AI(Claude). Smallnext 서버를 거쳐요.",
         "쓰는 곳" to "지금 할 작은 행동을 제안할 때",
     )
