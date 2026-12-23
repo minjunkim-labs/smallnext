@@ -467,9 +467,7 @@ struct CoreFlowView: View {
                     do {
                         try flow.updateGoalInput(goalInputDraft)
                         storageFailed = false
-                    } catch {
-                        storageFailed = true
-                    }
+                    } catch { reportAutosaveFailure() }
                 }
             ), prompt: fireflyPrompt(title), axis: .vertical)
                 .font(.body)
@@ -1089,7 +1087,7 @@ struct CoreFlowView: View {
             do {
                 try flow.updateSuggestionInput(text, for: requestID)
                 storageFailed = false
-            } catch { storageFailed = true }
+            } catch { reportAutosaveFailure() }
         })
     }
 
@@ -1105,12 +1103,15 @@ struct CoreFlowView: View {
         do {
             try flow.updateDraft(text, for: actionID)
             storageFailed = false
-        } catch {
-            if !storageFailed {
-                AccessibilityNotification.Announcement("저장하지 못했어요. 다시 시도해 주세요.").post()
-            }
-            storageFailed = true
+        } catch { reportAutosaveFailure() }
+    }
+
+    /// 자동 저장 실패는 첫 번째만 알려 입력마다 같은 안내가 반복되지 않게 한다.
+    private func reportAutosaveFailure() {
+        if !storageFailed {
+            AccessibilityNotification.Announcement("저장하지 못했어요. 다시 시도해 주세요.").post()
         }
+        storageFailed = true
     }
 
     @discardableResult
