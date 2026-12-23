@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
@@ -22,6 +24,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -34,6 +37,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -70,6 +74,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -1090,6 +1095,10 @@ class CoreFlowScreenTest {
         compose.mainClock.autoAdvance = true
     }
 
+    /** 화면 왼쪽 여백의 바탕색이다. 여백에는 글자와 입력란이 없다. */
+    private fun backgroundColor(): Int =
+        compose.onRoot().captureToImage().let { image -> image.toPixelMap(0, image.height * 2 / 5, 1, 1)[0, 0].toArgb() }
+
     // 확인 질문(최대 글꼴): 하단 고정을 풀고 질문으로 초점을 옮긴다. 답은 초안으로 저장되고 막힘 원인으로 보낸다.
     @Test
     fun smallerQuestionUnpinsCommandsTakesFocusAndSendsAnswer() {
@@ -1098,11 +1107,14 @@ class CoreFlowScreenTest {
         show(flow)
         waitForText(first.task)
         compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
+        assertNotEquals(FireflyColors.night.toArgb(), backgroundColor())
         compose.onNodeWithText("더 작게").performClick()
         provider.release()
         waitForText(question)
         compose.onAllNodes(hasTestTag(PINNED_COMMANDS)).assertCountEquals(0)
         compose.onNodeWithText(question).assertIsFocused().assertIsDisplayed()
+        // 답 입력란의 테두리 대비를 위해 그러데이션 대신 단색 밤을 깐다(WCAG 1.4.11).
+        assertEquals(FireflyColors.night.toArgb(), backgroundColor())
         assertHeading(question)
         compose.onNode(hasSetTextAction() and hasText("가장 먼저 막히는 지점")).performTextInput("자료 위치를 모름")
         compose.waitUntil(5_000) { flow.state.value.suggestionInput?.text == "자료 위치를 모름" }

@@ -429,7 +429,8 @@ internal fun CoreFlowScreen(
     var headerHeight by remember { mutableStateOf(0) }
     Scaffold(
         // 입력란이 없는 실행 화면에만 밤 그러데이션을 깐다. 나머지는 단색 밤이다(테마 참고).
-        Modifier.then(if (screen is ProgressScreen.CurrentAction) Modifier.background(nightGradient) else Modifier),
+        // `더 작게`의 확인 질문은 답 입력란을 본문에 둔다. 그러데이션 위에서는 입력란 테두리의 대비가 3:1보다 낮아 이때도 단색 밤이다.
+        Modifier.then(if (screen is ProgressScreen.CurrentAction && !asking) Modifier.background(nightGradient) else Modifier),
         containerColor = Color.Transparent,
         bottomBar = {
             if (pinned) {
