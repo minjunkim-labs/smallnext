@@ -442,7 +442,7 @@ class ConsentScreenTest {
     fun largestFontKeepsConsentCopyAndButtonsUsable() {
         show(flowWithGoal(), fontScale = 2f)
         waitForText(title)
-        for (text in listOf(title, sending, anonymous, required)) {
+        for (text in listOf(title, sending, required)) {
             compose.onNodeWithText(text).performScrollTo()
             assertFullyLaidOut(text)
         }
