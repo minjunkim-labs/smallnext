@@ -108,7 +108,7 @@ final class AIConsentTests: XCTestCase {
         try flow.complete()
         await flow.waitForSuggestion()
         XCTAssertEqual(flow.goals.first?.completedActionCount, 1)
-        XCTAssertEqual(flow.screen, .awaitingNextAction(.failure(.unavailable)))
+        XCTAssertEqual(flow.screen, .awaitingNextAction(problem: .failure(.unavailable)))
         let sentAfterCompleting = await base.calls
         XCTAssertEqual(sentAfterCompleting, sent)
 
