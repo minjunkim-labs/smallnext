@@ -208,6 +208,12 @@ struct AIInfoSection: View {
                     .accessibilityFocused($deletionMessageFocused)
             }
         }
+        .task(id: deleting) {
+            // 삭제를 시작하면 초점을 옮기지 않고 알린다. 알림이 닫히는 동안의 안내는 VoiceOver가 놓칠 수 있어 닫힌 뒤에 읽는다.
+            // 그 전에 삭제가 끝나면 취소돼 결과 문구만 읽힌다.
+            guard deleting, (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+            AccessibilityNotification.Announcement("삭제하는 중").post()
+        }
         .alert(hasAccount ? "목표·기록과 익명 계정을 삭제할까요?" : "이 기기의 목표와 기록을 삭제할까요?",
                isPresented: $confirmingDeletion) {
             Button("삭제", role: .destructive) { Task { await delete() } }

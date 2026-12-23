@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
@@ -23,6 +25,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -35,6 +38,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -71,6 +75,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -264,7 +269,7 @@ class CoreFlowScreenTest {
         assertAnnounced("지금 할 행동: ${second.task}")
     }
 
-    // 선택 입력(최대 글꼴): 펼친 입력란 레이블·자료 안내·자동 저장, 잘못된 입력은 요청 없이 같은 안내를 보이고 읽힌다.
+    // 선택 입력(최대 글꼴): 펼친 입력란 레이블·자료 안내·자동 저장. 잘못된 입력은 요청 없이 그 입력란의 오류로 읽히고, 첫 오류 입력란이 초점을 받는다.
     @Test
     fun optionalInputsAutosaveAndInvalidInputShowsGuidanceWithoutRequest() {
         val provider = ScriptedProvider(GoalSummary("화분이 새 자리에 있다"))
@@ -288,19 +293,32 @@ class CoreFlowScreenTest {
         assertFullyLaidOut(notice)
 
         compose.onNode(hasSetTextAction() and hasText("목표 한 문장")).performTextInput("화분 옮기기")
-        compose.onNode(hasSetTextAction() and hasText("자료 링크 (선택, 한 줄에 하나)")).performScrollTo().performTextInput("file:///tmp/plant")
-        compose.waitUntil(5_000) { flow.state.value.goalInput == GoalInput("화분 옮기기", materialLinks = "file:///tmp/plant") }
+        val links = compose.onNode(hasSetTextAction() and hasText("자료 링크 (선택, 한 줄에 하나)"))
+        val minutes = compose.onNode(hasSetTextAction() and hasText("지금 쓸 수 있는 시간 (선택, 분)"))
+        links.performScrollTo().performTextInput("file:///tmp/plant")
+        minutes.performScrollTo().performTextInput("0")
+        val invalid = GoalInput("화분 옮기기", materialLinks = "file:///tmp/plant", availableMinutes = "0")
+        compose.waitUntil(5_000) { flow.state.value.goalInput == invalid }
         compose.onNodeWithText("첫 행동 받기").performScrollTo().clickAfterTyping()
-        val problem = "자료 링크는 http:// 또는 https://로 입력해 주세요. 시간은 1 이상의 정수로 입력해 주세요."
-        assertAnnounced(problem)
-        compose.onNodeWithText(problem).performScrollTo().assertIsDisplayed()
-        assertFullyLaidOut(problem)
+        val linksProblem = "자료 링크는 http:// 또는 https://로 입력해 주세요."
+        val minutesProblem = "시간은 1 이상의 정수로 입력해 주세요."
+        assertAnnounced("$linksProblem $minutesProblem")
+        links.assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, linksProblem)).assertIsFocused().assertIsDisplayed()
+        minutes.assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, minutesProblem))
         assertEquals(ProgressScreen.GoalInput, flow.state.value.screen)
+        assertEquals(invalid, flow.state.value.goalInput)
         assertTrue(provider.requests.isEmpty())
 
-        // 고쳐 입력하면 안내가 사라지고 요청한다.
-        compose.onNode(hasSetTextAction() and hasText("자료 링크 (선택, 한 줄에 하나)")).performScrollTo().performTextClearance()
-        compose.onAllNodes(hasText(problem)).assertCountEquals(0)
+        // 고친 입력란의 오류만 사라진다. 남은 오류 하나로 다시 누르면 그 입력란이 초점을 받는다.
+        links.performScrollTo().performTextClearance()
+        compose.waitForIdle()
+        links.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
+        minutes.assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, minutesProblem))
+        compose.onNodeWithText("첫 행동 받기").performScrollTo().clickAfterTyping()
+        assertAnnounced(minutesProblem)
+        minutes.assertIsFocused().performScrollTo().performTextReplacement("15")
+        compose.waitForIdle()
+        minutes.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
         compose.onNodeWithText("첫 행동 받기").performScrollTo().clickAfterTyping()
         waitForText("확인하고 시작")
         assertEquals(listOf(SuggestionKind.GOAL_PREPARATION), provider.requests.map { it.kind })
@@ -349,11 +367,13 @@ class CoreFlowScreenTest {
         show(flow, fontScale = 2f)
         waitForText(question)
         compose.onNodeWithText(question).assertIsFocused()
+        assertHeading(question)
         assertFullyLaidOut(question)
         compose.onNode(hasSetTextAction() and hasText("목표 확인 질문 답")).performScrollTo().performTextInput("책상 위 서류")
         compose.waitUntil(5_000) { flow.state.value.suggestionInput?.text == "책상 위 서류" }
         compose.onNodeWithText("답 보내기").assertHeightIsAtLeast(48.dp).performScrollTo().clickAfterTyping()
         waitForText("확인하고 시작")
+        for (section in listOf("완료 조건", "현재 상태")) assertHeading(section)
         assertEquals(listOf(GoalAnswer(question, "책상 위 서류")), provider.requests[1].context.answers)
     }
 
@@ -1077,6 +1097,10 @@ class CoreFlowScreenTest {
         compose.mainClock.autoAdvance = true
     }
 
+    /** 화면 왼쪽 여백의 바탕색이다. 여백에는 글자와 입력란이 없다. */
+    private fun backgroundColor(): Int =
+        compose.onRoot().captureToImage().let { image -> image.toPixelMap(0, image.height * 2 / 5, 1, 1)[0, 0].toArgb() }
+
     // 확인 질문(최대 글꼴): 하단 고정을 풀고 질문으로 초점을 옮긴다. 답은 초안으로 저장되고 막힘 원인으로 보낸다.
     @Test
     fun smallerQuestionUnpinsCommandsTakesFocusAndSendsAnswer() {
@@ -1085,11 +1109,14 @@ class CoreFlowScreenTest {
         show(flow)
         waitForText(first.task)
         compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
+        assertNotEquals(FireflyColors.night.toArgb(), backgroundColor())
         compose.onNodeWithText("더 작게").performClick()
         provider.release()
         waitForText(question)
         compose.onAllNodes(hasTestTag(PINNED_COMMANDS)).assertCountEquals(0)
         compose.onNodeWithText(question).assertIsFocused().assertIsDisplayed()
+        // 답 입력란의 테두리 대비를 위해 그러데이션 대신 단색 밤을 깐다(WCAG 1.4.11).
+        assertEquals(FireflyColors.night.toArgb(), backgroundColor())
         assertHeading(question)
         compose.onNode(hasSetTextAction() and hasText("가장 먼저 막히는 지점")).performTextInput("자료 위치를 모름")
         compose.waitUntil(5_000) { flow.state.value.suggestionInput?.text == "자료 위치를 모름" }
@@ -1491,10 +1518,9 @@ class CoreFlowScreenTest {
         waitForSheetTitleGone("목표")
         assertAnnounced("목표를 중단했어요. 기록은 보관했어요.")
         assertHeading("중단한 목표")
-        compose.onNodeWithText("마지막 행동").assertExists()
+        for (section in listOf("마지막 행동", "이 행동에 남긴 결과", "입력 초안")) assertHeading(section)
         compose.onNodeWithText(third.task).assertExists()
         compose.onNodeWithText("보관할 결과").assertExists()
-        compose.onNodeWithText("입력 초안").assertExists()
         compose.onNodeWithText("보관할 초안").assertExists()
         for (text in listOf("완료", "더 작게")) compose.onAllNodes(hasText(text) and hasClickAction()).assertCountEquals(0)
         compose.onAllNodes(hasContentDescription("더 보기")).assertCountEquals(0)

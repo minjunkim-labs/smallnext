@@ -111,7 +111,7 @@ internal fun ActionContent(
     LaunchedEffect(card.id) {
         if (draftText != card.draft) lastSave[0] = saveDraft(draftText, card.id)
     }
-    JarAbove(availableHeight, jar = { FireflyJar(completed, reduceMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }) }) {
+    JarAbove(availableHeight, jar = { FireflyJar(completed, reduceMotion, anchors.jarMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }) }) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val quiet = card.origin != null
             Text(
@@ -407,5 +407,5 @@ internal fun CompletionStage(completion: Completion, arrived: Boolean, available
         )
     }
     if (!completion.jar) return text()
-    JarAbove(availableHeight, jar = { FireflyJar(count, reduceMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }, rise = false, sparkle = sparkle) }, text)
+    JarAbove(availableHeight, jar = { FireflyJar(count, reduceMotion, anchors.jarMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }, rise = false, sparkle = sparkle) }, text)
 }

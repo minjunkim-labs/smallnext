@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -796,6 +797,8 @@ class ConsentScreenTest {
     }
 
     private val deleting = "삭제하는 중"
+    private val deletingAnnounced = hasContentDescription(deleting) and
+        SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
     // 서버 응답을 기다리는 동안 화면이 다시 만들어져도(회전 등) 시트와 '삭제하는 중'이 남고, 철회·삭제·닫기 버튼은 눌리지 않으며, 결과가 새 화면에 나온다.
     // 삭제 상태를 화면이 갖던 때(#445 리뷰)는 새 화면의 버튼이 다시 켜지고 결과 문구가 나오지 않았다.
@@ -813,6 +816,8 @@ class ConsentScreenTest {
         tap("삭제")
         waitForText(deleting)
         compose.waitUntil(5_000) { account.deletions == 1 }
+        // 삭제를 시작하면 초점을 옮기지 않고 라이브 영역으로 알린다.
+        compose.waitUntil(5_000) { compose.onAllNodes(deletingAnnounced).fetchSemanticsNodes().size == 1 }
 
         restoration.emulateSavedInstanceStateRestore()
         waitForText(deleting)
@@ -824,6 +829,7 @@ class ConsentScreenTest {
         waitForText(accountDeleted)
         waitUntilFocused(accountDeleted)
         waitUntilGone(deleting)
+        compose.onAllNodes(deletingAnnounced).assertCountEquals(0)
         assertEquals(1, account.deletions)
         assertFalse(account.exists())
         compose.onNodeWithText(accountButton).assertDoesNotExist()

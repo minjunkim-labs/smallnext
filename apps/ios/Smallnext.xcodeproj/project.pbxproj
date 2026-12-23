@@ -293,11 +293,11 @@
 				};
 			};
 			buildConfigurationList = D83C0D965FBB9ADF2D425391 /* Build configuration list for PBXProject "Smallnext" */;
-			developmentRegion = en;
+			developmentRegion = ko;
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				Base,
-				en,
+				ko,
 			);
 			mainGroup = 6793D9F7101A99052B2570CD;
 			minimizedProjectReferenceProxies = 1;

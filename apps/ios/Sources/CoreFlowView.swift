@@ -16,6 +16,12 @@ struct CoreFlowView: View {
     @State private var showingDeletion = false
     @State private var deletionGoal: GoalDetails?
     @State private var goalInputProblem: String?
+    /// 형식이 맞지 않는 선택 입력이다. 각 입력란 아래에 안내를 보이고, 그 입력을 고치면 그 안내만 지운다.
+    @State private var invalidGoalFields: [GoalContextField] = []
+    /// 다음 갱신에서 초점을 받을 첫 오류 입력란이다.
+    @State private var goalFieldToFocus: GoalContextField?
+    @FocusState private var focusedGoalField: GoalKeyPath?
+    @AccessibilityFocusState private var readGoalField: GoalKeyPath?
     @State private var answerText = ""
     @State private var draftText = ""
     @State private var showingNotes = false
@@ -43,6 +49,8 @@ struct CoreFlowView: View {
     /// 불티가 출발하는 행동 글 자리와 도착하는 병 자리다(`effectSpace` 기준).
     @State private var textFrame: CGRect?
     @State private var jarFrame: CGRect?
+    /// 실행 화면과 완료 연출의 병이 함께 쓰는 움직임 시계다.
+    @State private var jarMotion = JarMotion()
     /// 되돌린 원래 행동이다. 이 행동이 현재 행동인 동안 작은 행동이 보류로 간 것을 알린다.
     @State private var undoneActionID: Int64?
     @AppStorage(AIConsent.key) private var aiConsent = false
@@ -264,11 +272,11 @@ struct CoreFlowView: View {
                 Text("진행 상태와 입력·기록을 보관했어요.")
                     .fixedSize(horizontal: false, vertical: true)
                 if let card {
-                    Text("마지막 행동").font(.headline)
+                    Text("마지막 행동").font(.headline).accessibilityAddTraits(.isHeader)
                     Text(card.task).fixedSize(horizontal: false, vertical: true)
                     resultSection("이 행동에 남긴 결과", results: card.results)
                     if !card.draft.isEmpty {
-                        Text("입력 초안").font(.headline)
+                        Text("입력 초안").font(.headline).accessibilityAddTraits(.isHeader)
                         Text(card.draft).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -279,16 +287,16 @@ struct CoreFlowView: View {
                     .fireflyFont(.screenTitle).accessibilityAddTraits(.isHeader)
                 Text(flow.goalDetails?.statement ?? "").fixedSize(horizontal: false, vertical: true)
                 if let question, problem == nil {
-                    Text(question).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    Text(question).font(.headline).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                     TextField("알고 있는 답", text: suggestionBinding($answerText), prompt: fireflyPrompt("알고 있는 답"), axis: .vertical)
                         .fireflyField().accessibilityLabel("목표 확인 질문 답")
                     suggestionButton("답 보내기") { try flow.answerGoalQuestion(answerText) }
                         .disabled(answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } else if criteria != nil, problem == nil {
-                    Text("완료 조건").font(.headline)
+                    Text("완료 조건").font(.headline).accessibilityAddTraits(.isHeader)
                     TextField("이 목표가 끝난 기준", text: suggestionBinding($criteriaText), prompt: fireflyPrompt("이 목표가 끝난 기준"), axis: .vertical)
                         .fireflyField().accessibilityLabel("목표 완료 조건")
-                    Text("현재 상태").font(.headline)
+                    Text("현재 상태").font(.headline).accessibilityAddTraits(.isHeader)
                     Text(flow.goalDetails?.context.currentState ?? "아직 알려주지 않았어요.")
                         .fixedSize(horizontal: false, vertical: true)
                     Text("완료 조건과 현재 상태를 확인해 주세요. 완료 조건은 직접 고칠 수 있어요.")
@@ -320,6 +328,15 @@ struct CoreFlowView: View {
                 }
                 suggestionButton("첫 행동 받기", agree: "동의하고 첫 행동 받기") { try flow.prepareGoal() }
                 .disabled(trimmedGoal.isEmpty)
+            }
+            .onChange(of: goalFieldToFocus) { _, field in
+                guard let field else { return }
+                goalFieldToFocus = nil
+                // 접어 둔 선택 입력이 펼쳐져 배치된 다음에 초점을 옮긴다.
+                DispatchQueue.main.async {
+                    focusedGoalField = field.keyPath
+                    readGoalField = field.keyPath
+                }
             }
         case .insufficientInfo(let notice, let isPrevious):
             VStack(alignment: .leading, spacing: FireflySpacing.content) {
@@ -392,7 +409,7 @@ struct CoreFlowView: View {
 
     private func supplementalEditor(goalID: Int64) -> some View {
         VStack(alignment: .leading, spacing: FireflySpacing.command) {
-            Text("추가로 알려줄 내용").font(.headline)
+            Text("추가로 알려줄 내용").font(.headline).accessibilityAddTraits(.isHeader)
             TextField("추가로 알려줄 내용", text: Binding(get: { supplementalText }, set: { text in
                 guard editingSupplemental, flow.goalDetails?.id == goalID else { return }
                 supplementalText = text
@@ -447,22 +464,25 @@ struct CoreFlowView: View {
 
     /// 링크 칸은 URL 키보드(Return은 한 줄에 하나를 위한 줄바꿈), 분 칸은 숫자 키보드를 쓴다. 나머지는 글자 키보드다.
     /// 분은 `Int`로 읽어 ASCII 숫자만 받으므로, 지역 설정의 현지 숫자를 내지 않는 ASCII 숫자 키보드를 쓴다.
-    private func goalField(_ title: String, field: WritableKeyPath<GoalInput, String>, keyboard: UIKeyboardType = .default) -> some View {
-        VStack(alignment: .leading, spacing: FireflySpacing.compact) {
+    /// 형식이 맞지 않으면 안내를 입력란 바로 아래에 보이고, VoiceOver는 그 안내를 입력란의 이름 뒤에 읽는다.
+    private func goalField(_ title: String, field: GoalKeyPath, keyboard: UIKeyboardType = .default) -> some View {
+        let problem = invalidGoalFields.first { $0.keyPath == field }?.problem
+        let label = problem.map { "\(title). \($0)" } ?? title
+        return VStack(alignment: .leading, spacing: FireflySpacing.compact) {
             Text(title).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             TextField(title, text: Binding(
                 get: { goalInputDraft[keyPath: field] },
                 set: { text in
                     guard flow.screen == .goalInput else { return }
                     consent.clearNotice()
+                    // 초점만 옮겨도 같은 글자로 불릴 수 있다. 고쳤을 때만 이 입력란의 안내를 지운다.
+                    if goalInputDraft[keyPath: field] != text { invalidGoalFields.removeAll { $0.keyPath == field } }
                     goalInputDraft[keyPath: field] = text
                     goalInputProblem = nil
                     do {
                         try flow.updateGoalInput(goalInputDraft)
                         storageFailed = false
-                    } catch {
-                        storageFailed = true
-                    }
+                    } catch { reportAutosaveFailure() }
                 }
             ), prompt: fireflyPrompt(title), axis: .vertical)
                 .font(.body)
@@ -472,7 +492,17 @@ struct CoreFlowView: View {
                 .textInputAutocapitalization(keyboard == .URL ? .never : nil)
                 .autocorrectionDisabled(keyboard == .URL)
                 .fireflyField()
-                .accessibilityLabel(title)
+                .accessibilityLabel(label)
+                .focused($focusedGoalField, equals: field)
+                .accessibilityFocused($readGoalField, equals: field)
+            if let problem {
+                Text(problem)
+                    .font(.footnote)
+                    .foregroundStyle(FireflyColor.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // 입력란의 이름과 함께 읽히므로 두 번 읽지 않게 한다.
+                    .accessibilityHidden(true)
+            }
         }
     }
 
@@ -697,7 +727,7 @@ struct CoreFlowView: View {
     /// 대상 설명·자료·결과·결과 메모는 `설명·메모` 시트에 있다. 병은 행동 글과 겹치지 않게 남는 공간에 맞춰 줄고, 모자라면 숨는다.
     private func actionScreen(_ card: ActionCard, smaller: SmallerStatus?) -> some View {
         JarAboveLayout(available: viewportHeight - FireflySpacing.screenX * 2 - FireflySpacing.section - headerHeight) {
-            FireflyJar(completed: completedCount ?? 0)
+            FireflyJar(completed: completedCount ?? 0, motion: $jarMotion)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { reportJar($0) }
             VStack(alignment: .leading, spacing: FireflySpacing.command) {
                 let quiet = card.origin != nil
@@ -782,6 +812,7 @@ struct CoreFlowView: View {
                 Text("행동 결과")
                     .fireflyFont(.secondary)
                     .foregroundStyle(FireflyColor.inkSecondary)
+                    .accessibilityAddTraits(.isHeader)
                 TextField("문장이나 메모를 적어 주세요.", text: Binding(
                     get: { draftText },
                     set: { saveDraft($0, for: card.id) }
@@ -1068,6 +1099,7 @@ struct CoreFlowView: View {
                 Text(title)
                     .font(.subheadline)
                     .foregroundStyle(FireflyColor.inkSecondary)
+                    .accessibilityAddTraits(.isHeader)
                 ForEach(results) { result in
                     Text(result.body)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1092,7 +1124,7 @@ struct CoreFlowView: View {
             do {
                 try flow.updateSuggestionInput(text, for: requestID)
                 storageFailed = false
-            } catch { storageFailed = true }
+            } catch { reportAutosaveFailure() }
         })
     }
 
@@ -1109,12 +1141,15 @@ struct CoreFlowView: View {
         do {
             try flow.updateDraft(text, for: actionID)
             storageFailed = false
-        } catch {
-            if !storageFailed {
-                AccessibilityNotification.Announcement("저장하지 못했어요. 다시 시도해 주세요.").post()
-            }
-            storageFailed = true
+        } catch { reportAutosaveFailure() }
+    }
+
+    /// 자동 저장 실패는 첫 번째만 알려 입력마다 같은 안내가 반복되지 않게 한다.
+    private func reportAutosaveFailure() {
+        if !storageFailed {
+            AccessibilityNotification.Announcement("저장하지 못했어요. 다시 시도해 주세요.").post()
         }
+        storageFailed = true
     }
 
     @discardableResult
@@ -1122,6 +1157,7 @@ struct CoreFlowView: View {
         storageFailed = false
         consent.clearNotice()
         goalInputProblem = nil
+        invalidGoalFields = []
         let drafts = Drafts(goalInput: goalInputDraft, answer: answerText, completionCriteria: criteriaText, actionNote: draftText,
                             supplementalText: editingSupplemental ? supplementalText : nil)
         do {
@@ -1139,10 +1175,11 @@ struct CoreFlowView: View {
             let message = "보낼 전체 내용이 너무 길어요. 새 정보 추가에서 내용을 줄여 주세요. 저장한 내용과 작성 중인 초안은 유지했어요."
             goalInputProblem = message
             AccessibilityNotification.Announcement(message).post()
-        } catch ProgressFlowError.invalidGoalContext {
-            let message = "자료 링크는 http:// 또는 https://로 입력해 주세요. 시간은 1 이상의 정수로 입력해 주세요."
-            goalInputProblem = message
-            AccessibilityNotification.Announcement(message).post()
+        } catch ProgressFlowError.invalidGoalContext(let fields) {
+            invalidGoalFields = fields
+            goalContextExpanded = true
+            goalFieldToFocus = fields.first
+            AccessibilityNotification.Announcement(fields.map(\.problem).joined(separator: " ")).post()
         } catch where editingSupplemental {
             reportSupplementalFailure(error)
         } catch {
@@ -1287,7 +1324,7 @@ struct CoreFlowView: View {
 
     private func completionStageWithJar(_ completion: Completion) -> some View {
         JarAboveLayout(available: viewportHeight - FireflySpacing.screenX * 2 - FireflySpacing.section - headerHeight) {
-            FireflyJar(completed: completion.completedBefore + (completionArrived ? 1 : 0), rise: false,
+            FireflyJar(completed: completion.completedBefore + (completionArrived ? 1 : 0), motion: $jarMotion, rise: false,
                        sparkle: completionArrived && completion.completedBefore >= FireflyMotion.jarCap)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { reportJar($0) }
             CompletionText(reduced: completion.reduced)
@@ -1369,6 +1406,24 @@ struct CoreFlowView: View {
         switch screen {
         case .awaitingNextAction(.none), .onHold(_, .waiting): true
         default: false
+        }
+    }
+}
+
+private typealias GoalKeyPath = WritableKeyPath<GoalInput, String>
+
+private extension GoalContextField {
+    var keyPath: GoalKeyPath {
+        switch self {
+        case .materialLinks: \.materialLinks
+        case .availableMinutes: \.availableMinutes
+        }
+    }
+
+    var problem: String {
+        switch self {
+        case .materialLinks: "자료 링크는 http:// 또는 https://로 입력해 주세요."
+        case .availableMinutes: "시간은 1 이상의 정수로 입력해 주세요."
         }
     }
 }

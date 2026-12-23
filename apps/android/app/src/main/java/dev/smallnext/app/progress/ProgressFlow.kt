@@ -167,7 +167,11 @@ data class ProgressState(
     val canRequestWithNewInformation: Boolean = false,
 )
 
-class ProgressFlowException(val reason: Reason) : RuntimeException(reason.name) {
+/** 목표 입력에서 형식을 검사하는 선택 입력이다. 화면에 보이는 순서다. */
+enum class GoalContextField { MATERIAL_LINKS, AVAILABLE_MINUTES }
+
+/** [invalidFields]는 [Reason.INVALID_GOAL_CONTEXT]일 때 형식이 맞지 않는 입력이다. */
+class ProgressFlowException(val reason: Reason, val invalidFields: List<GoalContextField> = emptyList()) : RuntimeException(reason.name) {
     enum class Reason { EMPTY_GOAL, EMPTY_ANSWER, GOAL_INPUT_NOT_ACTIVE, INVALID_GOAL_CONTEXT, GOAL_NOT_READY, GOAL_NOT_FOUND, EMPTY_RESULT, ACTION_NOT_CURRENT,
         SPLIT_SOURCE_NOT_FOUND, ANSWER_EXCEEDS_REQUEST_LIMIT, DEFERRED_ACTION_NOT_FOUND, DELETION_NOT_CONFIRMED,
         /** 보충 입력이 UTF-8 32 KiB를 넘는다. 저장하지 않는다. */
@@ -409,9 +413,11 @@ class ProgressFlow private constructor(
         val links = input.materialLinks.lines().mapNotNull(::nonempty)
         val minutesText = input.availableMinutes.trim()
         val minutes = minutesText.toIntOrNull()
-        if (!links.all(CandidatePolicy::isWebLink) || (minutesText.isNotEmpty() && (minutes ?: 0) <= 0)) {
-            fail(ProgressFlowException.Reason.INVALID_GOAL_CONTEXT)
+        val invalid = buildList {
+            if (!links.all(CandidatePolicy::isWebLink)) add(GoalContextField.MATERIAL_LINKS)
+            if (minutesText.isNotEmpty() && (minutes ?: 0) <= 0) add(GoalContextField.AVAILABLE_MINUTES)
         }
+        if (invalid.isNotEmpty()) throw ProgressFlowException(ProgressFlowException.Reason.INVALID_GOAL_CONTEXT, invalid)
         perform { db ->
             selectedGoalId(db)?.let { endPendingRequests(db, it, "interrupted") }
             val now = System.currentTimeMillis()

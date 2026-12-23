@@ -174,6 +174,12 @@ public enum ProgressScreen: Equatable, Sendable {
     case stoppedGoal(ActionCard?)
 }
 
+/// 목표 입력에서 형식을 검사하는 선택 입력이다. 화면에 보이는 순서다.
+public enum GoalContextField: Sendable {
+    case materialLinks
+    case availableMinutes
+}
+
 public enum ProgressFlowError: Error {
     case emptyGoal
     case goalNotFound
@@ -184,7 +190,8 @@ public enum ProgressFlowError: Error {
     case actionNotCurrent
     case emptyResult
     case goalInputNotActive
-    case invalidGoalContext
+    /// 형식이 맞지 않는 입력을 화면에 보이는 순서로 담는다.
+    case invalidGoalContext([GoalContextField])
     case goalNotReady
     case deletionNotConfirmed
     case supplementalContextTooLarge
@@ -466,9 +473,13 @@ public final class ProgressFlow {
         let urls = links.compactMap(URL.init(string:))
         let minutesText = input.availableMinutes.trimmingCharacters(in: .whitespacesAndNewlines)
         let minutes = Int(minutesText)
-        guard urls.count == links.count,
-              urls.allSatisfy({ ["https", "http"].contains($0.scheme?.lowercased() ?? "") && !($0.host ?? "").isEmpty }),
-              minutesText.isEmpty || (minutes ?? 0) > 0 else { throw ProgressFlowError.invalidGoalContext }
+        var invalid: [GoalContextField] = []
+        if urls.count != links.count
+            || !urls.allSatisfy({ ["https", "http"].contains($0.scheme?.lowercased() ?? "") && !($0.host ?? "").isEmpty }) {
+            invalid.append(.materialLinks)
+        }
+        if !minutesText.isEmpty, (minutes ?? 0) <= 0 { invalid.append(.availableMinutes) }
+        guard invalid.isEmpty else { throw ProgressFlowError.invalidGoalContext(invalid) }
         try perform { db in
             if let previous = try Self.selectedGoalID(db) {
                 try Self.endPendingRequests(db, goalID: previous, status: "interrupted")

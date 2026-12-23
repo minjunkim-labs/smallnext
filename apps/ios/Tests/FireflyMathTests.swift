@@ -32,6 +32,27 @@ final class FireflyMathTests: XCTestCase {
         }
     }
 
+    /// 병 안 움직임은 5초 뒤 멈추고, 다시 시작하면 멈춘 자리에서 이어진다(WCAG 2.2.2).
+    func testJarMotionStopsAfterFiveSecondsAndResumesWhereItFroze() {
+        let start = Date(timeIntervalSinceReferenceDate: 1_000)
+        var motion = JarMotion()
+        motion.start(at: start)
+        XCTAssertEqual(motion.seconds(at: start + 2), 2, accuracy: 1e-6)
+        XCTAssertEqual(motion.seconds(at: start + 60), 5, accuracy: 1e-6)
+        motion.stop(startedAt: start)
+        XCTAssertNil(motion.startedAt)
+        XCTAssertEqual(motion.seconds(at: start + 60), 5, accuracy: 1e-6)
+
+        // 완료 연출의 병이 움직이는 도중에 이어받으면 앞 병의 끝은 새 움직임을 멈추지 않는다.
+        let second = start + 100, third = start + 102
+        motion.start(at: second)
+        motion.start(at: third)
+        motion.stop(startedAt: second)
+        XCTAssertEqual(motion.startedAt, third)
+        XCTAssertEqual(motion.seconds(at: third), 7, accuracy: 1e-6)
+        XCTAssertEqual(motion.seconds(at: third + 5), 12, accuracy: 1e-6)
+    }
+
     func testEmberCountStaysWithinDesignBounds() {
         XCTAssertEqual(Embers.count(CGRect(x: 0, y: 0, width: 10, height: 10)), 24)
         XCTAssertEqual(Embers.count(CGRect(x: 0, y: 0, width: 4000, height: 4000)), FireflyMotion.maxParticles)
