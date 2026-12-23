@@ -314,12 +314,14 @@ internal fun ActionBar(
     Column(Modifier.padding(horizontal = FireflySpacing.screenX).padding(bottom = 12.dp).alpha(if (enabled) 1f else .4f), Arrangement.spacedBy(8.dp)) {
         NotesHandle { if (enabled) openNotes() }
         if (storageFailed) StorageFailure()
+        val gate = LocalConsentGate.current
+        if (gate.declined) ConsentDeclined()
         ReservingHeight({ SmallerLine(SmallerStatus.Waiting, {}, enabled = false) }) { SmallerLine(smallerStatus, cancel) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(complete, Modifier.weight(1.6f).heightIn(min = FireflySpacing.barButton), enabled, shape = FireflyShapes.button) {
                 Text(stringResource(R.string.complete))
             }
-            BarOutline(R.string.smaller, Modifier.weight(1f), enabled = enabled && smallerStatus != SmallerStatus.Waiting, onClick = smaller)
+            BarOutline(R.string.smaller, Modifier.weight(1f), enabled = enabled && smallerStatus != SmallerStatus.Waiting) { gate.ask(R.string.ai_consent_agree, smaller) }
             BarOutline(R.string.defer, Modifier.weight(1f), enabled = enabled, onClick = defer)
         }
     }
@@ -350,7 +352,7 @@ private fun SmallerLine(status: SmallerStatus?, cancel: () -> Unit, enabled: Boo
             }
             TextButton(cancel, Modifier.heightIn(min = FireflySpacing.touchMin), enabled) { Text(stringResource(R.string.cancel), color = FireflyColors.ink) }
         }
-        is SmallerStatus.Problem -> Text(problemDetail(LocalResources.current, status.problem), style = MaterialTheme.typography.bodyMedium)
+        is SmallerStatus.Problem -> Text(problemDetail(LocalResources.current, status.problem, LocalConsentGate.current.missing), style = MaterialTheme.typography.bodyMedium)
         is SmallerStatus.Question, null -> Unit
     }
 }

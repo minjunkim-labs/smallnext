@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             if (flags.coreFlow) {
                 val app = application as SmallnextApplication
-                // 동의 화면은 서버 AI가 켜져 있을 때만 쓴다. OFF면 기존 흐름 그대로다.
+                // 동의 시트는 서버 AI가 켜져 있을 때만 쓴다. OFF면 기존 흐름 그대로다.
                 CoreFlowApp(
                     app.progressFlow(flags),
                     consent = app.consent.takeIf { flags.serverAI },

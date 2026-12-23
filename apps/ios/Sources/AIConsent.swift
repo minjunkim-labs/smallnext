@@ -79,7 +79,7 @@ struct AIConsentSheet: View {
                     .fireflyFont(.sheetTitle)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                row("보내는 것", "목표와 완료 조건, 보탠 맥락·자료, 답, 행동 기록")
+                row("보내는 것", "목표와 완료 조건, 보탠 정보(기한·현재 상태·막힌 점·시간·자료), 답, 행동 기록")
                 row("받는 곳", "Anthropic의 AI(Claude). Smallnext 서버를 거쳐요.")
                 row("쓰는 곳", "지금 할 작은 행동을 제안할 때")
                 Text("이름과 연락처는 묻지 않아요. 동의는 ‘목표’에서 언제든 철회할 수 있어요.")

@@ -10,11 +10,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 동의 화면의 결과 문구다. 문자열 리소스는 화면이 고른다. */
-internal enum class ConsentMessage { STORAGE_FAILED, DEVICE_DATA_DELETED, ACCOUNT_DELETED, DELETION_FAILED, ACCOUNT_DELETION_FAILED }
+/** 삭제의 결과 문구다. 문자열 리소스는 화면이 고른다. */
+internal enum class ConsentMessage { DEVICE_DATA_DELETED, ACCOUNT_DELETED, DELETION_FAILED, ACCOUNT_DELETION_FAILED }
 
 /**
- * 동의 화면과 목표 목록 철회의 진행 상태다. 화면을 다시 만들어도(회전 등) 남아야 하는 값만 둔다.
+ * `목표` 시트의 삭제와 동의 철회의 진행 상태다. 화면을 다시 만들어도(회전 등) 남아야 하는 값만 둔다.
  * [message]는 같은 문구가 이어져도 초점을 다시 옮기도록 [messageSerial]과 함께 바뀐다.
  */
 internal data class ConsentState(
@@ -53,9 +53,6 @@ internal class ConsentModel(
     }
 
     private fun ConsentState.showing(message: ConsentMessage) = copy(message = message, messageSerial = messageSerial + 1)
-
-    /** 결과 문구를 보여 준다. 같은 문구도 다시 알린다. */
-    fun show(message: ConsentMessage) = change { it.showing(message) }
 
     /**
      * 기기 기록을 먼저 지우고, [withAccount]이면 서버의 익명 계정도 지운다. 이미 삭제 중이면 시작하지 않고 false다.
@@ -106,7 +103,7 @@ internal class ConsentModel(
         return true
     }
 
-    /** 동의 화면을 떠나면 그 화면의 결과 문구와 계정 삭제 표시를 지운다. 철회로 돌아오면 처음 화면이다. */
+    /** `목표` 시트를 닫으면 결과 문구와 계정 삭제 표시를 지운다. */
     fun clearResult() = change { it.copy(message = null, messageSerial = 0, accountDeleted = false) }
 
     /** 철회를 시작한다. 이미 철회 중이면 시작하지 않고 false다. 이전 실패 표시는 지운다. */
@@ -122,6 +119,6 @@ internal class ConsentModel(
     /** 철회를 마친다. [failed]이면 동의를 저장하지 못한 것이고, 화면을 다시 만들어도 실패가 남아 새 화면이 알린다. */
     fun endWithdrawal(failed: Boolean) = change { it.copy(withdrawing = false, withdrawalFailed = failed) }
 
-    /** 목록을 닫으면 철회 실패 표시를 지운다. */
+    /** `목표` 시트를 닫으면 철회 실패 표시를 지운다. */
     fun clearWithdrawalFailure() = change { it.copy(withdrawalFailed = false) }
 }

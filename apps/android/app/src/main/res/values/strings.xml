@@ -114,14 +114,25 @@
     <string name="delete">삭제</string>
 
     <!-- AI 전송 동의·철회와 기기 기록 전체 삭제(#359). iOS AIConsentView·CoreFlowView와 같은 문구다. -->
-    <string name="ai_consent_title">AI 제안 전송 동의</string>
-    <string name="ai_consent_sending">입력한 목표와 완료 조건, 자료 링크·발췌, 답, 행동 기록을 Smallnext 서버를 거쳐 Anthropic(Claude)으로 보내 작은 행동을 제안합니다.</string>
-    <string name="ai_consent_required">동의해야 시작할 수 있고, ‘목표’에서 언제든 철회할 수 있습니다. 이름이나 연락처 대신 익명 계정을 씁니다.</string>
+    <string name="ai_consent_title">목표를 AI에 보내도 될까요?</string>
+    <string name="ai_consent_what_label">보내는 것</string>
+    <string name="ai_consent_what">목표와 완료 조건, 보탠 정보(기한·현재 상태·막힌 점·시간·자료), 답, 행동 기록</string>
+    <string name="ai_consent_who_label">받는 곳</string>
+    <string name="ai_consent_who">Anthropic의 AI(Claude). Smallnext 서버를 거쳐요.</string>
+    <string name="ai_consent_why_label">쓰는 곳</string>
+    <string name="ai_consent_why">지금 할 작은 행동을 제안할 때</string>
+    <string name="ai_consent_note">이름과 연락처는 묻지 않아요. 동의는 ‘목표’에서 언제든 철회할 수 있어요.</string>
+    <string name="ai_consent_agree_first">동의하고 첫 행동 받기</string>
+    <string name="ai_consent_later_hint">보내지 않고 돌아가요.</string>
+    <string name="ai_consent_declined">보내지 않았어요. 적은 내용은 그대로 있어요.</string>
+    <string name="ai_info_heading">AI와 내 정보</string>
+    <string name="ai_info_consented">목표를 AI에 보내는 데 동의했어요. 철회해도 적어 둔 목표와 기록은 그대로 볼 수 있어요.</string>
+    <string name="ai_info_not_consented">목표를 AI에 보내는 데 동의하지 않았어요. 행동 제안을 받으려 하면 그때 물어볼게요.</string>
     <string name="privacy_policy">개인정보 처리방침</string>
     <string name="ai_consent_agree">동의하고 계속</string>
-    <string name="ai_consent_agree_hint">목표와 자료를 Anthropic으로 보내는 데 동의합니다.</string>
+    <string name="ai_consent_agree_hint">목표와 자료를 Anthropic으로 보내는 데 동의해요.</string>
     <string name="ai_consent_withdraw">AI 전송 동의 철회</string>
-    <string name="ai_consent_withdraw_hint">이후 목표와 자료를 AI로 보내지 않습니다. 동의 화면에서 기록과 익명 계정을 삭제할 수 있습니다.</string>
+    <string name="ai_consent_withdraw_hint">이후 목표와 자료를 AI로 보내지 않아요. 적어 둔 목표와 기록은 그대로 있어요.</string>
     <string name="delete_device_data">이 기기의 목표와 기록 삭제</string>
     <string name="delete_device_data_title">이 기기의 목표와 기록을 삭제할까요?</string>
     <string name="delete_device_data_message">모든 목표의 행동·결과·입력·완료 기록과 작성 중인 목표를 지워요. 삭제 후에는 복구할 수 없어요.</string>
@@ -172,6 +183,9 @@
     <string name="failure_timed_out">행동 제안 시간이 초과됐어요.</string>
     <string name="failure_budget_limit">행동 제안 사용 한도에 도달했어요.</string>
     <string name="failure_unavailable">지금은 행동 제안을 받을 수 없어요.</string>
+    <!-- 동의가 없어 막힌 요청이다. 저장한 실패 종류는 사용 불가와 같고 화면 문구만 다르다. -->
+    <string name="failure_consent_missing">AI에 보내는 데 동의하면 행동을 받을 수 있어요.</string>
+    <string name="problem_hint_consent_missing">적어 둔 목표와 행동은 그대로 있어요. ‘다시 시도’를 누르면 동의할지 물어볼게요.</string>
 
     <!-- 목표 정리 단계의 원인. 이 단계의 요청과 결과는 행동이 아니라 목표 정리라고 말한다. 사용 한도·사용 불가는 기능 전체의 상태라 위 문구를 그대로 쓴다. -->
     <string name="goal_problem_unsuitable">목표를 알맞게 정리하지 못했어요.</string>

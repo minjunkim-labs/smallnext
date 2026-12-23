@@ -55,7 +55,7 @@ class SharedPreferencesConsentStore(private val preferences: SharedPreferences) 
     }
 }
 
-/** 동의가 없으면 서버로 보내지 않는다. 화면 게이트와 별개로 요청마다 다시 확인한다(iOS `ConsentGatedProvider`). */
+/** 동의가 없으면 서버로 보내지 않는다. 동의 시트와 별개로 요청마다 다시 확인한다(iOS `ConsentGatedProvider`). */
 class ConsentGatedProvider(
     private val base: ActionSuggestionProvider,
     private val consent: AIConsent,

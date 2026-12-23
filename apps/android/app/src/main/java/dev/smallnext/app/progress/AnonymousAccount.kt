@@ -18,7 +18,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
-/** 동의 화면이 보는 서버 익명 계정이다. 화면 테스트는 가짜로 바꾼다. */
+/** `목표` 시트가 보는 서버 익명 계정이다. 화면 테스트는 가짜로 바꾼다. */
 interface AccountDeletion {
     /**
      * 이 기기에 익명 계정의 세션이 있는지다. 세션 저장소를 읽지 못하면 있다고 본다. 삭제 버튼을 숨기지 않기 위해서다.
@@ -31,7 +31,7 @@ interface AccountDeletion {
 }
 
 /**
- * 동의를 철회한 뒤에도 서버의 익명 계정을 지울 수 있게 한다(App Review 5.1.1(v)). iOS `AnonymousAccount`와 같은 규칙이다.
+ * 동의 여부와 관계없이 서버의 익명 계정을 지울 수 있게 한다(App Review 5.1.1(v)). iOS `AnonymousAccount`와 같은 규칙이다.
  * `DELETE /v1/account`는 204만 성공이고 401은 거절이다. 그 밖의 응답과 전송 실패는 사용 불가다.
  * 리다이렉트를 따르지 않고 연결 실패를 다시 시도하지 않으며 시간 제한은 40초다. 토큰·UID를 로그에 남기지 않는다.
  */
