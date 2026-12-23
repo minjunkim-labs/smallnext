@@ -113,7 +113,7 @@
     <string name="delete_goal_message">‘%1$s’의 행동·결과·입력·완료 기록을 지워요. 삭제 후에는 복구할 수 없어요.</string>
     <string name="delete">삭제</string>
 
-    <!-- AI 전송 동의·철회와 기기 기록 전체 삭제(#359). iOS AIConsentView·CoreFlowView와 같은 문구다. -->
+    <!-- AI 전송 동의·철회와 기기 기록 전체 삭제(#359). iOS AIConsent·CoreFlowView와 같은 문구다. -->
     <string name="ai_consent_title">목표를 AI에 보내도 될까요?</string>
     <string name="ai_consent_what_label">보내는 것</string>
     <string name="ai_consent_what">목표와 완료 조건, 보탠 정보(기한·현재 상태·막힌 점·시간·자료), 답, 행동 기록</string>
