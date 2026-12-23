@@ -1,9 +1,9 @@
 [Unit]
 Description=Check the last fifteen minutes of Smallnext AI metrics for urgent findings
-Requires=docker.service
+# Not Requires: with Docker down this check must run and fail, so the alert handler starts.
+Wants=docker.service network-online.target
 After=docker.service network-online.target
-Wants=network-online.target
-# Install an approved notification handler before enabling this service.
+# Set up /etc/smallnext/alert.env and this handler before enabling the timer.
 OnFailure=smallnext-ai-alert.service
 
 [Service]

@@ -1,8 +1,8 @@
 [Unit]
 Description=Send urgent Smallnext AI findings to the owner over Telegram
-Requires=docker.service
+# Not Requires: with Docker down the report fails, and that failure must still be sent.
+Wants=docker.service network-online.target
 After=docker.service network-online.target
-Wants=network-online.target
 # One retry; the next health check starts this service again.
 StartLimitIntervalSec=600
 StartLimitBurst=2
