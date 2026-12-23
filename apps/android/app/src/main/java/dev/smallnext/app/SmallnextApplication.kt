@@ -23,12 +23,12 @@ import kotlinx.coroutines.async
 class SmallnextApplication : Application() {
     val database: AppDatabase by lazy { AppDatabase.open(this) }
 
-    /** AI 전송 동의다. 화면 게이트와 서버 공급자가 같은 값을 쓴다. */
+    /** AI 전송 동의다. 동의 시트와 서버 공급자가 같은 값을 쓴다. */
     val consent: AIConsent by lazy { AIConsent(SharedPreferencesConsentStore(this)) }
 
     /**
      * 서버 익명 계정이다. `android_server_ai`가 켜져 있고 설정이 유효해 공급자가 만들어졌을 때만 있다.
-     * [progressFlow]가 끝난 뒤에 읽는다. 동의를 철회한 뒤에도 계정을 지울 수 있게 앱 수명에 묶는다.
+     * [progressFlow]가 끝난 뒤에 읽는다. 동의 여부와 관계없이 계정을 지울 수 있게 앱 수명에 묶는다.
      */
     @Volatile
     var account: AccountDeletion? = null

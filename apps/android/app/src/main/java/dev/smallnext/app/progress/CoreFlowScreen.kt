@@ -51,6 +51,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -92,7 +93,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -110,6 +110,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -148,9 +149,9 @@ internal const val LARGE_FONT_SCALE = 1.5f
 private const val COMPACT_HEIGHT = 480
 
 /**
- * [consent]가 있으면(`android_server_ai` ON) 동의하기 전에는 동의 화면만 보인다. 동의를 철회하면 이 화면으로 돌아온다.
- * 없으면 기존 흐름 그대로다. [privacyPolicyUrl]은 검사를 마친 https 주소이고 없으면 링크를 보이지 않는다.
- * [account]는 흐름을 연 뒤에 읽는다. 서버 익명 계정이 있으면 동의 화면의 삭제 버튼이 계정까지 지운다(#360).
+ * [consent]가 있으면(`android_server_ai` ON) 동의 없이 AI에 보내는 명령을 누를 때 동의 시트를 연다. 없으면 묻지 않는다.
+ * [privacyPolicyUrl]은 검사를 마친 https 주소이고 없으면 링크를 보이지 않는다.
+ * [account]는 흐름을 연 뒤에 읽는다. 서버 익명 계정이 있으면 `목표` 시트의 삭제 버튼이 계정까지 지운다(#360).
  */
 @Composable
 fun CoreFlowApp(
@@ -173,7 +174,11 @@ fun CoreFlowApp(
     SmallnextTheme {
         Surface(Modifier.fillMaxSize()) {
             opened?.fold(
-                onSuccess = { ConsentGate(it, consent, privacyPolicyUrl, account()) },
+                onSuccess = {
+                    // 삭제·철회의 진행 상태는 화면이 아니라 Activity의 ViewModel이 갖는다. 화면을 다시 만들어도 남는다.
+                    val model = if (consent == null) null else viewModel<ConsentViewModel>().model
+                    CoreFlowScreen(it, privacyPolicyUrl = privacyPolicyUrl, consent = consent, consentModel = model, account = account())
+                },
                 onFailure = {
                     Text(
                         stringResource(R.string.storage_error),
@@ -186,25 +191,10 @@ fun CoreFlowApp(
     }
 }
 
-@Composable
-private fun ConsentGate(flow: ProgressFlow, consent: AIConsent?, privacyPolicyUrl: String?, account: AccountDeletion?) {
-    if (consent == null) {
-        CoreFlowScreen(flow, privacyPolicyUrl = privacyPolicyUrl)
-        return
-    }
-    val granted by consent.state.collectAsState()
-    // 삭제·철회의 진행 상태는 화면이 아니라 Activity의 ViewModel이 갖는다. 화면을 다시 만들어도 남는다.
-    val model = viewModel<ConsentViewModel>().model
-    if (granted) {
-        // 동의 화면을 떠나면 그 화면의 결과 문구를 지운다. 철회로 돌아오면 이전 결과 없이 처음 화면이 나온다.
-        LaunchedEffect(Unit) { model.clearResult() }
-        CoreFlowScreen(flow, privacyPolicyUrl = privacyPolicyUrl, consent = consent, consentModel = model)
-    } else {
-        AIConsentScreen(flow, consent, privacyPolicyUrl, model, account)
-    }
-}
-
-/** 진행 흐름의 상태만 그린다. 진행 규칙은 [ProgressFlow]에 있다. */
+/**
+ * 진행 흐름의 상태만 그린다. 진행 규칙은 [ProgressFlow]에 있다.
+ * [consent]와 [consentModel]은 서버 AI를 켰을 때 함께 넘긴다.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun CoreFlowScreen(
@@ -214,6 +204,7 @@ internal fun CoreFlowScreen(
     privacyPolicyUrl: String? = null,
     consent: AIConsent? = null,
     consentModel: ConsentModel? = null,
+    account: AccountDeletion? = null,
 ) {
     // 진행 흐름은 백그라운드 스레드에서 상태를 바꾼다. 수집을 메인 스레드에서 해 재구성이 늘 메인 스레드에서 돌게 한다.
     // 앱에서는 이미 메인이지만, 화면 테스트의 시계는 이 값이 바뀐 스레드에서 재구성을 이어 갈 수 있다.
@@ -221,6 +212,11 @@ internal fun CoreFlowScreen(
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var storageFailed by remember { mutableStateOf(false) }
+    val granted = consent?.state?.collectAsState()?.value ?: true
+    // 동의를 묻는 중인 명령이다. 화면을 다시 만들면(회전 등) 시트가 닫히고 명령은 실행하지 않는다.
+    var consentRequest by remember { mutableStateOf<ConsentRequest?>(null) }
+    // 보내지 않고 동의 시트를 닫았다. 다음 명령이나 입력에서 지운다.
+    var consentDeclined by remember { mutableStateOf(false) }
     var showingGoals by rememberSaveable { mutableStateOf(false) }
     var announcement by remember { mutableStateOf("") }
     var shown by remember { mutableStateOf(state.screen) }
@@ -260,14 +256,14 @@ internal fun CoreFlowScreen(
             val completing = sameGoal && old != null && new?.id != old.id && completedNow == shownCompleted + 1
             // 목표가 바뀌면 이전 목표의 화면은 비교하지 않는다. 다른 목표의 행동을 완료·보류했다고 읽지 않도록 새 화면만 알린다.
             val deferred = state.goal?.deferredActions.orEmpty()
-            val message = announcement(if (sameGoal) shown else ProgressScreen.GoalInput, screen, if (sameGoal) shownDeferred else emptyList(), deferred, resources)
+            val message = announcement(if (sameGoal) shown else ProgressScreen.GoalInput, screen, if (sameGoal) shownDeferred else emptyList(), deferred, resources, consentMissing = !granted)
             when {
                 // 연출 중에 바뀐 화면은 연출이 끝날 때 읽는다.
                 completion != null -> heldAnnouncement = message
                 // 대기 화면을 거치지 않고 결과(다음 행동·오류)가 바로 왔다. 완료를 먼저 알리고 결과는 연출이 끝날 때 읽는다.
                 completing && !screen.isWaitingForSuggestion -> {
                     announce(resources.getString(R.string.announce_completed))
-                    heldAnnouncement = announcement(ProgressScreen.AwaitingNextAction(null), screen, shownDeferred, deferred, resources)
+                    heldAnnouncement = announcement(ProgressScreen.AwaitingNextAction(null), screen, shownDeferred, deferred, resources, consentMissing = !granted)
                 }
                 else -> message?.let(announce)
             }
@@ -319,6 +315,7 @@ internal fun CoreFlowScreen(
     /** 입력 자동 저장이다. 명령은 [run]으로 실행한다. */
     val save: (suspend () -> Unit) -> Unit = { command ->
         goalInputProblem = null
+        consentDeclined = false
         // 디스패치를 기다리지 않고 바로 시작한다. 시작 전에 화면이 다시 만들어져 저장이 취소되지 않게 한다.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -358,11 +355,21 @@ internal fun CoreFlowScreen(
     // iOS `run(saving:)`와 같다. 누른 순간 화면에 남은 입력을 명령 전에 저장하고, 저장하지 못하면 명령을 실행하지 않는다(#447).
     // 자동 저장이 실패해 저장하지 못한 입력도 목표 이동·완료·답 보내기 앞에서 다시 저장한다. 입력은 [ReportDrafts]로 보고한 것만 읽는다.
     val run: (suspend () -> Unit) -> Unit = { command -> runCommand(screenDrafts.read(), command) }
+    val consentGate = ConsentGate(missing = !granted, declined = consentDeclined) { agree, command ->
+        if (consent == null || consent.state.value) {
+            command()
+        } else {
+            focusManager.clearFocus()
+            consentDeclined = false
+            consentRequest = ConsentRequest(agree, command)
+        }
+    }
     // 카드별로 마지막에 입력한 초안이다. 저장하지 못했으면 완료 전에 다시 저장한다.
     val draftInputs = remember { mutableMapOf<Long, String>() }
     // 입력 초안 자동 저장이다. 키보드를 닫지 않는다. 실패는 첫 번째만 알려 입력마다 같은 안내가 반복되지 않게 한다.
     val saveDraft = { text: String, actionId: Long ->
         draftInputs[actionId] = text
+        consentDeclined = false
         scope.launch {
             try {
                 flow.updateDraft(text, actionId)
@@ -420,6 +427,8 @@ internal fun CoreFlowScreen(
     var notesFor by rememberSaveable(currentCardId) { mutableStateOf<Long?>(null) }
     val completed = state.goals.firstOrNull { it.id == state.goal?.id }?.completedActionCount
     var headerHeight by remember { mutableStateOf(0) }
+    // 모든 기록을 지우면 올라가 목표 입력란을 새로 만든다. 지운 입력이 화면에 남아 다음 명령에서 다시 저장되지 않게 한다.
+    var inputGeneration by rememberSaveable { mutableStateOf(0) }
     Scaffold(
         // 입력란이 없는 실행 화면에만 밤 그러데이션을 깐다. 나머지는 단색 밤이다(테마 참고).
         Modifier.then(if (screen is ProgressScreen.CurrentAction) Modifier.background(nightGradient) else Modifier),
@@ -429,18 +438,20 @@ internal fun CoreFlowScreen(
                 Box(Modifier.testTag(PINNED_COMMANDS).navigationBarsPadding()) {
                     val current = (screen as? ProgressScreen.CurrentAction)?.takeIf { completion == null }
                     val id = current?.card?.id
-                    ActionBar(
-                        current?.smaller,
-                        // 시트가 열려 있으면 실패 문구는 시트 안에 있다.
-                        storageFailed && id != null && notesFor != id,
-                        // 완료·더 작게 연출이 도는 동안 잠시 누를 수 없고 투명도 0.4로 보인다(DESIGN).
-                        enabled = id != null && scatter == null,
-                        complete = { id?.let { completeCard(it) } },
-                        smaller = smaller,
-                        cancel = cancel,
-                        defer = { id?.let { defer(it) } },
-                        openNotes = { id?.let { notesFor = it } },
-                    )
+                    CompositionLocalProvider(LocalConsentGate provides consentGate) {
+                        ActionBar(
+                            current?.smaller,
+                            // 시트가 열려 있으면 실패 문구는 시트 안에 있다.
+                            storageFailed && id != null && notesFor != id,
+                            // 완료·더 작게 연출이 도는 동안 잠시 누를 수 없고 투명도 0.4로 보인다(DESIGN).
+                            enabled = id != null && scatter == null,
+                            complete = { id?.let { completeCard(it) } },
+                            smaller = smaller,
+                            cancel = cancel,
+                            defer = { id?.let { defer(it) } },
+                            openNotes = { id?.let { notesFor = it } },
+                        )
+                    }
                 }
             }
         },
@@ -463,7 +474,7 @@ internal fun CoreFlowScreen(
         ) {
             Box(Modifier.onSizeChanged { headerHeight = it.height }) { Header(completed, { showingGoals = true }) }
             // 상태별 화면을 위쪽에 맞춰 교체한다. 이동 없이 투명도 전환만 쓴다.
-            CompositionLocalProvider(LocalScreenDrafts provides screenDrafts) {
+            CompositionLocalProvider(LocalScreenDrafts provides screenDrafts, LocalConsentGate provides consentGate) {
                 AnimatedContent(
                     completion ?: screen,
                     contentAlignment = Alignment.TopStart,
@@ -476,9 +487,11 @@ internal fun CoreFlowScreen(
                         return@AnimatedContent
                     }
                     when (val target = shownTarget as ProgressScreen) {
-                        ProgressScreen.GoalInput -> GoalInputContent(state.goalInput, { input -> save { flow.updateGoalInput(input) } }) { input ->
-                            // 누른 순간의 입력을 저장하고 검사하는 일을 한 명령으로 한다. 사이에 다른 입력이 끼어들지 않는다.
-                            run { flow.prepareGoal(input) }
+                        ProgressScreen.GoalInput -> key(inputGeneration) {
+                            GoalInputContent(state.goalInput, { input -> save { flow.updateGoalInput(input) } }) { input ->
+                                // 누른 순간의 입력을 저장하고 검사하는 일을 한 명령으로 한다. 사이에 다른 입력이 끼어들지 않는다.
+                                run { flow.prepareGoal(input) }
+                            }
                         }
                         is ProgressScreen.PreparingGoal -> PreparingGoalContent(target, state.goal, state.suggestionInput, flow, run, save, reduced())
                         is ProgressScreen.AwaitingFirstAction -> WaitingStatus(target.problem, reduced(), flow, run)
@@ -524,15 +537,16 @@ internal fun CoreFlowScreen(
         scatter?.let { running -> EmberLayer(running) { seconds, origin -> drawScatter(running, seconds, origin) } }
     }
     val consentState = consentModel?.state?.collectAsState()?.value ?: ConsentState()
-    val withdrawing = consentState.withdrawing
+    val deleting = consentState.deleting
     val withdrawalFailed = consentState.withdrawalFailed
     // 목록을 닫으면 철회 실패 표시도 지운다. 철회가 끝나기 전에 목록을 닫아 실패가 닫힌 뒤에 기록돼도 지운다.
     LaunchedEffect(showingGoals, withdrawalFailed) { if (!showingGoals) consentModel?.clearWithdrawalFailure() }
+    // 삭제 결과 문구는 시트에서 본다. 시트를 닫으면 지운다.
+    LaunchedEffect(showingGoals, deleting) { if (!showingGoals && !deleting) consentModel?.clearResult() }
     // 철회하는 동안 화면이 다시 만들어져 실패가 새 화면에서 드러났다면 여기서 알린다. 같은 화면에서 실패했다면 저장 실패를 이미 알렸다.
     LaunchedEffect(withdrawalFailed) {
         if (withdrawalFailed && !storageFailed) announce(resources.getString(R.string.storage_failed))
     }
-    val goal = state.goal
     // 시트는 별도 창이라 안에서 읽은 처리기는 이 화면의 것과 다를 수 있다. 여기서 읽어 넘긴다.
     val uriHandler = LocalUriHandler.current
     if (showingGoals) {
@@ -548,55 +562,79 @@ internal fun CoreFlowScreen(
             onDismiss = { showingGoals = false },
             select = { id -> goalCommand { flow.selectGoal(id); showingGoals = false } },
             startNew = { goalCommand { flow.startNewGoal(); showingGoals = false } },
-            privacyPolicyUrl = privacyPolicyUrl,
-            uriHandler = uriHandler,
-            // 철회하면 동의 화면으로 돌아간다. 화면에 남은 입력은 먼저 저장을 시도하지만, 저장하지 못해도 철회를 막지 않는다.
-            // 동의를 거두는 일이 기기 저장소 오류에 막히면 안 된다(iOS도 조건 없이 철회한다). 동의를 저장하지 못하면 동의를 그대로 두고 저장 실패를 알린다.
-            // 철회 중이라는 표시와 실패는 consentModel이 갖는다. 기다리는 동안 화면이 다시 만들어져도 버튼이 다시 눌리지 않고 실패가 사라지지 않는다.
-            withdraw = consent?.let { value ->
-                {
-                    val drafts = screenDrafts.read()
-                    // 입력 저장에 실패해도 명령을 실행하도록 입력은 명령 안에서 따로 저장한다.
-                    runCommand(null) {
-                        if (consentModel?.beginWithdrawal() != false) {
-                            var failed = true
-                            try {
-                                cardCommands.withLock {
-                                    try {
-                                        flow.run(drafts) {}
-                                    } catch (error: CancellationException) {
-                                        throw error
-                                    } catch (_: Exception) {
-                                        // 입력을 저장하지 못한 채 철회한다. 입력란은 사라지고 마지막에 저장한 초안이 남는다.
-                                    }
-                                    currentCardId?.let { id ->
-                                        try {
-                                            saveCardInput(id)
-                                        } catch (error: CancellationException) {
-                                            throw error
-                                        } catch (_: Exception) {
-                                            // 위와 같다.
-                                        }
-                                    }
-                                    check(value.withdraw()) { "동의 철회를 저장하지 못했다" }
+            deleting = deleting,
+        ) {
+            if (consent == null || consentModel == null) {
+                if (privacyPolicyUrl != null) PrivacyPolicyLink(privacyPolicyUrl, uriHandler)
+            } else {
+                HorizontalDivider(color = FireflyColors.line)
+                AIInfoSection(
+                    granted = granted,
+                    hasLocalData = state.goals.isNotEmpty() || state.goalInput != GoalInput(),
+                    privacyPolicyUrl = privacyPolicyUrl,
+                    uriHandler = uriHandler,
+                    // 철회해도 시트와 화면의 입력은 그대로다. 동의를 저장하지 못하면 동의를 그대로 두고 저장 실패를 알린다.
+                    // 철회 중이라는 표시와 실패는 consentModel이 갖는다. 화면이 다시 만들어져도 버튼이 다시 눌리지 않고 실패가 사라지지 않는다.
+                    withdraw = {
+                        runCommand(null) {
+                            if (consentModel.beginWithdrawal()) {
+                                var failed = true
+                                try {
+                                    check(consent.withdraw()) { "동의 철회를 저장하지 못했다" }
                                     failed = false
-                                    showingGoals = false
+                                } finally {
+                                    consentModel.endWithdrawal(failed)
                                 }
-                            } finally {
-                                consentModel?.endWithdrawal(failed)
                             }
                         }
+                    },
+                    deleteLocalData = {
+                        flow.deleteAllGoals(confirmed = true)
+                        draftInputs.clear()
+                        inputGeneration += 1
+                        storageFailed = false
+                        goalInputProblem = null
+                        consentDeclined = false
+                    },
+                    model = consentModel,
+                    account = account,
+                )
+            }
+        }
+    }
+    consentRequest?.let { request ->
+        AIConsentSheet(
+            request,
+            largeText = largeText,
+            compactHeight = compactHeight,
+            privacyPolicyUrl = privacyPolicyUrl,
+            uriHandler = uriHandler,
+            agree = {
+                // 연타해도 누른 명령은 한 번만 실행한다.
+                if (consent != null && consentRequest === request) {
+                    if (consent.grant()) {
+                        consentRequest = null
+                        request.command()
+                    } else {
+                        request.storageFailures += 1
                     }
                 }
             },
-            withdrawing = withdrawing,
+            decline = {
+                if (consentRequest === request) {
+                    consentRequest = null
+                    consentDeclined = true
+                    announce(resources.getString(R.string.ai_consent_declined))
+                }
+            },
         )
     }
 }
 
 /**
  * `목표` 시트다. 목표 목록과 선택한 목표 보기를 하나로 합쳤다.
- * 위에서부터 목표 고르기·`새 목표`, 선택한 목표의 문구 보기·수정, 완료 조건, `나중에 할 행동`과 `다시 시작`, `중단`, 삭제, AI 전송 동의 철회다.
+ * 위에서부터 목표 고르기·`새 목표`, 선택한 목표의 문구 보기·수정, 완료 조건, `나중에 할 행동`과 `다시 시작`, `중단`, 삭제, [aiInfo](처리방침, AI 전송 동의 철회, 기록과 계정 삭제)다.
+ * 모든 기록과 계정을 지우는 동안([deleting])에는 결과를 볼 때까지 시트를 닫지 않는다.
  * 삭제는 확인 대화상자를 거친다. 시스템 뒤로 가기는 대화상자를 먼저, 그다음 시트를 닫고 진행 상태를 바꾸지 않는다.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -612,22 +650,24 @@ private fun GoalSheet(
     onDismiss: () -> Unit,
     select: (Long) -> Unit,
     startNew: () -> Unit,
-    privacyPolicyUrl: String?,
-    uriHandler: UriHandler,
-    withdraw: (() -> Unit)?,
-    withdrawing: Boolean,
+    deleting: Boolean,
+    aiInfo: @Composable () -> Unit,
 ) {
     val goal = state.goal
     // 보여 주는 목표가 바뀌면 문구 수정·삭제 확인 상태는 처음으로 돌아간다. 이전 목표의 확인이 다른 목표에 남지 않는다.
     var editing by rememberSaveable(goal?.id) { mutableStateOf(false) }
     var confirmingDeletion by rememberSaveable(goal?.id) { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetGesturesEnabled = !deleting,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !deleting, shouldDismissOnClickOutside = !deleting),
+    ) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(start = FireflySpacing.screenX, end = FireflySpacing.screenX, bottom = FireflySpacing.sectionGap),
             Arrangement.spacedBy(FireflySpacing.contentGap),
         ) {
             Heading(R.string.goal_heading, FireflyType.sheetTitle)
-            CommandButton(R.string.new_goal, onClick = startNew)
+            CommandButton(R.string.new_goal, enabled = !deleting, onClick = startNew)
             if (state.goals.isEmpty()) Text(stringResource(R.string.no_saved_goals), style = MaterialTheme.typography.bodyLarge)
             for (summary in state.goals) GoalRow(summary, selected = summary.id == goal?.id) { select(summary.id) }
             if (goal != null) {
@@ -671,18 +711,10 @@ private fun GoalSheet(
                 }
                 DestructiveButton(R.string.delete_goal) { confirmingDeletion = true }
             }
-            if (privacyPolicyUrl != null) PrivacyPolicyLink(privacyPolicyUrl, uriHandler)
-            if (withdraw != null) {
-                DestructiveButton(
-                    R.string.ai_consent_withdraw,
-                    enabled = !withdrawing,
-                    clickLabel = stringResource(R.string.ai_consent_withdraw_hint),
-                    onClick = withdraw,
-                )
-            }
+            aiInfo()
             if (storageFailed) StorageFailure()
             // iOS 시트의 '닫기'와 같다. 뒤로 가기·바깥 탭과 달리 화면에 보여 눈에 띈다.
-            CommandButton(R.string.close, prominent = false, onClick = onDismiss)
+            CommandButton(R.string.close, enabled = !deleting, prominent = false, onClick = onDismiss)
         }
         if (confirmingDeletion && goal != null) {
             AlertDialog(
@@ -766,7 +798,7 @@ internal fun SmallerSection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.commandGap)) {
         when (status) {
-            null -> CommandButton(R.string.smaller, enabled, prominent = false, minHeight = minHeight, onClick = smaller)
+            null -> SuggestionButton(R.string.smaller, enabled, prominent = false, minHeight = minHeight, onClick = smaller)
             SmallerStatus.Waiting -> {
                 val message = stringResource(R.string.preparing_smaller)
                 Row(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(FireflySpacing.commandGap), Alignment.CenterVertically) {
@@ -777,8 +809,8 @@ internal fun SmallerSection(
             }
             is SmallerStatus.Question -> Unit
             is SmallerStatus.Problem -> {
-                Text(problemDetail(LocalResources.current, status.problem), style = MaterialTheme.typography.bodyLarge)
-                CommandButton(R.string.smaller, enabled, prominent = false, minHeight = minHeight, onClick = smaller)
+                Text(problemDetail(LocalResources.current, status.problem, LocalConsentGate.current.missing), style = MaterialTheme.typography.bodyLarge)
+                SuggestionButton(R.string.smaller, enabled, prominent = false, minHeight = minHeight, onClick = smaller)
             }
         }
     }
@@ -869,7 +901,7 @@ private fun InsufficientInfoContent(
                 }
             }
             if (state.canRequestWithNewInformation) {
-                CommandButton(R.string.supplemental_request, clickLabel = stringResource(R.string.supplemental_request_hint)) {
+                SuggestionButton(R.string.supplemental_request, clickLabel = stringResource(R.string.supplemental_request_hint)) {
                     showFeedback(0, false)
                     run { flow.retrySuggestion(expectedGoalId = goalId, expectedNoticeId = notice.requestId) }
                 }
@@ -937,7 +969,7 @@ internal fun QuestionAnswer(
             // 이동·답 보내기 전에 이 답을 저장하도록 보고한다. 질문의 요청 ID를 함께 보고해 다른 질문의 답으로 저장하지 않는다.
             if (input != null) ReportDrafts { it.copy(answer = answer.text.toString(), requestId = input.requestId) }
             LabeledField(stringResource(prompt), answer)
-            CommandButton(R.string.answer, enabled = answer.text.isNotBlank()) {
+            SuggestionButton(R.string.answer, enabled = answer.text.isNotBlank()) {
                 val text = answer.text.toString()
                 // 누른 순간 보던 질문의 요청 ID를 넘긴다. 그사이 다음 질문이 적용됐으면 이 답은 저장하지 않는다(#424).
                 val requestId = input?.requestId
@@ -1055,7 +1087,7 @@ private fun GoalInputContent(saved: GoalInput, save: (GoalInput) -> Unit, prepar
             GoalField(R.string.goal_available_minutes_label, availableMinutes, KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done))
             Text(stringResource(R.string.goal_material_notice), style = MaterialTheme.typography.bodySmall)
         }
-        CommandButton(R.string.prepare_goal, enabled = statement.text.isNotBlank()) { prepare(read()) }
+        SuggestionButton(R.string.prepare_goal, enabled = statement.text.isNotBlank(), agree = R.string.ai_consent_agree_first) { prepare(read()) }
     }
 }
 
@@ -1159,7 +1191,7 @@ private fun PreparingGoalContent(
                     AutosaveChanges(input?.text.orEmpty(), { answer.text.toString() }) { autosave(it) }
                     if (input != null) ReportDrafts { it.copy(answer = answer.text.toString(), requestId = input.requestId) }
                     LabeledField(stringResource(R.string.goal_question_answer_label), answer, placeholder = stringResource(R.string.goal_question_prompt))
-                    CommandButton(R.string.goal_question_send, enabled = answer.text.isNotBlank()) {
+                    SuggestionButton(R.string.goal_question_send, enabled = answer.text.isNotBlank()) {
                         val text = answer.text.toString()
                         run { flow.answerGoalQuestion(text) }
                     }
@@ -1181,7 +1213,7 @@ private fun PreparingGoalContent(
                 Text(stringResource(R.string.current_state), style = MaterialTheme.typography.titleMedium)
                 Text(goal?.context?.currentState ?: stringResource(R.string.current_state_missing))
                 Text(stringResource(R.string.goal_review_guide))
-                CommandButton(R.string.confirm_goal, enabled = edited.isNotBlank()) {
+                SuggestionButton(R.string.confirm_goal, enabled = edited.isNotBlank()) {
                     run { flow.confirmGoal(edited) }
                 }
             }
@@ -1207,9 +1239,10 @@ internal fun ResultSection(@StringRes title: Int, results: List<ActionResult>) {
 private fun SuggestionStatus(@StringRes waiting: Int, problem: SuggestionProblem?, flow: ProgressFlow, run: (suspend () -> Unit) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
         if (problem != null) {
-            Text(stringResource(problem.goalReason), style = MaterialTheme.typography.bodyLarge)
-            Text(stringResource(problem.hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            CommandButton(if (problem.isBudgetLimit) R.string.request_goal_preparation else R.string.retry) { run(flow::retrySuggestion) }
+            val consentMissing = LocalConsentGate.current.missing
+            Text(stringResource(problem.goalReason(consentMissing)), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(problem.hint(consentMissing)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SuggestionButton(if (problem.isBudgetLimit) R.string.request_goal_preparation else R.string.retry) { run(flow::retrySuggestion) }
         } else {
             val message = stringResource(waiting)
             // iOS처럼 진행 표시에도 대기 문장을 이름으로 붙인다.
@@ -1228,13 +1261,14 @@ private fun SuggestionStatus(@StringRes waiting: Int, problem: SuggestionProblem
 private fun WaitingStatus(problem: SuggestionProblem?, reduceMotion: Boolean, flow: ProgressFlow, run: (suspend () -> Unit) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
         if (problem != null) {
+            val consentMissing = LocalConsentGate.current.missing
             Text(
-                stringResource(problem.reason),
+                stringResource(problem.reason(consentMissing)),
                 Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleLarge,
             )
-            Text(stringResource(problem.hint), style = MaterialTheme.typography.bodyLarge)
-            CommandButton(problem.requestLabel) { run(flow::retrySuggestion) }
+            Text(stringResource(problem.hint(consentMissing)), style = MaterialTheme.typography.bodyLarge)
+            SuggestionButton(problem.requestLabel) { run(flow::retrySuggestion) }
         } else {
             val message = stringResource(R.string.next_action_title)
             Heading(R.string.next_action_title, MaterialTheme.typography.titleLarge)
@@ -1246,15 +1280,32 @@ private fun WaitingStatus(problem: SuggestionProblem?, reduceMotion: Boolean, fl
     }
 }
 
-private fun waitingTitle(resources: Resources, problem: SuggestionProblem?): String =
-    problem?.let { problemTitle(resources, it) } ?: resources.getString(R.string.next_action_title)
+private fun waitingTitle(resources: Resources, problem: SuggestionProblem?, consentMissing: Boolean): String =
+    problem?.let { problemTitle(resources, it, consentMissing) } ?: resources.getString(R.string.next_action_title)
 
 /** 사용 한도는 바로 다시 해도 풀리지 않는다. 이때만 `다시 시도` 대신 한도가 다시 채워지는 때와 요청 버튼을 보인다. */
 private val SuggestionProblem.isBudgetLimit get() = this is SuggestionProblem.Failure && failure == SuggestionFailure.BUDGET_LIMIT
 
 /** 오류 낭독 문장이다. 원인([reason]) 뒤에 다음 행동을 붙인다. */
-private fun problemTitle(resources: Resources, problem: SuggestionProblem, @StringRes reason: Int = problem.reason): String =
-    resources.getString(R.string.problem_announcement, resources.getString(reason), resources.getString(problem.hint))
+private fun problemTitle(
+    resources: Resources,
+    problem: SuggestionProblem,
+    consentMissing: Boolean,
+    @StringRes reason: Int = problem.reason(consentMissing),
+): String = resources.getString(R.string.problem_announcement, resources.getString(reason), resources.getString(problem.hint(consentMissing)))
+
+/** 동의가 없어 막힌 요청인지다. 저장 형식은 바꾸지 않고 화면 문구만 고른다. */
+private fun SuggestionProblem.blockedByConsent(consentMissing: Boolean) =
+    consentMissing && this is SuggestionProblem.Failure && failure == SuggestionFailure.UNAVAILABLE
+
+@StringRes
+private fun SuggestionProblem.reason(consentMissing: Boolean): Int = if (blockedByConsent(consentMissing)) R.string.failure_consent_missing else reason
+
+@StringRes
+private fun SuggestionProblem.goalReason(consentMissing: Boolean): Int = if (blockedByConsent(consentMissing)) R.string.failure_consent_missing else goalReason
+
+@StringRes
+private fun SuggestionProblem.hint(consentMissing: Boolean): Int = if (blockedByConsent(consentMissing)) R.string.problem_hint_consent_missing else hint
 
 /**
  * 오류 다음에 할 일이다. 사용 한도는 바로 다시 해도 풀리지 않아 다시 채워지는 때를, 직접 취소는 다시 하라고 시키지 않는 문장을 쓴다.
@@ -1271,8 +1322,8 @@ internal val SuggestionProblem.hint: Int
     }
 
 /** `더 작게` 줄처럼 한 줄로 보이는 짧은 오류 문장이다. 사용 한도만 다시 채워지는 때를 함께 알린다. */
-internal fun problemDetail(resources: Resources, problem: SuggestionProblem): String =
-    if (problem.isBudgetLimit) problemTitle(resources, problem) else resources.getString(problem.reason)
+internal fun problemDetail(resources: Resources, problem: SuggestionProblem, consentMissing: Boolean = false): String =
+    if (problem.isBudgetLimit) problemTitle(resources, problem, consentMissing) else resources.getString(problem.reason(consentMissing))
 
 @get:StringRes
 private val SuggestionProblem.requestLabel: Int get() = if (isBudgetLimit) R.string.request_suggestion else R.string.retry
@@ -1302,7 +1353,7 @@ internal fun CommandButton(
         .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
         // iOS 접근성 힌트에 대응한다. TalkBack이 누르면 일어날 일을 읽는다. 동작은 버튼의 것을 그대로 쓴다.
         .then(if (clickLabel != null) Modifier.semantics { this.onClick(label = clickLabel, action = null) } else Modifier)
-    val text = @Composable { Text(stringResource(title), if (label != null) Modifier.clearAndSetSemantics {} else Modifier) }
+    val text = @Composable { Text(stringResource(title), if (label != null) Modifier.clearAndSetSemantics {} else Modifier, textAlign = TextAlign.Center) }
     if (prominent) {
         Button(onClick, modifier, enabled, shape = FireflyShapes.button) { text() }
     } else {
@@ -1339,7 +1390,7 @@ private fun OnHoldContent(screen: ProgressScreen.OnHold, reduceMotion: Boolean, 
             HoldStatus.NoAction -> {
                 Heading(R.string.on_hold_title, MaterialTheme.typography.titleLarge)
                 Text(stringResource(R.string.on_hold_no_action), style = MaterialTheme.typography.bodyLarge)
-                CommandButton(R.string.find_another_action, prominent = false) { run(flow::retrySuggestion) }
+                SuggestionButton(R.string.find_another_action, prominent = false) { run(flow::retrySuggestion) }
             }
             HoldStatus.Waiting -> WaitingStatus(null, reduceMotion, flow, run)
             is HoldStatus.Problem -> WaitingStatus(status.problem, reduceMotion, flow, run)
@@ -1407,7 +1458,14 @@ internal val SuggestionProblem.goalReason: Int
  * iOS와 달리 재개한 행동이 바뀌기 전에 보류였는지도 본다. 보류 직후 대체 행동이 한 프레임 안에 오면 보류 중 화면을 건너뛰기 때문이다.
  * 그때는 재개 대신 보류를 알린다.
  */
-internal fun announcement(old: ProgressScreen, new: ProgressScreen, oldDeferred: List<ActionCard>, deferred: List<ActionCard>, resources: Resources): String? {
+internal fun announcement(
+    old: ProgressScreen,
+    new: ProgressScreen,
+    oldDeferred: List<ActionCard>,
+    deferred: List<ActionCard>,
+    resources: Resources,
+    consentMissing: Boolean = false,
+): String? {
     val messages = buildList {
         if (old is ProgressScreen.CurrentAction && new is ProgressScreen.AwaitingNextAction) add(resources.getString(R.string.announce_completed))
         when (new) {
@@ -1417,7 +1475,7 @@ internal fun announcement(old: ProgressScreen, new: ProgressScreen, oldDeferred:
                     // 초안 자동 저장은 같은 상태를 다시 알리지 않는다. 질문은 초점을 옮겨 읽힌다.
                     if ((old as ProgressScreen.CurrentAction).smaller != new.smaller) when (val smaller = new.smaller) {
                         SmallerStatus.Waiting -> add(resources.getString(R.string.preparing_smaller))
-                        is SmallerStatus.Problem -> add(problemDetail(resources, smaller.problem))
+                        is SmallerStatus.Problem -> add(problemDetail(resources, smaller.problem, consentMissing))
                         is SmallerStatus.Question, null -> Unit
                     }
                 } else {
@@ -1435,19 +1493,19 @@ internal fun announcement(old: ProgressScreen, new: ProgressScreen, oldDeferred:
                 if (oldCard != null) add(resources.getString(if (new.deferred.any { it.id == oldCard.id }) R.string.announce_deferred else R.string.announce_completed))
                 add(
                     when (val status = new.status) {
-                        HoldStatus.Waiting -> waitingTitle(resources, null)
-                        is HoldStatus.Problem -> waitingTitle(resources, status.problem)
+                        HoldStatus.Waiting -> waitingTitle(resources, null, consentMissing)
+                        is HoldStatus.Problem -> waitingTitle(resources, status.problem, consentMissing)
                         HoldStatus.NoAction -> resources.getString(R.string.announce_on_hold)
                     },
                 )
             }
             // 화면 제목과 같은 문장을 읽는다.
-            is ProgressScreen.AwaitingFirstAction -> add(waitingTitle(resources, new.problem))
-            is ProgressScreen.AwaitingNextAction -> add(waitingTitle(resources, new.problem))
+            is ProgressScreen.AwaitingFirstAction -> add(waitingTitle(resources, new.problem, consentMissing))
+            is ProgressScreen.AwaitingNextAction -> add(waitingTitle(resources, new.problem, consentMissing))
             // 질문은 초점을 옮겨 읽힌다. iOS는 초점을 옮기지 않고 질문을 안내한다.
             is ProgressScreen.PreparingGoal -> if (new.problem != null || new.question == null) add(
                 // 오류는 화면처럼 원인 뒤에 다음 행동을 붙여 읽는다.
-                new.problem?.let { problemTitle(resources, it, it.goalReason) }
+                new.problem?.let { problemTitle(resources, it, consentMissing, it.goalReason(consentMissing)) }
                     ?: resources.getString(if (new.completionCriteria == null) R.string.preparing_goal else R.string.check_completion_criteria),
             )
             // iOS와 같이 중단한 목표가 보이는 화면으로 바뀔 때마다 안내한다.

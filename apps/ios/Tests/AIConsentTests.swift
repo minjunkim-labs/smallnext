@@ -50,12 +50,86 @@ final class AIConsentTests: XCTestCase {
         let calls = await base.calls
         XCTAssertEqual(calls, 1)
     }
+
+    @MainActor
+    func testConsentPromptRunsTheTappedCommandOnceOnlyAfterAgreeing() throws {
+        let counter = Counter()
+        var prompt = ConsentPrompt()
+        XCTAssertFalse(prompt.isPresented)
+
+        // `나중에`와 끌어내리기는 시트만 닫는다. 누른 명령을 돌려주지 않는다.
+        prompt.ask(agreeTitle: "동의하고 첫 행동 받기") { counter.runs += 1 }
+        XCTAssertTrue(prompt.isPresented)
+        XCTAssertEqual(prompt.agreeTitle, "동의하고 첫 행동 받기")
+        prompt.isPresented = false
+        let declined = prompt.close()
+        XCTAssertNil(declined)
+        XCTAssertTrue(prompt.declined)
+        prompt.clearNotice()
+        XCTAssertFalse(prompt.declined)
+
+        // 다시 누르면 다시 묻고, 동의하면 그 명령을 한 번만 돌려준다.
+        prompt.ask(agreeTitle: "동의하고 계속") { counter.runs += 1 }
+        prompt.agree()
+        XCTAssertFalse(prompt.isPresented)
+        XCTAssertTrue(prompt.agreed)
+        XCTAssertEqual(counter.runs, 0)
+        let agreed = prompt.close()
+        try XCTUnwrap(agreed)()
+        XCTAssertFalse(prompt.agreed)
+        XCTAssertFalse(prompt.declined)
+        let again = prompt.close()
+        XCTAssertNil(again)
+        XCTAssertEqual(counter.runs, 1)
+    }
+
+    @MainActor
+    func testCompletingAndDeletingWorkWithoutConsentAndSendNothing() async throws {
+        let previous = UserDefaults.standard.object(forKey: AIConsent.key)
+        let path = NSTemporaryDirectory() + "consent-\(UUID().uuidString).sqlite"
+        defer {
+            if let previous { UserDefaults.standard.set(previous, forKey: AIConsent.key) }
+            else { UserDefaults.standard.removeObject(forKey: AIConsent.key) }
+            for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
+        }
+        UserDefaults.standard.set(true, forKey: AIConsent.key)
+        let base = CountingProvider(first: ProposedAction(
+            task: "책상 위 종이 모으기", doneWhen: "종이가 한곳에 있다", estimatedMinutes: 3))
+        let flow = try ProgressFlow(database: try AppDatabase(path: path), provider: ConsentGatedProvider(base: base))
+        try flow.updateGoalInput(GoalInput(statement: "책상 정리"))
+        try flow.prepareGoal()
+        await flow.waitForSuggestion()
+        try flow.confirmGoal(completionCriteria: "책상이 비어 있다")
+        await flow.waitForSuggestion()
+        guard case .currentAction = flow.screen else { return XCTFail("\(flow.screen)") }
+        let sent = await base.calls
+
+        UserDefaults.standard.set(false, forKey: AIConsent.key)
+        try flow.complete()
+        await flow.waitForSuggestion()
+        XCTAssertEqual(flow.goals.first?.completedActionCount, 1)
+        XCTAssertEqual(flow.screen, .awaitingNextAction(problem: .failure(.unavailable)))
+        let sentAfterCompleting = await base.calls
+        XCTAssertEqual(sentAfterCompleting, sent)
+
+        try flow.deleteAllGoals(confirmed: true)
+        XCTAssertTrue(flow.goals.isEmpty)
+        XCTAssertEqual(flow.screen, .goalInput)
+    }
 }
 
+@MainActor
+private final class Counter { var runs = 0 }
+
 private actor CountingProvider: ActionSuggestionProvider {
+    private let first: ProposedAction?
     var calls = 0
+
+    init(first: ProposedAction? = nil) { self.first = first }
+
     func suggest(_ request: SuggestionRequest) async throws -> SuggestionCandidate {
         calls += 1
-        return .noAction
+        guard let first else { return .noAction }
+        return request.kind == .goalPreparation ? .goalSummary("책상이 비어 있다") : .action(first)
     }
 }

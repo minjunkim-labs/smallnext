@@ -131,9 +131,11 @@ class ConsentModelTest {
     @Test
     fun theSameMessageInARowStillCountsAsANewOne() {
         val model = model()
-        model.show(ConsentMessage.STORAGE_FAILED)
-        model.show(ConsentMessage.STORAGE_FAILED)
-        assertEquals(ConsentMessage.STORAGE_FAILED, model.state.value.message)
+        repeat(2) {
+            assertTrue(model.delete(withAccount = false, account = null) { throw IllegalStateException("저장소 오류") })
+            await(model) { !it.deleting }
+        }
+        assertEquals(ConsentMessage.DELETION_FAILED, model.state.value.message)
         assertEquals(2, model.state.value.messageSerial)
     }
 
@@ -174,7 +176,7 @@ class ConsentModelTest {
     }
 
     @Test
-    fun leavingTheConsentScreenClearsItsResult() {
+    fun closingTheGoalSheetClearsTheDeletionResult() {
         val model = model(restored = ConsentState(message = ConsentMessage.ACCOUNT_DELETED, messageSerial = 4, accountDeleted = true))
         model.clearResult()
         assertEquals(ConsentState(), model.state.value)

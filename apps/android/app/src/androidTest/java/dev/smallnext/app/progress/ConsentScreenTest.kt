@@ -1,37 +1,46 @@
 package dev.smallnext.app.progress
 
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.os.Build
+import android.view.KeyEvent
+import android.view.inspector.WindowInspector
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.smallnext.app.data.AppDatabase
 import dev.smallnext.app.progress.SuggestionCandidate.Action
+import dev.smallnext.app.progress.SuggestionCandidate.GoalSummary
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -48,15 +57,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * AI 전송 동의 화면·철회·기기 기록 전체 삭제(#359)의 TalkBack 의미와 상호작용을 확인한다.
- * iOS `AIConsentView`·`CoreFlowView`의 문구와 같다.
+ * AI 전송 동의 시트와 `목표` 시트의 철회·기기 기록 전체 삭제(#359)의 TalkBack 의미와 상호작용을 확인한다.
+ * iOS `AIConsentSheet`·`AIInfoSection`의 문구와 같다.
  */
 @RunWith(AndroidJUnit4::class)
 class ConsentScreenTest {
     // v2 규칙은 컴포지션 코루틴을 StandardTestDispatcher로 돌려 메인 스레드에서만 잇는다. v1의 UnconfinedTestDispatcher는 진행 흐름이
     // 백그라운드에서 바꾼 상태를 그 스레드에서 이어 받아 프레임과 컴포지션 적용까지 메인 밖에서 실행해 간헐 실패를 냈다(#523).
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val name = "smallnext-test-${UUID.randomUUID()}.sqlite"
@@ -67,26 +76,39 @@ class ConsentScreenTest {
     private val openedLinks = mutableListOf<String>()
     private val privacy = "https://example.invalid/privacy"
 
+    private val second = ProposedAction("적은 업무의 결과를 한 문장으로 적기", "결과 문장이 한 줄 남는다", 8)
     private val first = ProposedAction("주간 업무 보고서 문서에서 이번 주에 끝낸 업무 한 줄 적기", "업무 이름이 한 줄 남는다", 3)
 
     @After
     fun tearDown() {
+        compose.activity.setFontScale(1f)
         scope.cancel()
         database.close()
         context.deleteDatabase(name)
     }
 
-    private fun emptyFlow() = runBlocking { ProgressFlow.open(database, UnavailableSuggestionProvider, scope) }
+    private val goalText = "분기 업무 보고서 초안 쓰기"
 
-    /** 목표를 확인하고 첫 행동을 받은 흐름이다. */
-    private fun flowWithGoal(): ProgressFlow {
-        val flow = runBlocking { ProgressFlow.open(database, goalPreparing(ScriptedProvider(Action(first))), scope) }
+    private fun open(provider: ActionSuggestionProvider) = runBlocking { ProgressFlow.open(database, ConsentGatedProvider(provider, consent), scope) }
+
+    private fun emptyFlow() = open(UnavailableSuggestionProvider)
+
+    /** 목표 문구를 적고 아직 요청하지 않은 흐름이다. */
+    private fun flowWithInput(provider: ActionSuggestionProvider = UnavailableSuggestionProvider) =
+        open(provider).also { runBlocking { it.updateGoalInput(GoalInput(goalText)) } }
+
+    /** 목표를 확인하고 첫 행동을 받은 흐름이다. 준비하는 동안에만 저장한 동의를 켜고 테스트가 정한 값으로 되돌린다. */
+    private fun flowWithGoal(provider: ActionSuggestionProvider = ScriptedProvider(Action(first))): ProgressFlow {
+        val before = store.value
+        store.value = true
+        val flow = open(goalPreparing(provider))
         runBlocking {
-            flow.prepareGoal(GoalInput("분기 업무 보고서 초안 쓰기"))
+            flow.prepareGoal(GoalInput(goalText))
             flow.awaitSuggestion()
-            flow.confirmGoal("분기 업무 보고서 초안 쓰기")
+            flow.confirmGoal(goalText)
             flow.awaitSuggestion()
         }
+        store.value = before
         return flow
     }
 
@@ -94,16 +116,14 @@ class ConsentScreenTest {
         flow: ProgressFlow,
         consent: AIConsent? = this.consent,
         url: String? = privacy,
-        fontScale: Float? = null,
         account: AccountDeletion? = null,
     ): @Composable () -> Unit = {
-        val density = LocalDensity.current
         val links = object : UriHandler {
             override fun openUri(uri: String) {
                 openedLinks.add(uri)
             }
         }
-        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale), LocalUriHandler provides links) {
+        CompositionLocalProvider(LocalUriHandler provides links) {
             CoreFlowApp(CompletableDeferred(flow), consent, url, account = { account })
         }
     }
@@ -112,9 +132,8 @@ class ConsentScreenTest {
         flow: ProgressFlow,
         consent: AIConsent? = this.consent,
         url: String? = privacy,
-        fontScale: Float? = null,
         account: AccountDeletion? = null,
-    ) = compose.setContent(content(flow, consent, url, fontScale, account))
+    ) = compose.setContent(content(flow, consent, url, account))
 
     private fun sql(statement: String) = database.openHelper.writableDatabase.execSQL(statement)
 
@@ -147,9 +166,17 @@ class ConsentScreenTest {
 
     private fun tap(text: String) = compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.OnClick)
 
-    private fun assertFullyLaidOut(text: String) {
+    /** 글자가 실제로 [scale]로 그려졌는지다. 시트 창에 배율이 닿지 않으면 큰 글꼴 확인이 비게 된다. */
+    private fun assertFontScale(text: String, scale: Float) {
         val results = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        assertEquals(scale, results.single().layoutInput.density.fontScale, 0.01f)
+    }
+
+    private fun assertFullyLaidOut(text: String) {
+        val results = mutableListOf<TextLayoutResult>()
+        // 이름과 합친 줄에서도 내용 글자만 본다.
+        compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
         val layout = results.single()
         val last = layout.lineCount - 1
         assertFalse(text, layout.didOverflowHeight || layout.isLineEllipsized(last))
@@ -157,11 +184,53 @@ class ConsentScreenTest {
         assertTrue(text, layout.size.width <= layout.layoutInput.constraints.maxWidth)
     }
 
-    private val title = "AI 제안 전송 동의"
-    private val sending = "작은 행동을 제안하려면 입력한 목표, 완료 조건, 자료 링크·발췌, 행동 기록과 답을 Smallnext 서버를 거쳐 Anthropic(Claude)으로 보냅니다."
-    private val anonymous = "요청에는 익명 계정이 함께 쓰입니다. 이름이나 연락처는 묻지 않습니다."
-    private val required = "모든 행동 제안에 AI를 쓰므로 동의해야 시작할 수 있습니다. 동의 전에는 AI로 아무것도 보내지 않습니다. ‘목표’에서 언제든 동의를 철회할 수 있습니다."
+    /** 같은 안내를 이어서 하면 다시 읽히도록 앱이 끝에 너비 없는 공백을 붙인다. */
+    private fun assertAnnounced(message: String) = compose.waitUntil(5_000) {
+        val announced = hasContentDescription(message) or hasContentDescription("$message\u200B")
+        compose.onAllNodes(hasTestTag(ANNOUNCEMENT) and announced).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun openGoals() {
+        click("목표")
+        waitForText("AI와 내 정보")
+    }
+
+    private fun closeGoals() {
+        click("닫기")
+        waitUntilGone("AI와 내 정보")
+    }
+
+    /** 키는 초점을 가진 창으로 간다. 막 열린 시트가 초점을 받은 뒤에 누른다(#470). */
+    private fun pressBack() {
+        compose.waitForIdle()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            compose.waitUntil(5_000) {
+                var focused = false
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    focused = WindowInspector.getGlobalWindowViews().lastOrNull()?.hasWindowFocus() == true
+                }
+                focused
+            }
+        }
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+    }
+
+    private val request = "첫 행동 받기"
+    private val title = "목표를 AI에 보내도 될까요?"
+    private val rows = listOf(
+        "보내는 것" to "목표와 완료 조건, 답, 행동 기록, 보탠 정보(기한·현재 상태·막힌 점·시간·자료·새 정보)",
+        "받는 곳" to "Anthropic의 AI(Claude). Smallnext 서버를 거쳐요.",
+        "쓰는 곳" to "지금 할 작은 행동을 제안할 때",
+    )
+    private val note = "이름과 연락처 대신 익명 계정을 써요. 동의는 ‘목표’에서 언제든 철회할 수 있어요."
+    private val agreeFirst = "동의하고 첫 행동 받기"
     private val agree = "동의하고 계속"
+    private val later = "나중에"
+    private val declined = "보내지 않았어요. 적은 내용은 그대로 있어요."
+    private val consented = "목표를 AI에 보내는 데 동의했어요. 철회해도 적어 둔 목표와 기록은 그대로 볼 수 있어요."
+    private val notConsented = "목표를 AI에 보내는 데 동의하지 않았어요. 행동 제안을 받으려 하면 그때 물어볼게요."
+    private val consentMissing = "AI에 보내는 데 동의하면 행동을 받을 수 있어요."
+    private val storageFailed = "저장하지 못했어요. 다시 시도해 주세요."
     private val deleteButton = "이 기기의 목표와 기록 삭제"
     private val deleted = "이 기기의 목표와 기록을 삭제했어요."
     private val failed = "삭제하지 못했어요. 다시 시도해 주세요."
@@ -193,116 +262,250 @@ class ConsentScreenTest {
         }
     }
 
-    // 동의 전에는 동의 화면만 나온다. 문구는 iOS와 같고, 제목은 heading이다. 동의하고 계속은 48dp 이상이고 동작 레이블이 있다.
+    // 시작할 때는 동의를 묻지 않는다. AI에 보내는 명령을 누르면 시트가 열리고 아직 보내지 않는다. 동의와 `나중에`는 크기가 같다.
     @Test
-    fun consentScreenShowsTheSameCopyAndAccessibleStructure() {
-        show(emptyFlow())
+    fun theFirstRequestOpensTheConsentSheetWithAccessibleStructure() {
+        val provider = ScriptedProvider(GoalSummary(goalText))
+        show(flowWithInput(provider))
+        waitForText(request)
+        compose.onNodeWithText(title).assertDoesNotExist()
+        click(request)
         waitForText(title)
         assertHeading(title)
-        for (text in listOf(sending, anonymous, required)) compose.onNodeWithText(text).assertExists()
-        compose.onNodeWithText("목표").assertDoesNotExist()
-        compose.onNodeWithText(agree).assertHeightIsAtLeast(48.dp)
-            .assertClickLabel("목표와 자료를 Anthropic으로 보내는 데 동의합니다.")
+        // 이름과 내용은 한 번에 읽힌다.
+        for ((label, value) in rows) compose.onNode(hasText(label) and hasText(value)).assertExists()
+        compose.onNodeWithText(note).assertExists()
         compose.onNodeWithText("개인정보 처리방침").assertHeightIsAtLeast(48.dp)
-        // 기록이 없으면 삭제 버튼을 보이지 않는다.
-        compose.onNodeWithText(deleteButton).assertDoesNotExist()
+        val primary = compose.onNodeWithText(agreeFirst).assertHeightIsAtLeast(48.dp)
+            .assertClickLabel("목표와 자료를 Anthropic으로 보내는 데 동의해요.").getUnclippedBoundsInRoot()
+        val outlined = compose.onNodeWithText(later).assertHeightIsAtLeast(48.dp)
+            .assertClickLabel("보내지 않고 돌아가요.").getUnclippedBoundsInRoot()
+        assertEquals((primary.right - primary.left).value, (outlined.right - outlined.left).value, 1f)
+        assertEquals((primary.bottom - primary.top).value, (outlined.bottom - outlined.top).value, 1f)
+        assertTrue(provider.requests.isEmpty())
+        assertFalse(store.value)
     }
 
     // 처리방침은 기기 브라우저로 연다.
     @Test
     fun privacyPolicyLinkOpensTheAddress() {
-        show(emptyFlow())
+        show(flowWithInput())
+        waitForText(request)
+        click(request)
         waitForText(title)
+        click("개인정보 처리방침")
+        assertEquals(listOf(privacy), openedLinks)
+    }
+
+    // 목표 시트의 `AI와 내 정보`에도 처리방침 링크가 있고 기기 브라우저로 연다.
+    @Test
+    fun goalSheetPrivacyPolicyLinkOpensTheAddress() {
+        show(flowWithInput())
+        waitForText(request)
+        openGoals()
         click("개인정보 처리방침")
         assertEquals(listOf(privacy), openedLinks)
     }
 
     @Test
     fun privacyPolicyLinkIsHiddenWithoutAnAddress() {
-        show(emptyFlow(), url = null)
+        show(flowWithInput(), url = null)
+        waitForText(request)
+        click(request)
         waitForText(title)
         compose.onNodeWithText("개인정보 처리방침").assertDoesNotExist()
     }
 
-    // 동의하면 핵심 흐름으로 간다. 동의는 앱 전용 저장소에 남는다.
+    // 동의하면 저장하고 누른 명령을 한 번 실행한다. 다음 요청에서는 묻지 않는다.
     @Test
-    fun agreeingStoresConsentAndOpensTheCoreFlow() {
-        show(emptyFlow())
+    fun agreeingStoresConsentAndRunsTheCommandOnce() {
+        val provider = ScriptedProvider(GoalSummary(goalText), Action(first))
+        show(flowWithInput(provider))
+        waitForText(request)
+        click(request)
         waitForText(title)
-        click(agree)
+        tap(agreeFirst)
+        waitForText("확인하고 시작")
         waitUntilGone(title)
-        compose.onNodeWithText("목표").assertExists()
         assertTrue(store.value)
+        assertEquals(listOf(SuggestionKind.GOAL_PREPARATION), provider.requests.map { it.kind })
+        click("확인하고 시작")
+        waitForText(first.task)
+        assertEquals(2, provider.requests.size)
+        compose.onNodeWithText(title).assertDoesNotExist()
     }
 
-    // 동의를 저장하지 못하면 동의 화면에 남고 저장 실패를 알린다.
+    // `나중에`와 뒤로 가기는 동의가 아니다. 보내지 않고 적은 내용을 그대로 두며, 다시 누르면 다시 묻는다. 고치면 안내를 지운다.
     @Test
-    fun consentStaysRequiredWhenStoringFails() {
+    fun decliningOrGoingBackSendsNothingAndKeepsTheText() {
+        val provider = ScriptedProvider(GoalSummary(goalText))
+        val flow = flowWithInput(provider)
+        show(flow)
+        waitForText(request)
+        for (dismiss in listOf({ tap(later) }, { pressBack() })) {
+            click(request)
+            waitForText(title)
+            compose.onNodeWithText(declined).assertDoesNotExist()
+            dismiss()
+            waitUntilGone(title)
+            waitForText(declined)
+            assertAnnounced(declined)
+            compose.onNode(hasText(goalText) and hasSetTextAction()).assertExists()
+            assertEquals(ProgressScreen.GoalInput, flow.state.value.screen)
+            assertEquals(goalText, flow.state.value.goalInput.statement)
+        }
+        assertTrue(provider.requests.isEmpty())
+        assertFalse(store.value)
+        compose.onNode(hasText(goalText) and hasSetTextAction()).performTextReplacement("고친 목표")
+        waitUntilGone(declined)
+    }
+
+    // 동의를 저장하지 못하면 시트에 남아 저장 실패를 알리고 아무것도 보내지 않는다.
+    @Test
+    fun nothingIsSentWhenStoringConsentFails() {
+        val provider = ScriptedProvider(GoalSummary(goalText))
         store.failing = true
-        show(emptyFlow())
+        show(flowWithInput(provider))
+        waitForText(request)
+        click(request)
         waitForText(title)
-        click(agree)
-        waitForText("저장하지 못했어요. 다시 시도해 주세요.")
+        tap(agreeFirst)
+        waitForText(storageFailed)
+        // 시트 안의 글이 직접 읽힌다. 뒤 화면의 안내는 비어 있어 두 번 읽히지 않는다.
+        compose.onNodeWithText(storageFailed).assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.onNode(hasTestTag(ANNOUNCEMENT)).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
         compose.onNodeWithText(title).assertExists()
         assertFalse(store.value)
+        assertTrue(provider.requests.isEmpty())
+        // 다시 실패하면 글이 바뀌어 다시 읽힌다.
+        tap(agreeFirst)
+        waitForText("$storageFailed\u200B")
+        assertTrue(provider.requests.isEmpty())
         store.failing = false
-        click(agree)
-        waitUntilGone(title)
+        tap(agreeFirst)
+        waitForText("확인하고 시작")
+        assertEquals(1, provider.requests.size)
     }
 
-    // 동의를 이미 했다면 동의 화면 없이 핵심 흐름이 열린다. 플래그 OFF(consent 없음)도 같다.
+    // 묻는 동안 화면이 다시 만들어지면(회전 등) 시트를 닫고 보내지 않는다. 적은 내용은 남는다.
     @Test
-    fun grantedOrDisabledConsentOpensTheCoreFlowDirectly() {
-        consent.grant()
-        show(flowWithGoal())
+    fun recreatingTheScreenWhileAskingSendsNothing() {
+        val provider = ScriptedProvider(GoalSummary(goalText))
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent(content(flowWithInput(provider)))
+        waitForText(request)
+        click(request)
+        waitForText(title)
+        restoration.emulateSavedInstanceStateRestore()
+        waitUntilGone(title)
+        compose.onNode(hasText(goalText) and hasSetTextAction()).assertExists()
+        assertTrue(provider.requests.isEmpty())
+        assertFalse(store.value)
+    }
+
+    // `완료`는 동의 없이도 기기에 기록한다. 이어지는 요청만 막히고, 이유와 `다시 시도`가 나오며 그때 묻는다.
+    @Test
+    fun completingWorksWithoutConsentAndRetryAsks() {
+        val provider = ScriptedProvider(Action(first), Action(second))
+        val flow = flowWithGoal(provider)
+        show(flow)
         waitForText(first.task)
+        tap("완료")
+        waitForText(consentMissing)
+        assertHeading(consentMissing)
+        compose.onNodeWithText("적어 둔 목표와 행동은 그대로 있어요. ‘다시 시도’를 누르면 동의할지 물어볼게요.").assertExists()
+        assertEquals(1, flow.state.value.goals.single().completedActionCount)
+        assertEquals(1, provider.requests.size)
+        compose.onNodeWithText(title).assertDoesNotExist()
+        click("다시 시도")
+        waitForText(title)
+        tap(agree)
+        waitForText(second.task)
+        assertEquals(2, provider.requests.size)
+    }
+
+    // 막대의 `나중에`(보류)도 동의 없이 기기에서 처리한다. 이어지는 대체 요청만 막힌다.
+    @Test
+    fun deferringWorksWithoutConsent() {
+        val provider = ScriptedProvider(Action(first))
+        val flow = flowWithGoal(provider)
+        show(flow)
+        waitForText(first.task)
+        tap(later)
+        waitForText(consentMissing)
+        assertEquals(listOf(first.task), (flow.state.value.screen as ProgressScreen.OnHold).deferred.map { it.task })
+        assertEquals(1, provider.requests.size)
+    }
+
+    // `더 작게`는 AI에 묻는 명령이라 시트를 연다. 보내지 않으면 행동이 그대로 있다.
+    @Test
+    fun smallerAsksFirstAndDecliningKeepsTheAction() {
+        val provider = ScriptedProvider(Action(first))
+        val flow = flowWithGoal(provider)
+        show(flow)
+        waitForText(first.task)
+        val before = flow.state.value.screen
+        tap("더 작게")
+        waitForText(title)
+        compose.onNodeWithText(agree).assertExists()
+        pressBack()
+        waitUntilGone(title)
+        waitForText(declined)
+        assertEquals(before, flow.state.value.screen)
+        assertEquals(1, provider.requests.size)
+    }
+
+    // 동의를 이미 했다면 묻지 않는다.
+    @Test
+    fun grantedConsentIsNotAskedAgain() {
+        consent.grant()
+        val provider = ScriptedProvider(GoalSummary(goalText))
+        show(flowWithInput(provider))
+        waitForText(request)
+        click(request)
+        waitForText("확인하고 시작")
         compose.onNodeWithText(title).assertDoesNotExist()
     }
 
     @Test
-    fun withoutConsentGateNothingChangesInTheGoalList() {
-        // 플래그 OFF는 동의 게이트와 처리방침 주소를 모두 넘기지 않는다(MainActivity).
-        show(flowWithGoal(), consent = null, url = null)
-        waitForText(first.task)
+    fun withoutServerAINothingAsksForConsent() {
+        // 플래그 OFF는 동의와 처리방침 주소를 모두 넘기지 않는다(MainActivity). 저장한 동의도 없어 공급자는 바로 연다.
+        val flow = runBlocking { ProgressFlow.open(database, ScriptedProvider(GoalSummary(goalText)), scope) }
+        runBlocking { flow.updateGoalInput(GoalInput(goalText)) }
+        show(flow, consent = null, url = null)
+        waitForText(request)
+        click(request)
+        waitForText("확인하고 시작")
         click("목표")
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
-        compose.onNodeWithText("AI 전송 동의 철회").assertDoesNotExist()
-        compose.onNodeWithText("개인정보 처리방침").assertDoesNotExist()
+        waitForText("새 목표")
+        for (text in listOf("AI와 내 정보", "AI 전송 동의 철회", "개인정보 처리방침", deleteButton)) compose.onNodeWithText(text).assertDoesNotExist()
     }
 
-    // 서버 AI가 켜져 있으면 목표 시트에도 처리방침 링크가 있고 기기 브라우저로 연다.
+    // 철회해도 목표 시트와 목표가 그대로 보인다. 바뀐 상태 문장이 초점을 받고, 다음 요청에서 다시 묻는다.
     @Test
-    fun goalListShowsThePrivacyPolicyLinkWhenServerAIIsOn() {
+    fun withdrawingKeepsTheGoalsAndTheNextRequestAsksAgain() {
         consent.grant()
-        show(flowWithGoal())
-        waitForText(first.task)
-        click("목표")
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
-        click("개인정보 처리방침")
-        assertEquals(listOf(privacy), openedLinks)
-    }
-
-    // 목표 시트의 'AI 전송 동의 철회'는 동의 화면으로 돌아간다. 기록은 지우지 않는다. 동작 레이블은 iOS 힌트와 같은 뜻이다.
-    @Test
-    fun withdrawingFromTheGoalListReturnsToConsentAndKeepsRecords() {
-        consent.grant()
-        val flow = flowWithGoal()
+        val provider = ScriptedProvider(Action(first))
+        val flow = flowWithGoal(provider)
         show(flow)
         waitForText(first.task)
-        click("목표")
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
+        openGoals()
+        assertHeading("AI와 내 정보")
+        compose.onNodeWithText(consented).assertExists()
         compose.onNodeWithText("AI 전송 동의 철회").performScrollTo().assertHeightIsAtLeast(48.dp)
-            .assertClickLabel("이후 목표와 자료를 AI로 보내지 않습니다. 동의 화면에서 기록과 익명 계정을 삭제할 수 있습니다.")
+            .assertClickLabel("이후 목표와 자료를 AI로 보내지 않아요. 적어 둔 목표와 기록은 그대로 있어요.")
         click("AI 전송 동의 철회")
-        waitForText(title)
-        assertFalse(store.value)
+        waitForText(notConsented)
+        waitUntilFocused(notConsented)
         assertFalse(consent.isGranted())
-        // 기록이 있으면 동의 없이도 지울 수 있게 삭제 버튼이 보인다. 철회만으로는 지우지 않는다.
-        compose.onNodeWithText(deleteButton).assertExists()
+        compose.onNodeWithText("AI 전송 동의 철회").assertDoesNotExist()
+        compose.onNodeWithText("목표 삭제").assertExists()
         assertEquals(1L, count("SELECT COUNT(*) FROM goal"))
-        // 다시 동의하면 보존한 행동으로 돌아온다.
-        click(agree)
+        closeGoals()
         waitForText(first.task)
+        tap("더 작게")
+        waitForText(title)
+        assertEquals(1, provider.requests.size)
     }
 
     // 철회를 저장하지 못하면 동의를 그대로 두고 저장 실패를 알린다.
@@ -311,62 +514,39 @@ class ConsentScreenTest {
         consent.grant()
         show(flowWithGoal())
         waitForText(first.task)
-        click("목표")
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
+        openGoals()
         store.failing = true
         click("AI 전송 동의 철회")
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("저장하지 못했어요. 다시 시도해 주세요.")).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(title).assertDoesNotExist()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(storageFailed)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(consented).assertExists()
         assertTrue(consent.isGranted())
     }
 
-    /** 결과 입력란은 `설명·메모` 시트 안에 있다. 시트가 닫혀 있으면 연다. */
-    private val resultField: SemanticsNodeInteraction
-        get() {
-            val input = hasText("행동 결과 입력") and hasSetTextAction()
-            if (compose.onAllNodes(input).fetchSemanticsNodes().isEmpty()) {
-                compose.onNode(hasText("설명·메모") and hasClickAction()).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-                compose.waitUntil(5_000) { compose.onAllNodes(input).fetchSemanticsNodes().isNotEmpty() }
-            }
-            return compose.onNode(input)
-        }
-
-    /** 초안이 한 번 저장된 뒤 고친 입력이 저장되지 않은 상태로 목표 시트를 연다. [rejecting]이면 초안 고치기를 막는다. */
-    private fun openGoalsWithUnsavedDraft(rejecting: Boolean) {
+    // 철회는 화면의 입력을 건드리지 않는다. 저장하지 못한 입력이 있어도 막히지 않고, 그 입력은 다음 명령에서 저장한다.
+    @Test
+    fun withdrawalIsNotBlockedByAnUnsavedDraft() {
         consent.grant()
         show(flowWithGoal())
         waitForText(first.task)
-        resultField.performScrollTo().performTextInput("가")
+        click("설명·메모")
+        val input = hasText("행동 결과 입력") and hasSetTextAction()
+        compose.waitUntil(5_000) { compose.onAllNodes(input).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(input).performScrollTo().performTextInput("가")
         compose.waitUntil(5_000) { count("SELECT COUNT(*) FROM action_note WHERE is_draft AND body = '가'") == 1L }
         sql("CREATE TRIGGER reject_draft_update BEFORE UPDATE ON action_note BEGIN SELECT RAISE(ABORT, 'test failure'); END")
-        resultField.performTextReplacement("가나")
+        compose.onNode(input).performTextReplacement("가나")
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("입력 다시 저장")).fetchSemanticsNodes().isNotEmpty() }
-        if (!rejecting) sql("DROP TRIGGER reject_draft_update")
-        // `설명·메모` 시트를 닫는다. 초안은 시트 밖에 있어 닫아도 남는다.
-        compose.onNode(hasText("닫기") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("결과 남기기")).fetchSemanticsNodes().isEmpty() }
-        click("목표")
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
-    }
-
-    // 철회 전에 보이는 카드의 저장하지 못한 입력을 먼저 저장한다.
-    @Test
-    fun withdrawalSavesTheUnsavedDraftFirst() {
-        openGoalsWithUnsavedDraft(rejecting = false)
+        tap("닫기")
+        waitUntilGone("결과 남기기")
+        openGoals()
         click("AI 전송 동의 철회")
-        waitForText(title)
+        waitForText(notConsented)
         assertFalse(consent.isGranted())
+        closeGoals()
+        sql("DROP TRIGGER reject_draft_update")
+        tap(later)
+        waitForText(consentMissing)
         assertEquals(1L, count("SELECT COUNT(*) FROM action_note WHERE is_draft AND body = '가나'"))
-    }
-
-    // 입력을 저장하지 못해도 철회는 막히지 않는다. 마지막에 저장한 초안이 남는다.
-    @Test
-    fun withdrawalIsNotBlockedWhenTheDraftCannotBeSaved() {
-        openGoalsWithUnsavedDraft(rejecting = true)
-        click("AI 전송 동의 철회")
-        waitForText(title)
-        assertFalse(consent.isGranted())
-        assertEquals(1L, count("SELECT COUNT(*) FROM action_note WHERE is_draft AND body = '가'"))
     }
 
     // 삭제는 확인 대화상자를 거친다. 취소하면 아무것도 지우지 않는다. 확인하면 모두 지우고 결과 문구가 초점을 받는다. 동의는 그대로다.
@@ -374,7 +554,9 @@ class ConsentScreenTest {
     fun deletingAllRecordsAsksFirstAndMovesFocusToTheResult() {
         val flow = flowWithGoal()
         show(flow)
-        waitForText(title)
+        waitForText(first.task)
+        openGoals()
+        waitForText(deleteButton)
         compose.onNodeWithText(deleteButton).performScrollTo().assertHeightIsAtLeast(48.dp)
         click(deleteButton)
         waitForText(dialogTitle)
@@ -393,9 +575,9 @@ class ConsentScreenTest {
         assertEquals(0L, count("SELECT COUNT(*) FROM goal"))
         assertEquals(0L, count("SELECT COUNT(*) FROM action"))
         assertTrue(flow.state.value.goals.isEmpty())
-        // 기록이 없으므로 삭제 버튼은 사라지고 동의 화면은 그대로다. 동의를 하지 않았다.
+        // 기록이 없으므로 삭제 버튼은 사라지고 결과를 볼 수 있게 시트는 남는다. 동의를 하지 않았다.
         compose.onNodeWithText(deleteButton).assertDoesNotExist()
-        compose.onNodeWithText(title).assertExists()
+        compose.onNodeWithText(notConsented).assertExists()
         assertFalse(store.value)
     }
 
@@ -405,7 +587,8 @@ class ConsentScreenTest {
         val flow = emptyFlow()
         runBlocking { flow.updateGoalInput(GoalInput(statement = "아직 제출하지 않은 목표")) }
         show(flow)
-        waitForText(title)
+        waitForText(request)
+        openGoals()
         compose.onNodeWithText(deleteButton).assertExists()
         click(deleteButton)
         waitForText(dialogTitle)
@@ -413,6 +596,27 @@ class ConsentScreenTest {
         waitForText(deleted)
         assertEquals(GoalInput(), flow.state.value.goalInput)
         assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE `key` != 'schema_version'"))
+        // 입력란도 비운다. 지운 글이 다음 명령에서 다시 저장되지 않는다.
+        closeGoals()
+        compose.onNodeWithText("아직 제출하지 않은 목표").assertDoesNotExist()
+        compose.onNodeWithText(request).assertIsNotEnabled()
+    }
+
+    // 동의한 상태에서도 지운다. 동의는 그대로 두고 철회 버튼이 남는다.
+    @Test
+    fun deletingWorksWithConsentAndKeepsIt() {
+        consent.grant()
+        show(flowWithGoal())
+        waitForText(first.task)
+        openGoals()
+        click(deleteButton)
+        waitForText(dialogTitle)
+        tap("삭제")
+        waitForText(deleted)
+        waitUntilFocused(deleted)
+        assertEquals(0L, count("SELECT COUNT(*) FROM goal"))
+        assertTrue(consent.isGranted())
+        compose.onNodeWithText("AI 전송 동의 철회").assertExists()
     }
 
     // 삭제하지 못하면 아무것도 지우지 않고 다시 시도할 수 있다. 결과 문구가 초점을 받는다.
@@ -421,7 +625,8 @@ class ConsentScreenTest {
         val flow = flowWithGoal()
         sql("CREATE TRIGGER block_goal_delete BEFORE DELETE ON goal BEGIN SELECT RAISE(ABORT, 'test failure'); END")
         show(flow)
-        waitForText(title)
+        waitForText(first.task)
+        openGoals()
         click(deleteButton)
         waitForText(dialogTitle)
         tap("삭제")
@@ -438,18 +643,47 @@ class ConsentScreenTest {
         assertEquals(0L, count("SELECT COUNT(*) FROM goal"))
     }
 
-    // 최대 글꼴에서도 문구가 잘리지 않고 버튼은 48dp 이상이다.
+    // 최대 글꼴에서도 시트 문구가 잘리지 않고 버튼까지 스크롤해 닿는다.
     @Test
     fun largestFontKeepsConsentCopyAndButtonsUsable() {
-        show(flowWithGoal(), fontScale = 2f)
+        compose.activity.setFontScale(2f)
+        show(flowWithInput())
+        waitForText(request)
+        click(request)
         waitForText(title)
-        for (text in listOf(title, sending, anonymous, required)) {
+        assertFontScale(title, 2f)
+        for (text in listOf(title, rows.first().second, note)) {
             compose.onNodeWithText(text).performScrollTo()
             assertFullyLaidOut(text)
         }
-        compose.onNodeWithText(agree).performScrollTo().assertHeightIsAtLeast(48.dp)
-        compose.onNodeWithText(deleteButton).performScrollTo().assertHeightIsAtLeast(48.dp)
-        compose.onNodeWithText("개인정보 처리방침").performScrollTo().assertHeightIsAtLeast(48.dp)
+        for (text in listOf("개인정보 처리방침", agreeFirst, later)) compose.onNodeWithText(text).performScrollTo().assertHeightIsAtLeast(48.dp)
+        // 한쪽 이름만 두 줄이 돼도 두 버튼의 높이가 같다.
+        val (agreeSize, laterSize) = listOf(agreeFirst, later).map { compose.onNodeWithText(it).fetchSemanticsNode().size }
+        assertEquals(agreeSize.height.toFloat(), laterSize.height.toFloat(), 1f)
+        assertEquals(agreeSize.width.toFloat(), laterSize.width.toFloat(), 1f)
+    }
+
+    // 가로 화면에서는 두 버튼을 나란히 고정한다. 스크롤하지 않아도 `나중에`까지 온전히 보인다.
+    @Test
+    fun landscapeShowsBothConsentButtonsWithoutScrolling() {
+        compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        compose.waitUntil(10_000) { compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        show(flowWithInput())
+        waitForText(request)
+        click(request)
+        waitForText(title)
+        val (agreeNode, laterNode) = listOf(agreeFirst, later).map { compose.onNodeWithText(it).fetchSemanticsNode() }
+        for (node in listOf(agreeNode, laterNode)) {
+            // boundsInRoot는 화면과 스크롤 영역에 가려진 부분을 뺀 크기다.
+            assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+            assertEquals(node.size.width.toFloat(), node.boundsInRoot.width, 1f)
+        }
+        assertEquals(agreeNode.boundsInRoot.top, laterNode.boundsInRoot.top, 1f)
+        assertEquals(agreeNode.size.width.toFloat(), laterNode.size.width.toFloat(), 1f)
+        assertEquals(agreeNode.size.height.toFloat(), laterNode.size.height.toFloat(), 1f)
+        tap(later)
+        waitForText(declined)
+        assertFalse(store.value)
     }
 
     // 익명 세션이 있으면 삭제 버튼이 '목표·기록과 익명 계정 삭제'가 된다. 기기 기록을 먼저 지운 뒤 서버 계정을 지우고, 결과 문구가 초점을 받는다.
@@ -460,6 +694,8 @@ class ConsentScreenTest {
         var recordsLeftWhenAccountWasDeleted = -1L
         account.beforeDelete = { recordsLeftWhenAccountWasDeleted = count("SELECT COUNT(*) FROM goal") }
         show(flowWithGoal(), account = account)
+        waitForText(first.task)
+        openGoals()
         waitForText(accountButton)
         compose.onNodeWithText(deleteButton).assertDoesNotExist()
         compose.onNodeWithText(accountButton).performScrollTo().assertHeightIsAtLeast(48.dp)
@@ -496,6 +732,8 @@ class ConsentScreenTest {
     fun accountDeletionFailureKeepsTheButtonAndCanBeRetried() {
         val account = FakeAccount().apply { failing = true }
         show(flowWithGoal(), account = account)
+        waitForText(first.task)
+        openGoals()
         waitForText(accountButton)
         click(accountButton)
         waitForText(accountDialogTitle)
@@ -523,6 +761,8 @@ class ConsentScreenTest {
     fun withoutASessionTheDeviceVariantNeverTouchesTheAccount() {
         val account = FakeAccount(present = false)
         show(flowWithGoal(), account = account)
+        waitForText(first.task)
+        openGoals()
         // 세션을 확인하는 동안에는 버튼을 누를 수 없다.
         compose.waitUntil(5_000) { compose.onAllNodes(hasText(deleteButton) and isEnabled()).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText(accountButton).assertDoesNotExist()
@@ -534,17 +774,16 @@ class ConsentScreenTest {
         assertEquals(0L, count("SELECT COUNT(*) FROM goal"))
     }
 
-    // 동의를 철회한 뒤에도 계정을 지울 수 있다. 기록이 없어도 계정이 있으면 버튼이 있다.
+    // 동의를 철회한 뒤에도, 목표가 없을 때도 계정을 지울 수 있다. 기록이 없어도 계정이 있으면 버튼이 있다.
     @Test
     fun accountCanBeDeletedAfterWithdrawingConsent() {
         consent.grant()
         val account = FakeAccount()
         show(emptyFlow(), account = account)
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표")).fetchSemanticsNodes().isNotEmpty() }
-        click("목표")
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
+        waitForText(request)
+        openGoals()
         click("AI 전송 동의 철회")
-        waitForText(title)
+        waitForText(notConsented)
         assertFalse(consent.isGranted())
         waitForText(accountButton)
         click(accountButton)
@@ -557,15 +796,17 @@ class ConsentScreenTest {
     }
 
     private val deleting = "삭제하는 중"
-    private val storageFailed = "저장하지 못했어요. 다시 시도해 주세요."
 
-    // 서버 응답을 기다리는 동안 화면이 다시 만들어져도(회전 등) '삭제하는 중'이 남고, 동의·삭제 버튼은 눌리지 않으며, 결과가 새 화면에 나온다.
+    // 서버 응답을 기다리는 동안 화면이 다시 만들어져도(회전 등) 시트와 '삭제하는 중'이 남고, 철회·삭제·닫기 버튼은 눌리지 않으며, 결과가 새 화면에 나온다.
     // 삭제 상태를 화면이 갖던 때(#445 리뷰)는 새 화면의 버튼이 다시 켜지고 결과 문구가 나오지 않았다.
     @Test
     fun accountDeletionInProgressSurvivesRecreatingTheScreen() {
+        consent.grant()
         val account = FakeAccount().apply { hold = CompletableDeferred() }
         val restoration = StateRestorationTester(compose)
         restoration.setContent(content(flowWithGoal(), account = account))
+        waitForText(first.task)
+        openGoals()
         waitForText(accountButton)
         click(accountButton)
         waitForText(accountDialogTitle)
@@ -577,8 +818,7 @@ class ConsentScreenTest {
         waitForText(deleting)
         // 세션 확인을 마치면 삭제 버튼이 다시 보이지만 삭제 중이라 눌리지 않는다.
         waitForText(accountButton)
-        assertTrue(compose.onAllNodes(hasText(agree) and isEnabled()).fetchSemanticsNodes().isEmpty())
-        assertTrue(compose.onAllNodes(hasText(accountButton) and isEnabled()).fetchSemanticsNodes().isEmpty())
+        for (text in listOf("AI 전송 동의 철회", accountButton, "새 목표", "닫기")) compose.onNodeWithText(text).assertIsNotEnabled()
 
         account.hold?.complete(Unit)
         waitForText(accountDeleted)
@@ -587,7 +827,7 @@ class ConsentScreenTest {
         assertEquals(1, account.deletions)
         assertFalse(account.exists())
         compose.onNodeWithText(accountButton).assertDoesNotExist()
-        assertFalse(consent.isGranted())
+        assertTrue(consent.isGranted())
     }
 
     // 삭제가 끝난 뒤 화면이 다시 만들어져도 결과 문구가 남는다.
@@ -595,6 +835,8 @@ class ConsentScreenTest {
     fun deletionResultSurvivesRecreatingTheScreen() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent(content(flowWithGoal()))
+        waitForText(first.task)
+        openGoals()
         waitForText(deleteButton)
         click(deleteButton)
         waitForText(dialogTitle)
@@ -606,21 +848,18 @@ class ConsentScreenTest {
         compose.onNodeWithText(deleting).assertDoesNotExist()
     }
 
-    // 동의 화면의 결과 문구는 그 화면을 떠나면 사라진다. 동의했다가 다시 철회해 돌아오면 이전 결과 없이 처음 화면이다.
+    // 결과 문구는 시트를 닫으면 사라진다.
     @Test
-    fun resultIsClearedAfterAgreeingAndWithdrawingAgain() {
+    fun resultIsClearedAfterClosingTheGoalSheet() {
         show(flowWithGoal())
-        waitForText(deleteButton)
+        waitForText(first.task)
+        openGoals()
         click(deleteButton)
         waitForText(dialogTitle)
         tap("삭제")
         waitForText(deleted)
-        click(agree)
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("목표")).fetchSemanticsNodes().isNotEmpty() }
-        click("목표")
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
-        click("AI 전송 동의 철회")
-        waitForText(title)
+        closeGoals()
+        openGoals()
         compose.onNodeWithText(deleted).assertDoesNotExist()
     }
 
@@ -631,8 +870,7 @@ class ConsentScreenTest {
         val restoration = StateRestorationTester(compose)
         restoration.setContent(content(flowWithGoal()))
         waitForText(first.task)
-        click("목표")
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
+        openGoals()
         store.failing = true
         click("AI 전송 동의 철회")
         compose.waitUntil(5_000) { compose.onAllNodes(hasText(storageFailed)).fetchSemanticsNodes().isNotEmpty() }
@@ -641,21 +879,25 @@ class ConsentScreenTest {
         // 열려 있던 목록이 다시 나오고 철회 실패가 그 안에 남는다.
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("새 목표")).fetchSemanticsNodes().size == 1 }
         compose.waitUntil(5_000) { compose.onAllNodes(hasText(storageFailed)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(title).assertDoesNotExist()
         assertTrue(consent.isGranted())
         // 저장소가 돌아오면 다시 철회할 수 있다.
         store.failing = false
         click("AI 전송 동의 철회")
-        waitForText(title)
+        waitForText(notConsented)
         assertFalse(consent.isGranted())
     }
 
     // 최대 글꼴에서도 계정 삭제 문구가 잘리지 않고 버튼은 48dp 이상이다.
     @Test
     fun largestFontKeepsAccountDeletionUsable() {
-        show(flowWithGoal(), fontScale = 2f, account = FakeAccount())
+        compose.activity.setFontScale(2f)
+        show(flowWithGoal(), account = FakeAccount())
+        waitForText(first.task)
+        openGoals()
         waitForText(accountButton)
         compose.onNodeWithText(accountButton).performScrollTo().assertHeightIsAtLeast(48.dp)
+        assertFontScale(accountButton, 2f)
+        assertFullyLaidOut(accountButton)
         click(accountButton)
         waitForText(accountDialogTitle)
         tap("삭제")

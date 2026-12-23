@@ -578,27 +578,106 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertFalse(app.buttons["다시 시작: \(replacement)"].exists)
     }
 
-    /// AI 전송 동의 철회는 `목표` 시트에 있고, 누르면 동의 화면으로 돌아간다. 기록은 지우지 않는다.
-    func testGoalSheetWithdrawsAIConsent() {
+    /// 시작할 때는 동의를 묻지 않는다. AI에 보내는 명령을 누르면 시트로 묻고, `나중에`와 끌어내리기는 아무것도 보내지 않는다.
+    /// 동의하면 누른 명령이 실행된다. 철회하면 목표를 그대로 보여 주고 다음 요청에서 다시 묻는다.
+    func testConsentSheetOpensOnRequestAndDecliningKeepsTheGoal() {
         continueAfterFailure = false
-        let app = XCUIApplication()
-        // 서버 설정이 없는 빌드라 공급자는 `사용 불가`다. 이 테스트는 제안을 요청하지 않는다.
-        app.launchArguments = ["-ios_core_flow", "YES", "-user_server_ai", "YES", "-suggestion_timing", "NO"]
-        app.launch()
-        // 앞선 실행에서 동의했으면 동의 화면 없이 시작한다.
-        let agree = app.buttons["동의하고 계속"]
-        if agree.waitForExistence(timeout: 10) { agree.tap() }
-        XCTAssertTrue(app.buttons["목표"].waitForExistence(timeout: 10))
-        app.buttons["목표"].tap()
-        XCTAssertTrue(app.navigationBars["목표"].waitForExistence(timeout: 10))
+        let app = serverApp()
+        let title = app.staticTexts["목표를 AI에 보내도 될까요?"]
+        let declined = app.staticTexts["보내지 않았어요. 적은 내용은 그대로 있어요."]
+        newGoal(app)
+        XCTAssertFalse(title.exists)
+        let field = app.textFields["목표 한 문장"]
+        field.tap()
+        field.typeText("동의 확인 \(UUID().uuidString)")
+        let goal = field.value as? String ?? ""
+
+        app.buttons["첫 행동 받기"].tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        let agree = app.buttons["동의하고 첫 행동 받기"]
+        let later = app.buttons["나중에"]
+        assertTouchTarget(agree, "동의하고 첫 행동 받기")
+        assertTouchTarget(later, "나중에")
+        XCTAssertEqual(agree.frame.size.width, later.frame.size.width, accuracy: 1)
+        XCTAssertEqual(agree.frame.size.height, later.frame.size.height, accuracy: 1)
+        XCTAssertNotNil(attach(app, name: "consent-sheet"))
+        // 가로 화면에서도 스크롤하지 않고 두 버튼이 함께 보인다.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(later.waitForExistence(timeout: 10))
+        XCTAssertTrue(agree.isHittable)
+        XCTAssertTrue(later.isHittable)
+        XCTAssertEqual(agree.frame.size.width, later.frame.size.width, accuracy: 1)
+        XCTAssertNotNil(attach(app, name: "consent-sheet-landscape"))
+        XCUIDevice.shared.orientation = .portrait
+        later.tap()
+        XCTAssertTrue(declined.waitForExistence(timeout: 10))
+        XCTAssertEqual(field.value as? String, goal)
+        XCTAssertNotNil(attach(app, name: "consent-declined"))
+
+        app.buttons["첫 행동 받기"].tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertFalse(declined.exists)
+        title.swipeDown(velocity: .fast)
+        XCTAssertTrue(declined.waitForExistence(timeout: 10))
+        XCTAssertFalse(title.exists)
+        XCTAssertEqual(field.value as? String, goal)
+
+        // 서버 설정이 없는 빌드라 동의하고 실행한 명령은 `사용 불가`로 끝난다.
+        app.buttons["첫 행동 받기"].tap()
+        XCTAssertTrue(agree.waitForExistence(timeout: 10))
+        agree.tap()
+        XCTAssertTrue(app.staticTexts["지금은 행동 제안을 받을 수 없어요."].waitForExistence(timeout: 10))
+        XCTAssertFalse(title.exists)
+
+        openGoalSheet(app)
         let withdraw = scrollTo(app, app.buttons["AI 전송 동의 철회"])
         assertTouchTarget(withdraw, "AI 전송 동의 철회")
         XCTAssertNotNil(attach(app, name: "goal-sheet-withdraw"))
         withdraw.tap()
-        XCTAssertTrue(app.staticTexts["AI 제안 전송 동의"].waitForExistence(timeout: 10))
-        XCTAssertTrue(agree.exists)
-        XCTAssertTrue(app.staticTexts["모든 행동 제안에 AI를 쓰므로 동의해야 시작할 수 있습니다. 동의 전에는 AI로 아무것도 보내지 않습니다. ‘목표’에서 언제든 동의를 철회할 수 있습니다."].exists)
+        XCTAssertTrue(app.staticTexts[Self.notConsented].waitForExistence(timeout: 10))
+        XCTAssertFalse(withdraw.exists)
+        XCTAssertTrue(app.staticTexts[goal].exists)
+        app.buttons["닫기"].tap()
+        XCTAssertTrue(app.staticTexts["AI에 보내는 데 동의하면 행동을 받을 수 있어요."].waitForExistence(timeout: 10))
+        XCTAssertFalse(title.exists)
+        app.buttons["다시 시도"].tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["동의하고 계속"].exists)
         XCTAssertNotNil(attach(app, name: "consent-after-withdraw"))
+        later.tap()
+        XCTAssertTrue(declined.waitForExistence(timeout: 10))
+        app.terminate()
+    }
+
+    /// 기록 삭제는 동의가 없을 때도 있을 때도 `목표` 시트에서 하고, 시트에 남아 결과를 보여 준다.
+    func testGoalSheetDeletesRecordsWithAndWithoutConsent() {
+        continueAfterFailure = false
+        let app = serverApp()
+        for consented in [false, true] {
+            newGoal(app)
+            app.textFields["목표 한 문장"].tap()
+            app.textFields["목표 한 문장"].typeText("삭제 확인 \(UUID().uuidString)")
+            if consented {
+                app.buttons["첫 행동 받기"].tap()
+                XCTAssertTrue(app.buttons["동의하고 첫 행동 받기"].waitForExistence(timeout: 10))
+                app.buttons["동의하고 첫 행동 받기"].tap()
+                XCTAssertTrue(app.staticTexts["지금은 행동 제안을 받을 수 없어요."].waitForExistence(timeout: 10))
+            }
+            openGoalSheet(app)
+            XCTAssertEqual(app.buttons["AI 전송 동의 철회"].exists, consented)
+            let delete = scrollTo(app, app.buttons["이 기기의 목표와 기록 삭제"])
+            assertTouchTarget(delete, "이 기기의 목표와 기록 삭제")
+            delete.tap()
+            XCTAssertTrue(app.alerts.buttons["삭제"].waitForExistence(timeout: 10))
+            app.alerts.buttons["삭제"].tap()
+            XCTAssertTrue(app.staticTexts["이 기기의 목표와 기록을 삭제했어요."].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["저장한 목표가 없어요."].exists)
+            XCTAssertNotNil(attach(app, name: "goal-sheet-deleted-\(consented)"))
+            app.buttons["닫기"].tap()
+            // 지운 입력이 남지 않아 요청 버튼을 누를 수 없다.
+            XCTAssertTrue(app.buttons["첫 행동 받기"].waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["첫 행동 받기"].isEnabled)
+        }
         app.terminate()
     }
 
@@ -896,6 +975,27 @@ final class ScreenTimingTests: XCTestCase {
         app.launchArguments = ["-ios_core_flow", "YES", "-user_server_ai", "NO", "-suggestion_timing", "NO"]
         app.launch()
         XCTAssertTrue(app.buttons["목표"].waitForExistence(timeout: 10))
+        return app
+    }
+    private func openGoalSheet(_ app: XCUIApplication) {
+        app.buttons["목표"].tap()
+        XCTAssertTrue(app.navigationBars["목표"].waitForExistence(timeout: 10))
+    }
+
+    private static let notConsented = "목표를 AI에 보내는 데 동의하지 않았어요. 행동 제안을 받으려 하면 그때 물어볼게요."
+
+    /// 서버 AI를 켜고 동의하지 않은 상태로 시작한다. 서버 설정이 없는 빌드라 공급자는 `사용 불가`다.
+    private func serverApp() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ios_core_flow", "YES", "-user_server_ai", "YES", "-suggestion_timing", "NO"]
+        app.launch()
+        XCTAssertTrue(app.buttons["목표"].waitForExistence(timeout: 10))
+        openGoalSheet(app)
+        // 앞선 실행에서 동의했으면 철회한다.
+        let withdraw = app.buttons["AI 전송 동의 철회"]
+        if withdraw.exists { scrollTo(app, withdraw).tap() }
+        XCTAssertTrue(app.staticTexts[Self.notConsented].waitForExistence(timeout: 10))
+        app.buttons["닫기"].tap()
         return app
     }
     private func startLocalGoal(_ app: XCUIApplication, goal: String, firstAction: String) {
