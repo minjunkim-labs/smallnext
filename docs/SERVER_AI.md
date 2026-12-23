@@ -110,7 +110,7 @@ API가 멈춰 있으면 매월 1일 timer만 삭제하므로 보관 기간을 �
 3. 비대칭 JWT 서명 키, 익명 인증과 서버 전용 DB 권한을 확인합니다. Data API는 OFF로 유지합니다. DB 비밀번호와 제공사 키를 앱·이미지·Git에 넣지 마십시오.
 4. `AI_USAGE_HASH_KEY`에 32자 이상의 임의 값을 넣습니다. 공개 베타에서만 `AI_PUBLIC_ACCESS=1`을 설정합니다.
 5. #242의 유료 smoke 승인 때 `claude-haiku-5-5 / xhigh`의 계정 API 접근, 현재 단가와 전송·보관 조건을 확인합니다. `ANTHROPIC_API_KEY`는 서버에만 설정합니다.
-6. 확인 근거를 남긴 뒤 `AI_MODEL_CONFIRMED=1`과 `USER_SERVER_AI=1`을 설정하고, 허용 UID만으로 #242의 유료 smoke를 수행합니다. 시험 익명 계정으로 `DELETE /v1/account`가 204로 답하는지, 삭제 뒤 재시도가 `user_not_found`로 끝나는지 확인합니다. 삭제 뒤 Auth 로그에 계정 식별자·IP가 얼마나 남는지도 확인해 처리방침의 `[확정 필요]`를 채웁니다. 누적 비용은 3 USD 이하로 유지합니다. smoke 결과와 누적 비용을 #242에 기록한 뒤에만 `AI_PUBLIC_ACCESS=1`을 설정합니다.
+6. 확인 근거를 남긴 뒤 `AI_MODEL_CONFIRMED=1`과 `USER_SERVER_AI=1`을 설정하고, 허용 UID만으로 #242의 유료 smoke를 수행합니다. 시험 익명 계정으로 `DELETE /v1/account`가 204로 답하는지, 삭제 뒤 재시도가 `user_not_found`로 끝나는지 확인합니다. 삭제 뒤 Auth 로그에 계정 식별자·IP가 얼마나 남는지도 확인해 처리방침의 보관 기간(인증 감사 기록 24시간, API·데이터베이스 기록 1일)과 다르면 처리방침을 고칩니다. 누적 비용은 3 USD 이하로 유지합니다. smoke 결과와 누적 비용을 #242에 기록한 뒤에만 `AI_PUBLIC_ACCESS=1`을 설정합니다.
 
 `AI_INPUT_MICRO_USD_PER_MILLION`은 캐시 쓰기를 포함한 입력의 최대 단가를 사용합니다.
 캐시 읽기 할인으로 예산을 줄이지 않습니다. 출력 단가는 reasoning 토큰을 포함합니다.
