@@ -138,7 +138,8 @@ class ServerSuggestionProvider private constructor(
 
     companion object {
         internal const val TIMEOUT_SECONDS = 160L
-        private const val BLOCKER_LIMIT = 2 * 1024
+        /** 막힘 원인의 UTF-8 바이트 상한이다. 목표 입력도 같은 값으로 검사한다. */
+        internal const val BLOCKER_LIMIT = 2 * 1024
         private const val BODY_LIMIT = 32 * 1024
         private const val RESPONSE_LIMIT = 128 * 1024L
         private const val TOKEN_LIMIT = 16 * 1024
