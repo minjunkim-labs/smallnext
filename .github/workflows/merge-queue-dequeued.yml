@@ -103,6 +103,6 @@ jobs:
             fi
             [ -z "$run_url" ] || { echo; echo "마지막 merge group 실행: $run_url"; }
             echo
-            echo "다음: 원인을 고친 뒤 큐에 다시 넣는다. 일시 실패면 실행을 재실행하고 다시 넣는다."
+            echo "다음: 원인을 고친 뒤 큐에 다시 넣는다. 일시 실패(예: 실행기 미배정)면 고칠 것 없이 다시 넣는다. 빠진 뒤에는 위 실행을 재실행해도 큐로 돌아가지 않는다."
           } > body.md
           gh api "repos/$REPO/issues/$PR/comments" -F body=@body.md --silent
