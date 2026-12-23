@@ -1180,6 +1180,14 @@ struct CoreFlowView: View {
             goalContextExpanded = true
             goalFieldToFocus = fields.first
             AccessibilityNotification.Announcement(fields.map(\.problem).joined(separator: " ")).post()
+        } catch ProgressFlowError.goalBlockerTooLong {
+            let message = "막힌 점이 너무 길어요. 한글 약 680자까지 보낼 수 있으니 줄여 주세요. 작성 중인 내용은 유지했어요."
+            goalInputProblem = message
+            AccessibilityNotification.Announcement(message).post()
+        } catch ProgressFlowError.goalInputTooLong {
+            let message = "적은 내용이 모두 합쳐 너무 길어요. 목표를 한 문장으로 적으면 한글 약 7,500자까지 보낼 수 있어요. 고른 발췌·요약처럼 긴 내용부터 줄여 주세요. 작성 중인 내용은 유지했어요."
+            goalInputProblem = message
+            AccessibilityNotification.Announcement(message).post()
         } catch where editingSupplemental {
             reportSupplementalFailure(error)
         } catch {

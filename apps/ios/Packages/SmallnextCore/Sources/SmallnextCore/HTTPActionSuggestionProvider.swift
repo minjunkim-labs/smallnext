@@ -156,9 +156,12 @@ public struct HTTPActionSuggestionProvider: ActionSuggestionProvider {
         }
     }
 
+    /// 막힘 원인의 UTF-8 바이트 상한이다. 목표 입력도 같은 값으로 검사한다.
+    static let blockerLimit = 2048
+
     /// 답을 확정하기 전에도 실제 송신할 본문과 같은 상한을 검사한다.
     static func requestBody(_ request: SuggestionRequest) throws -> Data {
-        guard (request.blocker?.utf8.count ?? 0) <= 2048 else { throw SuggestionFailure.rejected }
+        guard (request.blocker?.utf8.count ?? 0) <= blockerLimit else { throw SuggestionFailure.rejected }
         let input = Input(request)
         guard try JSONEncoder().encode(input).count <= 32 * 1024 else { throw SuggestionFailure.rejected }
         let bytes = try JSONEncoder().encode(Payload(state_key: request.stateKey, input: input))

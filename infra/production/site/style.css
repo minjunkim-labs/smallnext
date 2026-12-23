@@ -7,3 +7,10 @@ p, li { line-height: 1.6; }
 table { border-collapse: collapse; width: 100%; }
 th, td { border: 1px solid; padding: 0.4rem; text-align: left; vertical-align: top; }
 .draft { border: 2px solid; padding: 0.75rem; }
+@media (max-width: 40rem) {
+  .stack thead { display: none; }
+  .stack, .stack tbody, .stack tr, .stack td { display: block; }
+  .stack tr { border: 1px solid; margin-bottom: 1rem; }
+  .stack td { border: 0; overflow-wrap: anywhere; }
+  .stack td::before { content: attr(data-label); display: block; font-weight: bold; }
+}

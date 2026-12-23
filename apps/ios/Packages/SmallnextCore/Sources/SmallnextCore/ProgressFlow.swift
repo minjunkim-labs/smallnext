@@ -196,6 +196,10 @@ public enum ProgressFlowError: Error {
     case deletionNotConfirmed
     case supplementalContextTooLarge
     case supplementalRequestTooLarge
+    /// 막힌 점이 요청의 막힘 상한을 넘는다. 목표를 만들지 않고 입력 초안은 그대로다.
+    case goalBlockerTooLong
+    /// 목표 입력 전체가 `goalInputBodyLimit`를 넘는다. 목표를 만들지 않고 입력 초안은 그대로다.
+    case goalInputTooLong
 }
 
 /// 화면이 호출하는 진행 흐름의 유일한 진입점이다.
@@ -463,7 +467,11 @@ public final class ProgressFlow {
                            deferredActions: try deferredCards(db, goalID: goalID))
     }
 
-    /// 선택 입력을 검사해 저장한다. 확인용 요약만 요청한다.
+    /// 목표 입력에서 받는 목표 준비 요청 본문의 상한이다. 요청 상한 32 KiB보다 작다.
+    /// 저장한 목표의 맥락은 고칠 수 없으므로, 뒤 요청에 더해질 완료 조건·답·기록의 자리를 남긴다.
+    private nonisolated static let goalInputBodyLimit = 24 * 1024
+
+    /// 선택 입력을 검사해 저장한다. 확인용 요약만 요청한다. 너무 길면 목표를 만들지 않는다.
     public func prepareGoal() throws {
         guard screen == .goalInput else { throw ProgressFlowError.goalInputNotActive }
         let input = goalInput
@@ -480,6 +488,8 @@ public final class ProgressFlow {
         }
         if !minutesText.isEmpty, (minutes ?? 0) <= 0 { invalid.append(.availableMinutes) }
         guard invalid.isEmpty else { throw ProgressFlowError.invalidGoalContext(invalid) }
+        let blocker = Self.nonempty(input.blocker)
+        guard (blocker?.utf8.count ?? 0) <= HTTPActionSuggestionProvider.blockerLimit else { throw ProgressFlowError.goalBlockerTooLong }
         try perform { db in
             if let previous = try Self.selectedGoalID(db) {
                 try Self.endPendingRequests(db, goalID: previous, status: "interrupted")
@@ -491,14 +501,19 @@ public final class ProgressFlow {
                                   is_confirmed, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
                 """,
-                arguments: [statement, Self.nonempty(input.deadline), Self.nonempty(input.currentState), Self.nonempty(input.blocker),
+                arguments: [statement, Self.nonempty(input.deadline), Self.nonempty(input.currentState), blocker,
                             String(decoding: try JSONEncoder().encode(urls), as: UTF8.self), Self.nonempty(input.materialExcerpt), minutes, now, now]
             )
             let goalID = db.lastInsertedRowID
             try db.execute(sql: "UPDATE app_metadata SET key = ? WHERE key = 'goal_input'", arguments: ["goal_input:\(goalID)"])
             try db.execute(sql: "INSERT INTO app_metadata (key, value) VALUES ('selected_goal_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                            arguments: [String(goalID)])
-            return try Self.insertRequest(db, goalID: goalID, kind: .goalPreparation)
+            let pending = try Self.insertRequest(db, goalID: goalID, kind: .goalPreparation)
+            // 실제 송신할 본문으로 잰다. 넘으면 예외로 트랜잭션을 되돌려 목표를 남기지 않는다.
+            guard let body = try? HTTPActionSuggestionProvider.requestBody(pending.request), body.count <= Self.goalInputBodyLimit else {
+                throw ProgressFlowError.goalInputTooLong
+            }
+            return pending
         }
     }
 

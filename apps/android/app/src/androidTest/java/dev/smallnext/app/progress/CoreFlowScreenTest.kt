@@ -324,6 +324,40 @@ class CoreFlowScreenTest {
         assertEquals(listOf(SuggestionKind.GOAL_PREPARATION), provider.requests.map { it.kind })
     }
 
+    // 너무 긴 입력(최대 글꼴): 목표를 만들거나 요청하지 않고 줄일 칸과 길이를 보이고 읽어 준다. 줄이면 요청한다.
+    @Test
+    fun tooLongInputShowsWhatToShortenWithoutRequest() {
+        val provider = ScriptedProvider(GoalSummary("화분이 새 자리에 있다"))
+        val flow = flow(provider)
+        val blocker = "가".repeat(683)
+        val excerpt = "가".repeat(12_000)
+        runBlocking { flow.updateGoalInput(GoalInput("화분 옮기기", blocker = blocker, materialExcerpt = excerpt)) }
+        show(flow, fontScale = 2f)
+
+        fun assertProblem(problem: String, input: GoalInput) {
+            compose.onNodeWithText("첫 행동 받기").performScrollTo().clickAfterTyping()
+            assertAnnounced(problem)
+            compose.onNodeWithText(problem).performScrollTo().assertIsDisplayed()
+            assertFullyLaidOut(problem)
+            assertEquals(ProgressScreen.GoalInput, flow.state.value.screen)
+            assertEquals(input, flow.state.value.goalInput)
+            assertTrue(provider.requests.isEmpty())
+        }
+        assertProblem(
+            "막힌 점이 너무 길어요. 한글 약 680자까지 보낼 수 있으니 줄여 주세요. 작성 중인 내용은 유지했어요.",
+            GoalInput("화분 옮기기", blocker = blocker, materialExcerpt = excerpt),
+        )
+        compose.onNode(hasSetTextAction() and hasText("막힌 점 (선택)")).performScrollTo().performTextClearance()
+        assertProblem(
+            "적은 내용이 모두 합쳐 너무 길어요. 목표를 한 문장으로 적으면 한글 약 7,500자까지 보낼 수 있어요. 고른 발췌·요약처럼 긴 내용부터 줄여 주세요. 작성 중인 내용은 유지했어요.",
+            GoalInput("화분 옮기기", materialExcerpt = excerpt),
+        )
+        compose.onNode(hasSetTextAction() and hasText("고른 발췌·요약 (선택)")).performScrollTo().performTextClearance()
+        compose.onNodeWithText("첫 행동 받기").performScrollTo().clickAfterTyping()
+        waitForText("확인하고 시작")
+        assertEquals(listOf(SuggestionKind.GOAL_PREPARATION), provider.requests.map { it.kind })
+    }
+
     // 다시 연 목표 입력 초안에 선택 입력이 있으면 펼쳐서 보여준다. 보내질 자료와 입력 오류가 가려지지 않는다.
     @Test
     fun restoredOptionalDraftShowsOptionalFields() {

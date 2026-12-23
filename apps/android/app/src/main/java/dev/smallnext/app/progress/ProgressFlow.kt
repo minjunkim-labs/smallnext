@@ -178,6 +178,10 @@ class ProgressFlowException(val reason: Reason, val invalidFields: List<GoalCont
         SUPPLEMENTAL_CONTEXT_TOO_LARGE,
         /** 확인해 저장한 보충 내용을 더하면 보낼 전체 본문이 상한을 넘는다. 저장한 내용·초안·안내는 그대로다. */
         SUPPLEMENTAL_REQUEST_TOO_LARGE,
+        /** 막힌 점이 요청의 막힘 상한을 넘는다. 목표를 만들지 않고 입력 초안은 그대로다. */
+        GOAL_BLOCKER_TOO_LONG,
+        /** 목표 입력 전체가 [GOAL_INPUT_BODY_LIMIT]를 넘는다. 목표를 만들지 않고 입력 초안은 그대로다. */
+        GOAL_INPUT_TOO_LONG,
     }
 }
 
@@ -402,7 +406,7 @@ class ProgressFlow private constructor(
     }
 
     /**
-     * 선택 입력을 검사해 저장한다. 확인용 요약만 요청한다.
+     * 선택 입력을 검사해 저장한다. 확인용 요약만 요청한다. 너무 길면 목표를 만들지 않는다.
      * [draft]를 주면 검사 전에 초안으로 먼저 저장한다. 검사에 실패해도 초안은 남는다. 없으면 저장한 초안을 쓴다.
      */
     suspend fun prepareGoal(draft: GoalInput? = null) = serially {
@@ -418,6 +422,8 @@ class ProgressFlow private constructor(
             if (minutesText.isNotEmpty() && (minutes ?: 0) <= 0) add(GoalContextField.AVAILABLE_MINUTES)
         }
         if (invalid.isNotEmpty()) throw ProgressFlowException(ProgressFlowException.Reason.INVALID_GOAL_CONTEXT, invalid)
+        val blocker = nonempty(input.blocker)
+        if ((blocker?.toByteArray()?.size ?: 0) > ServerSuggestionProvider.BLOCKER_LIMIT) fail(ProgressFlowException.Reason.GOAL_BLOCKER_TOO_LONG)
         perform { db ->
             selectedGoalId(db)?.let { endPendingRequests(db, it, "interrupted") }
             val now = System.currentTimeMillis()
@@ -427,12 +433,20 @@ class ProgressFlow private constructor(
                                   completion_criteria, proposed_completion_criteria, is_confirmed, status, revision, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, 'active', 0, ?, ?)
                 """,
-                statement, nonempty(input.deadline), nonempty(input.currentState), nonempty(input.blocker),
+                statement, nonempty(input.deadline), nonempty(input.currentState), blocker,
                 gson.toJson(links), nonempty(input.materialExcerpt), minutes, now, now,
             )
             db.update("UPDATE app_metadata SET `key` = ? WHERE `key` = ?", "$GOAL_INPUT:$goalId", GOAL_INPUT)
             db.setMetadata(SELECTED_GOAL_ID, goalId.toString())
-            insertRequest(db, goalId, SuggestionKind.GOAL_PREPARATION)
+            insertRequest(db, goalId, SuggestionKind.GOAL_PREPARATION).also {
+                // 실제 송신할 본문으로 잰다. 넘으면 예외로 트랜잭션을 되돌려 목표를 남기지 않는다.
+                val size = try {
+                    ServerSuggestionProvider.requestBody(it.request).size
+                } catch (_: SuggestionException) {
+                    fail(ProgressFlowException.Reason.GOAL_INPUT_TOO_LONG)
+                }
+                if (size > GOAL_INPUT_BODY_LIMIT) fail(ProgressFlowException.Reason.GOAL_INPUT_TOO_LONG)
+            }
         }
     }
 
@@ -860,6 +874,12 @@ class ProgressFlow private constructor(
         private fun fail(reason: ProgressFlowException.Reason): Nothing = throw ProgressFlowException(reason)
 
         private const val SUPPLEMENTAL_LIMIT = 32 * 1024
+
+        /**
+         * 목표 입력에서 받는 목표 준비 요청 본문의 상한이다. 요청 상한 32 KiB보다 작다.
+         * 저장한 목표의 맥락은 고칠 수 없으므로, 뒤 요청에 더해질 완료 조건·답·기록의 자리를 남긴다.
+         */
+        private const val GOAL_INPUT_BODY_LIMIT = 24 * 1024
 
         private fun requireSupplementalSize(text: String) {
             if (text.toByteArray().size > SUPPLEMENTAL_LIMIT) fail(ProgressFlowException.Reason.SUPPLEMENTAL_CONTEXT_TOO_LARGE)

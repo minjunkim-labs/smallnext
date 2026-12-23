@@ -334,6 +334,10 @@ internal fun CoreFlowScreen(
                         goalFieldProblems.show(error.invalidFields)
                         announce(error.invalidFields.joinToString(" ") { resources.getString(it.problem) })
                     }
+                    ProgressFlowException.Reason.GOAL_BLOCKER_TOO_LONG ->
+                        goalInputProblem = resources.getString(R.string.goal_blocker_too_long).also(announce)
+                    ProgressFlowException.Reason.GOAL_INPUT_TOO_LONG ->
+                        goalInputProblem = resources.getString(R.string.goal_input_too_long).also(announce)
                     // 답 초안은 명령 전에 저장했다. 답 저장만 되돌렸다.
                     ProgressFlowException.Reason.ANSWER_EXCEEDS_REQUEST_LIMIT ->
                         goalInputProblem = resources.getString(R.string.answer_too_long).also(announce)

@@ -298,6 +298,50 @@ class ProgressFlowTest {
         assertTrue(provider.requests.isEmpty())
     }
 
+    // 저장한 목표의 맥락은 고칠 수 없다. 보낼 수 없는 길이는 목표로 저장하기 전에 막는다.
+    @Test
+    fun testOversizedBlockerStaysInDraftWithoutStoringGoal() = runBlocking {
+        val provider = ScriptedProvider(GoalSummary("정리를 마쳤다"))
+        val flow = makeFlow(provider, preparing = false)
+        val limit = "가".repeat(682) + "xx"
+        assertGoalInputRejected(GoalInput("정리", blocker = limit + "x"), ProgressFlowException.Reason.GOAL_BLOCKER_TOO_LONG, flow, provider)
+
+        flow.prepareGoal(GoalInput("정리", blocker = " $limit\n"))
+        flow.awaitSuggestion()
+        assertEquals(listOf<String?>(limit), provider.requests.map { it.blocker })
+        assertEquals(ProgressScreen.PreparingGoal(null, "정리를 마쳤다", null), flow.state.value.screen)
+    }
+
+    @Test
+    fun testOversizedGoalInputStaysInDraftWithoutStoringGoal() = runBlocking {
+        val provider = ScriptedProvider(GoalSummary("정리를 마쳤다"))
+        val flow = makeFlow(provider, preparing = false)
+        // 첫 목표의 준비 요청과 같은 본문에서 발췌만 늘려 24 KiB 경계를 만든다.
+        val base = SuggestionRequest(SuggestionKind.GOAL_PREPARATION, "정리", context = GoalContext(materialExcerpt = "x"), stateKey = "1:0")
+        val limit = "x".repeat(24 * 1024 - ServerSuggestionProvider.requestBody(base).size + 1)
+        assertGoalInputRejected(GoalInput("정리", materialExcerpt = limit + "x"), ProgressFlowException.Reason.GOAL_INPUT_TOO_LONG, flow, provider)
+        // 요청 본문 상한 32 KiB까지 넘는 붙여넣기도 같은 안내다.
+        assertGoalInputRejected(GoalInput("정리", materialExcerpt = "가".repeat(12_000)), ProgressFlowException.Reason.GOAL_INPUT_TOO_LONG, flow, provider)
+
+        flow.prepareGoal(GoalInput("정리", materialExcerpt = limit))
+        flow.awaitSuggestion()
+        assertEquals(listOf(24 * 1024), provider.requests.map { ServerSuggestionProvider.requestBody(it).size })
+        assertEquals(ProgressScreen.PreparingGoal(null, "정리를 마쳤다", null), flow.state.value.screen)
+    }
+
+    private suspend fun assertGoalInputRejected(
+        input: GoalInput, reason: ProgressFlowException.Reason, flow: ProgressFlow, provider: ScriptedProvider,
+    ) {
+        assertEquals(reason, (failure { flow.prepareGoal(input) } as? ProgressFlowException)?.reason)
+        assertEquals(ProgressScreen.GoalInput, flow.state.value.screen)
+        val reopened = makeFlow(UnavailableSuggestionProvider, preparing = false)
+        assertEquals(input, reopened.state.value.goalInput)
+        assertEquals(ProgressScreen.GoalInput, reopened.state.value.screen)
+        assertEquals(0L, count("SELECT COUNT(*) FROM goal"))
+        assertEquals(0L, count("SELECT COUNT(*) FROM suggestion_request"))
+        assertTrue(provider.requests.isEmpty())
+    }
+
     @Test
     fun testWhitespaceOnlyOptionalLinkIsTreatedAsEmpty() = runBlocking {
         val provider = ScriptedProvider(GoalSummary("메모를 정리했다"))
