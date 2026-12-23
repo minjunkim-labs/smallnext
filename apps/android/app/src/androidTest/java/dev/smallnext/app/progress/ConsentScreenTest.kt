@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -221,7 +222,7 @@ class ConsentScreenTest {
         "받는 곳" to "Anthropic의 AI(Claude). Smallnext 서버를 거쳐요.",
         "쓰는 곳" to "지금 할 작은 행동을 제안할 때",
     )
-    private val note = "이름과 연락처는 묻지 않아요. 동의는 ‘목표’에서 언제든 철회할 수 있어요."
+    private val note = "이름과 연락처 대신 익명 계정을 써요. 동의는 ‘목표’에서 언제든 철회할 수 있어요."
     private val agreeFirst = "동의하고 첫 행동 받기"
     private val agree = "동의하고 계속"
     private val later = "나중에"
@@ -370,8 +371,15 @@ class ConsentScreenTest {
         waitForText(title)
         tap(agreeFirst)
         waitForText(storageFailed)
+        // 시트 안의 글이 직접 읽힌다. 뒤 화면의 안내는 비어 있어 두 번 읽히지 않는다.
+        compose.onNodeWithText(storageFailed).assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.onNode(hasTestTag(ANNOUNCEMENT)).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
         compose.onNodeWithText(title).assertExists()
         assertFalse(store.value)
+        assertTrue(provider.requests.isEmpty())
+        // 다시 실패하면 글이 바뀌어 다시 읽힌다.
+        tap(agreeFirst)
+        waitForText("$storageFailed\u200B")
         assertTrue(provider.requests.isEmpty())
         store.failing = false
         tap(agreeFirst)
@@ -649,6 +657,10 @@ class ConsentScreenTest {
             assertFullyLaidOut(text)
         }
         for (text in listOf("개인정보 처리방침", agreeFirst, later)) compose.onNodeWithText(text).performScrollTo().assertHeightIsAtLeast(48.dp)
+        // 한쪽 이름만 두 줄이 돼도 두 버튼의 높이가 같다.
+        val (agreeSize, laterSize) = listOf(agreeFirst, later).map { compose.onNodeWithText(it).fetchSemanticsNode().size }
+        assertEquals(agreeSize.height.toFloat(), laterSize.height.toFloat(), 1f)
+        assertEquals(agreeSize.width.toFloat(), laterSize.width.toFloat(), 1f)
     }
 
     // 가로 화면에서는 두 버튼을 나란히 고정한다. 스크롤하지 않아도 `나중에`까지 온전히 보인다.

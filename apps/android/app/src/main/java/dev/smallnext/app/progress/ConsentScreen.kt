@@ -34,6 +34,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,6 +47,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -58,8 +61,8 @@ import kotlinx.coroutines.withContext
 
 /** 동의가 필요한 명령이다. 누른 명령은 동의한 뒤에만 실행한다. [agree]는 시트의 주 버튼 이름이다. */
 internal class ConsentRequest(@param:StringRes val agree: Int, val command: () -> Unit) {
-    /** 동의를 저장하지 못했다. 시트에 남아 알리고 아무것도 보내지 않는다. */
-    var storageFailed by mutableStateOf(false)
+    /** 동의를 저장하지 못한 횟수다. 시트에 남아 알리고 아무것도 보내지 않는다. */
+    var storageFailures by mutableIntStateOf(0)
 }
 
 /**
@@ -119,7 +122,14 @@ internal fun AIConsentSheet(
     ) {
         val buttons = @Composable {
             Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.commandGap)) {
-                if (request.storageFailed) StorageFailure()
+                if (request.storageFailures > 0) {
+                    // 시트는 별도 창이라 뒤 화면의 안내가 읽히지 않을 수 있다. 다시 실패하면 너비 없는 공백으로 글을 바꿔 다시 읽힌다.
+                    Text(
+                        stringResource(R.string.storage_failed) + if (request.storageFailures % 2 == 0) "\u200B" else "",
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
                 val height = FireflySpacing.barButton
                 val agreeButton = @Composable {
                     CommandButton(request.agree, minHeight = height, clickLabel = stringResource(R.string.ai_consent_agree_hint), onClick = agree)
@@ -127,15 +137,17 @@ internal fun AIConsentSheet(
                 val laterButton = @Composable {
                     CommandButton(R.string.defer, prominent = false, minHeight = height, clickLabel = stringResource(R.string.ai_consent_later_hint), onClick = decline)
                 }
+                // 한쪽 이름이 두 줄이 돼도 높이가 같다.
                 if (compactHeight && !largeText) {
-                    // 한쪽 이름이 두 줄이 돼도 높이가 같다.
                     Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(FireflySpacing.commandGap)) {
                         Box(Modifier.weight(1f).fillMaxHeight(), propagateMinConstraints = true) { agreeButton() }
                         Box(Modifier.weight(1f).fillMaxHeight(), propagateMinConstraints = true) { laterButton() }
                     }
                 } else {
-                    agreeButton()
-                    laterButton()
+                    Column(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(FireflySpacing.commandGap)) {
+                        Box(Modifier.weight(1f), propagateMinConstraints = true) { agreeButton() }
+                        Box(Modifier.weight(1f), propagateMinConstraints = true) { laterButton() }
+                    }
                 }
             }
         }

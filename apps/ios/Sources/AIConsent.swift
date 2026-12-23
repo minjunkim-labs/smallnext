@@ -82,7 +82,7 @@ struct AIConsentSheet: View {
                 row("보내는 것", "목표와 완료 조건, 답, 행동 기록, 보탠 정보(기한·현재 상태·막힌 점·시간·자료·새 정보)")
                 row("받는 곳", "Anthropic의 AI(Claude). Smallnext 서버를 거쳐요.")
                 row("쓰는 곳", "지금 할 작은 행동을 제안할 때")
-                Text("이름과 연락처는 묻지 않아요. 동의는 ‘목표’에서 언제든 철회할 수 있어요.")
+                Text("이름과 연락처 대신 익명 계정을 써요. 동의는 ‘목표’에서 언제든 철회할 수 있어요.")
                     .fireflyFont(.secondary)
                     .foregroundStyle(FireflyColor.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -117,9 +117,13 @@ struct AIConsentSheet: View {
             Button(agreeTitle, action: agree)
                 .buttonStyle(FireflyButtonStyle(kind: .primary, height: FireflySpacing.barButton))
                 .accessibilityHint("목표와 자료를 Anthropic으로 보내는 데 동의해요.")
-            Button("나중에", action: later)
-                .buttonStyle(FireflyButtonStyle(kind: .outline, height: FireflySpacing.barButton))
-                .accessibilityHint("보내지 않고 돌아가요.")
+            Button(action: later) {
+                // 동의 버튼의 이름이 두 줄이 돼도 높이가 같게 그 이름만큼 자리를 잡는다.
+                Text(agreeTitle).hidden().overlay { Text("나중에") }
+            }
+            .accessibilityLabel("나중에")
+            .buttonStyle(FireflyButtonStyle(kind: .outline, height: FireflySpacing.barButton))
+            .accessibilityHint("보내지 않고 돌아가요.")
         }
     }
 

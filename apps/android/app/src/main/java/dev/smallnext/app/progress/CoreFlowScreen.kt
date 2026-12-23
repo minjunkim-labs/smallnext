@@ -616,8 +616,7 @@ internal fun CoreFlowScreen(
                         consentRequest = null
                         request.command()
                     } else {
-                        request.storageFailed = true
-                        announce(resources.getString(R.string.storage_failed))
+                        request.storageFailures += 1
                     }
                 }
             },
