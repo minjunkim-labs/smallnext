@@ -102,5 +102,9 @@ pub fn router(database: PgPool) -> Router {
 }
 
 pub async fn migrate(database: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    sqlx::migrate!().run(database).await
+    let mut migrator = sqlx::migrate!();
+    // A rollback runs an earlier image after a later migration, so unknown versions are allowed.
+    // A changed checksum or a half-applied migration still fails.
+    migrator.set_ignore_missing(true);
+    migrator.run(database).await
 }
