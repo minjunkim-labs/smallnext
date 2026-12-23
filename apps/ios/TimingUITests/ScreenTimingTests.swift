@@ -597,7 +597,7 @@ final class ScreenTimingTests: XCTestCase {
         withdraw.tap()
         XCTAssertTrue(app.staticTexts["AI 제안 전송 동의"].waitForExistence(timeout: 10))
         XCTAssertTrue(agree.exists)
-        XCTAssertTrue(app.staticTexts["모든 행동 제안에 AI를 쓰므로 동의해야 시작할 수 있습니다. 동의 전에는 AI로 아무것도 보내지 않습니다. ‘목표’에서 언제든 동의를 철회할 수 있습니다."].exists)
+        XCTAssertTrue(app.staticTexts["동의해야 시작할 수 있고, ‘목표’에서 언제든 철회할 수 있습니다. 이름이나 연락처 대신 익명 계정을 씁니다."].exists)
         XCTAssertNotNil(attach(app, name: "consent-after-withdraw"))
         app.terminate()
     }

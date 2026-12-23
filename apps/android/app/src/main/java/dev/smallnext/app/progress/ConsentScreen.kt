@@ -99,7 +99,6 @@ internal fun AIConsentContent(
     ) {
         Heading(R.string.ai_consent_title, MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.ai_consent_sending), style = MaterialTheme.typography.bodyLarge)
-        Text(stringResource(R.string.ai_consent_anonymous), style = MaterialTheme.typography.bodyLarge)
         Text(stringResource(R.string.ai_consent_required), style = MaterialTheme.typography.bodyLarge)
         if (privacyPolicyUrl != null) PrivacyPolicyLink(privacyPolicyUrl)
         CommandButton(

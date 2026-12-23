@@ -158,9 +158,8 @@ class ConsentScreenTest {
     }
 
     private val title = "AI 제안 전송 동의"
-    private val sending = "작은 행동을 제안하려면 입력한 목표, 완료 조건, 자료 링크·발췌, 행동 기록과 답을 Smallnext 서버를 거쳐 Anthropic(Claude)으로 보냅니다."
-    private val anonymous = "요청에는 익명 계정이 함께 쓰입니다. 이름이나 연락처는 묻지 않습니다."
-    private val required = "모든 행동 제안에 AI를 쓰므로 동의해야 시작할 수 있습니다. 동의 전에는 AI로 아무것도 보내지 않습니다. ‘목표’에서 언제든 동의를 철회할 수 있습니다."
+    private val sending = "입력한 목표와 자료, 답, 행동 기록을 Smallnext 서버를 거쳐 Anthropic(Claude)으로 보내 작은 행동을 제안합니다."
+    private val required = "동의해야 시작할 수 있고, ‘목표’에서 언제든 철회할 수 있습니다. 이름이나 연락처 대신 익명 계정을 씁니다."
     private val agree = "동의하고 계속"
     private val deleteButton = "이 기기의 목표와 기록 삭제"
     private val deleted = "이 기기의 목표와 기록을 삭제했어요."
@@ -199,7 +198,7 @@ class ConsentScreenTest {
         show(emptyFlow())
         waitForText(title)
         assertHeading(title)
-        for (text in listOf(sending, anonymous, required)) compose.onNodeWithText(text).assertExists()
+        for (text in listOf(sending, required)) compose.onNodeWithText(text).assertExists()
         compose.onNodeWithText("목표").assertDoesNotExist()
         compose.onNodeWithText(agree).assertHeightIsAtLeast(48.dp)
             .assertClickLabel("목표와 자료를 Anthropic으로 보내는 데 동의합니다.")
