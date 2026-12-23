@@ -1219,7 +1219,7 @@ private fun PreparingGoalContent(
             screen.problem == null && question != null -> {
                 // 새로 나타난 질문으로 입력 초점을 옮긴다. TalkBack 초점이 따라오는지는 실제 TalkBack으로 아직 확인하지 않았다. 초점을 받으면 질문이 보이도록 스크롤된다.
                 val focus = remember { FocusRequester() }
-                Text(question, Modifier.focusRequester(focus).focusable(), style = MaterialTheme.typography.titleMedium)
+                Text(question, Modifier.focusRequester(focus).focusable().semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                 LaunchedEffect(question) { focus.requestFocus() }
                 key(input?.requestId) {
                     val answer = rememberTextFieldState(input?.text.orEmpty())
@@ -1235,7 +1235,7 @@ private fun PreparingGoalContent(
             screen.problem == null && criteria != null -> {
                 var edited by rememberSaveable(input?.requestId) { mutableStateOf(input?.text ?: criteria) }
                 if (input != null) ReportDrafts { it.copy(completionCriteria = edited, requestId = input.requestId) }
-                Text(stringResource(R.string.completion_criteria), style = MaterialTheme.typography.titleMedium)
+                Heading(R.string.completion_criteria, MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
                     edited,
                     {
@@ -1245,7 +1245,7 @@ private fun PreparingGoalContent(
                     Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.completion_criteria_prompt)) },
                 )
-                Text(stringResource(R.string.current_state), style = MaterialTheme.typography.titleMedium)
+                Heading(R.string.current_state, MaterialTheme.typography.titleMedium)
                 Text(goal?.context?.currentState ?: stringResource(R.string.current_state_missing))
                 Text(stringResource(R.string.goal_review_guide))
                 CommandButton(R.string.confirm_goal, enabled = edited.isNotBlank()) {
@@ -1264,7 +1264,7 @@ private fun PreparingGoalContent(
 internal fun ResultSection(@StringRes title: Int, results: List<ActionResult>) {
     if (results.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.compact)) {
-        Text(stringResource(title), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(title), Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         results.forEach { Text(it.body, style = MaterialTheme.typography.bodyLarge) }
     }
 }
@@ -1387,11 +1387,11 @@ private fun StoppedGoalContent(card: ActionCard?) {
         Heading(R.string.stopped_goal_title, MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.goal_stopped_notice), style = MaterialTheme.typography.bodyLarge)
         if (card != null) {
-            Text(stringResource(R.string.last_action), style = MaterialTheme.typography.titleMedium)
+            Heading(R.string.last_action, MaterialTheme.typography.titleMedium)
             Text(card.task, style = MaterialTheme.typography.bodyLarge)
             ResultSection(R.string.action_results, card.results)
             if (card.draft.isNotEmpty()) {
-                Text(stringResource(R.string.input_draft), style = MaterialTheme.typography.titleMedium)
+                Heading(R.string.input_draft, MaterialTheme.typography.titleMedium)
                 Text(card.draft, style = MaterialTheme.typography.bodyLarge)
             }
         }

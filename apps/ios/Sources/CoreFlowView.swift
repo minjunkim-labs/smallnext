@@ -259,11 +259,11 @@ struct CoreFlowView: View {
                 Text("진행 상태와 입력·기록을 보관했어요.")
                     .fixedSize(horizontal: false, vertical: true)
                 if let card {
-                    Text("마지막 행동").font(.headline)
+                    Text("마지막 행동").font(.headline).accessibilityAddTraits(.isHeader)
                     Text(card.task).fixedSize(horizontal: false, vertical: true)
                     resultSection("이 행동에 남긴 결과", results: card.results)
                     if !card.draft.isEmpty {
-                        Text("입력 초안").font(.headline)
+                        Text("입력 초안").font(.headline).accessibilityAddTraits(.isHeader)
                         Text(card.draft).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -274,16 +274,16 @@ struct CoreFlowView: View {
                     .fireflyFont(.screenTitle).accessibilityAddTraits(.isHeader)
                 Text(flow.goalDetails?.statement ?? "").fixedSize(horizontal: false, vertical: true)
                 if let question, problem == nil {
-                    Text(question).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    Text(question).font(.headline).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                     TextField("알고 있는 답", text: suggestionBinding($answerText), prompt: fireflyPrompt("알고 있는 답"), axis: .vertical)
                         .fireflyField().accessibilityLabel("목표 확인 질문 답")
                     commandButton("답 보내기") { try flow.answerGoalQuestion(answerText) }
                         .disabled(answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } else if criteria != nil, problem == nil {
-                    Text("완료 조건").font(.headline)
+                    Text("완료 조건").font(.headline).accessibilityAddTraits(.isHeader)
                     TextField("이 목표가 끝난 기준", text: suggestionBinding($criteriaText), prompt: fireflyPrompt("이 목표가 끝난 기준"), axis: .vertical)
                         .fireflyField().accessibilityLabel("목표 완료 조건")
-                    Text("현재 상태").font(.headline)
+                    Text("현재 상태").font(.headline).accessibilityAddTraits(.isHeader)
                     Text(flow.goalDetails?.context.currentState ?? "아직 알려주지 않았어요.")
                         .fixedSize(horizontal: false, vertical: true)
                     Text("완료 조건과 현재 상태를 확인해 주세요. 완료 조건은 직접 고칠 수 있어요.")
@@ -396,7 +396,7 @@ struct CoreFlowView: View {
 
     private func supplementalEditor(goalID: Int64) -> some View {
         VStack(alignment: .leading, spacing: FireflySpacing.command) {
-            Text("추가로 알려줄 내용").font(.headline)
+            Text("추가로 알려줄 내용").font(.headline).accessibilityAddTraits(.isHeader)
             TextField("추가로 알려줄 내용", text: Binding(get: { supplementalText }, set: { text in
                 guard editingSupplemental, flow.goalDetails?.id == goalID else { return }
                 supplementalText = text
@@ -790,6 +790,7 @@ struct CoreFlowView: View {
                 Text("행동 결과")
                     .fireflyFont(.secondary)
                     .foregroundStyle(FireflyColor.inkSecondary)
+                    .accessibilityAddTraits(.isHeader)
                 TextField("문장이나 메모를 적어 주세요.", text: Binding(
                     get: { draftText },
                     set: { saveDraft($0, for: card.id) }
@@ -1064,6 +1065,7 @@ struct CoreFlowView: View {
                 Text(title)
                     .font(.subheadline)
                     .foregroundStyle(FireflyColor.inkSecondary)
+                    .accessibilityAddTraits(.isHeader)
                 ForEach(results) { result in
                     Text(result.body)
                         .fixedSize(horizontal: false, vertical: true)

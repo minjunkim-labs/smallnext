@@ -360,11 +360,13 @@ class CoreFlowScreenTest {
         show(flow, fontScale = 2f)
         waitForText(question)
         compose.onNodeWithText(question).assertIsFocused()
+        assertHeading(question)
         assertFullyLaidOut(question)
         compose.onNode(hasSetTextAction() and hasText("목표 확인 질문 답")).performScrollTo().performTextInput("책상 위 서류")
         compose.waitUntil(5_000) { flow.state.value.suggestionInput?.text == "책상 위 서류" }
         compose.onNodeWithText("답 보내기").assertHeightIsAtLeast(48.dp).performScrollTo().clickAfterTyping()
         waitForText("확인하고 시작")
+        for (section in listOf("완료 조건", "현재 상태")) assertHeading(section)
         assertEquals(listOf(GoalAnswer(question, "책상 위 서류")), provider.requests[1].context.answers)
     }
 
@@ -1502,10 +1504,9 @@ class CoreFlowScreenTest {
         waitForSheetTitleGone("목표")
         assertAnnounced("목표를 중단했어요. 기록은 보관했어요.")
         assertHeading("중단한 목표")
-        compose.onNodeWithText("마지막 행동").assertExists()
+        for (section in listOf("마지막 행동", "이 행동에 남긴 결과", "입력 초안")) assertHeading(section)
         compose.onNodeWithText(third.task).assertExists()
         compose.onNodeWithText("보관할 결과").assertExists()
-        compose.onNodeWithText("입력 초안").assertExists()
         compose.onNodeWithText("보관할 초안").assertExists()
         for (text in listOf("완료", "더 작게")) compose.onAllNodes(hasText(text) and hasClickAction()).assertCountEquals(0)
         compose.onAllNodes(hasContentDescription("더 보기")).assertCountEquals(0)
