@@ -119,6 +119,9 @@ async fn external_provider(
         value["facts"] = json!([]);
         value["reduction"] = json!("");
     }
+    if mode == "long_action" && generating {
+        value["action"] = json!("가".repeat(30_000));
+    }
     let fault_mode = mode.strip_prefix("notice_").unwrap_or(&mode);
     let fault = fault_mode.strip_prefix(if generating { "generate_" } else { "check_" });
     let field = if generating { "action" } else { "evidence" };
@@ -2104,5 +2107,53 @@ async fn full_slots_and_waiters_settle_within_the_production_connection_pool() {
     let Ok(fixture) = Arc::try_unwrap(fixture) else {
         panic!("requests ended");
     };
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL; mock auth/provider against isolated PostgreSQL"]
+async fn input_that_expands_under_nfkc_is_refused_unsent_and_leaves_the_month_open() {
+    let mut fixture = Fixture::new().await;
+    fixture.use_production_limits(1).await;
+    let mut input: serde_json::Value =
+        serde_json::from_str(include_str!("../../examples/development-ai-input.json")).unwrap();
+    // About 30 KB as sent and ten times that after NFKC.
+    input["available"] = json!(["\u{FDFA}".repeat(10_000)]);
+    let body = result(fixture.request_input("user-0", "expanding", input).await).await;
+    assert_eq!(body["disposition"], "failed");
+    assert!(body["proposal"].is_null());
+    assert_eq!(body["usage"][0]["cost_micro_usd"], 0);
+    assert!(fixture.remote.calls.lock().unwrap().is_empty());
+    // The whole reservation is returned.
+    let budget: (i64, i64, bool) =
+        sqlx::query_as("SELECT charged_micro_usd, day_charged_micro_usd, blocked FROM ai_budget")
+            .fetch_one(&fixture.database)
+            .await
+            .unwrap();
+    assert_eq!(budget, (0, 0, false));
+    assert_eq!(
+        result(fixture.request("user-0", "after").await).await["disposition"],
+        "accepted"
+    );
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL; mock auth/provider against isolated PostgreSQL"]
+async fn refused_checker_call_settles_to_the_generate_call_only() {
+    let mut fixture = Fixture::new().await;
+    fixture.use_production_limits(1).await;
+    *fixture.remote.mode.lock().unwrap() = "long_action".into();
+    let body = result(fixture.request("user-0", "long").await).await;
+    assert_eq!(body["disposition"], "failed");
+    assert_eq!(fixture.remote.calls.lock().unwrap().len(), 1);
+    let spent = body["usage"][0]["cost_micro_usd"].as_i64().unwrap();
+    assert!(spent > 0);
+    assert_eq!(body["usage"][1]["cost_micro_usd"], 0);
+    let budget: (i64, bool) = sqlx::query_as("SELECT charged_micro_usd, blocked FROM ai_budget")
+        .fetch_one(&fixture.database)
+        .await
+        .unwrap();
+    assert_eq!(budget, (spent, false));
     fixture.close().await;
 }

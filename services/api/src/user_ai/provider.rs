@@ -3,6 +3,7 @@ use crate::suggestion::{self, AiInput, Disposition, Model, Proposal, Role, compa
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::time::Duration;
+use unicode_normalization::UnicodeNormalization;
 use utoipa::ToSchema;
 
 const MODEL: &str = "claude-haiku-5-5";
@@ -300,9 +301,13 @@ impl Model for Provider {
 }
 
 /// Conservative input bound: a token covers at least one UTF-8 byte of the decoded text.
+/// A tokenizer may apply NFKC first, which can grow one character from 3 to 33 bytes.
 fn input_bound(role: Role, payload: &Value) -> u64 {
     let (instructions, schema) = compact::request(role, payload);
-    let bytes = instructions.len() + schema.to_string().len() + payload.to_string().len();
+    let bytes: usize = [instructions, schema.to_string(), payload.to_string()]
+        .iter()
+        .map(|text| text.len().max(text.nfkc().map(char::len_utf8).sum()))
+        .sum();
     bytes as u64 + PROVIDER_OVERHEAD_TOKENS
 }
 
@@ -413,7 +418,7 @@ mod tests {
     }
 
     #[test]
-    fn every_accepted_input_stays_inside_the_price_tier() {
+    fn full_size_inputs_without_expanding_characters_stay_inside_the_price_tier() {
         // Quotes and control characters grow when the payload is encoded as JSON.
         for filler in ["가", "a", "\"", "\u{1}", "😀"] {
             for repeated in [false, true] {
