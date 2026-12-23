@@ -110,6 +110,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -604,7 +605,8 @@ internal fun CoreFlowScreen(
     consentRequest?.let { request ->
         AIConsentSheet(
             request,
-            pinButtons = !largeText && !compactHeight,
+            largeText = largeText,
+            compactHeight = compactHeight,
             privacyPolicyUrl = privacyPolicyUrl,
             uriHandler = uriHandler,
             agree = {
@@ -1352,7 +1354,7 @@ internal fun CommandButton(
         .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
         // iOS 접근성 힌트에 대응한다. TalkBack이 누르면 일어날 일을 읽는다. 동작은 버튼의 것을 그대로 쓴다.
         .then(if (clickLabel != null) Modifier.semantics { this.onClick(label = clickLabel, action = null) } else Modifier)
-    val text = @Composable { Text(stringResource(title), if (label != null) Modifier.clearAndSetSemantics {} else Modifier) }
+    val text = @Composable { Text(stringResource(title), if (label != null) Modifier.clearAndSetSemantics {} else Modifier, textAlign = TextAlign.Center) }
     if (prominent) {
         Button(onClick, modifier, enabled, shape = FireflyShapes.button) { text() }
     } else {

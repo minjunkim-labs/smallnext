@@ -116,7 +116,7 @@
     <!-- AI 전송 동의·철회와 기기 기록 전체 삭제(#359). iOS AIConsent·CoreFlowView와 같은 문구다. -->
     <string name="ai_consent_title">목표를 AI에 보내도 될까요?</string>
     <string name="ai_consent_what_label">보내는 것</string>
-    <string name="ai_consent_what">목표와 완료 조건, 보탠 정보(기한·현재 상태·막힌 점·시간·자료), 새로 추가한 정보, 답, 행동 기록</string>
+    <string name="ai_consent_what">목표와 완료 조건, 답, 행동 기록, 보탠 정보(기한·현재 상태·막힌 점·시간·자료·새 정보)</string>
     <string name="ai_consent_who_label">받는 곳</string>
     <string name="ai_consent_who">Anthropic의 AI(Claude). Smallnext 서버를 거쳐요.</string>
     <string name="ai_consent_why_label">쓰는 곳</string>

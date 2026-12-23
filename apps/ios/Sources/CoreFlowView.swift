@@ -837,7 +837,8 @@ struct CoreFlowView: View {
     private func barButton(_ title: String, kind: FireflyButtonStyle.Kind, asksAI: Bool = false,
                            command: @escaping @MainActor () throws -> Void) -> some View {
         Button(title) {
-            if asksAI { askAI(command: command) } else { run(command) }
+            if asksAI { return askAI(command: command) }
+            run(command)
         }
         .buttonStyle(FireflyButtonStyle(kind: kind, height: FireflySpacing.barButton, horizontalPadding: FireflySpacing.compact))
     }

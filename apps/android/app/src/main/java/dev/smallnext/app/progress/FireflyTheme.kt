@@ -47,7 +47,9 @@ object FireflyColors {
 object FireflyShapes {
     val chip = RoundedCornerShape(8.dp)
     val button = RoundedCornerShape(14.dp)
-    val sheet = RoundedCornerShape(22.dp)
+    /** 하단 시트는 위쪽 모서리만 둥글다. */
+    val sheet = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+    val dialog = RoundedCornerShape(22.dp)
 }
 
 object FireflySpacing {
@@ -141,7 +143,7 @@ private val fireflyTypography = Typography().let { base ->
     )
 }
 
-private val fireflyMaterialShapes = Shapes(small = FireflyShapes.chip, extraLarge = FireflyShapes.sheet)
+private val fireflyMaterialShapes = Shapes(small = FireflyShapes.chip, extraLarge = FireflyShapes.dialog)
 
 /** 밤 바탕이다. 입력란이 없는 화면에만 깐다. 가운데 위(약 38%)의 night-glow에서 가장자리 night-deep으로 퍼진다. */
 val nightGradient = object : ShaderBrush() {

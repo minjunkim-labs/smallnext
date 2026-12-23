@@ -1,5 +1,6 @@
 package dev.smallnext.app.progress
 
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,7 +32,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -81,7 +82,7 @@ class CoreFlowScreenTest {
     // v2 규칙은 컴포지션 코루틴을 StandardTestDispatcher로 돌려 메인 스레드에서만 잇는다. v1의 UnconfinedTestDispatcher는 진행 흐름이
     // 백그라운드에서 바꾼 상태를 그 스레드에서 이어 받아 프레임과 컴포지션 적용까지 메인 밖에서 실행해 간헐 실패를 냈다(#523).
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val name = "smallnext-test-${UUID.randomUUID()}.sqlite"
@@ -93,6 +94,7 @@ class CoreFlowScreenTest {
 
     @After
     fun tearDown() {
+        compose.activity.setFontScale(1f)
         scope.cancel()
         database.close()
         context.deleteDatabase(name)
@@ -1579,7 +1581,8 @@ class CoreFlowScreenTest {
     @Test
     fun largestFontKeepsGoalSheetsReadable() {
         val flow = flowWithTwoGoals()
-        show(flow, fontScale = 2f)
+        compose.activity.setFontScale(2f)
+        show(flow)
         waitForText(third.task)
         openGoalList()
         for (text in listOf("완료한 행동 1개", "선택한 목표", secondGoal)) {

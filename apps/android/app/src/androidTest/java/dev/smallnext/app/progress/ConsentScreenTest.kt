@@ -1,8 +1,8 @@
 package dev.smallnext.app.progress
 
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
@@ -22,15 +22,16 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.Build
 import android.view.KeyEvent
 import android.view.inspector.WindowInspector
@@ -63,7 +64,7 @@ class ConsentScreenTest {
     // v2 규칙은 컴포지션 코루틴을 StandardTestDispatcher로 돌려 메인 스레드에서만 잇는다. v1의 UnconfinedTestDispatcher는 진행 흐름이
     // 백그라운드에서 바꾼 상태를 그 스레드에서 이어 받아 프레임과 컴포지션 적용까지 메인 밖에서 실행해 간헐 실패를 냈다(#523).
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val name = "smallnext-test-${UUID.randomUUID()}.sqlite"
@@ -79,6 +80,7 @@ class ConsentScreenTest {
 
     @After
     fun tearDown() {
+        compose.activity.setFontScale(1f)
         scope.cancel()
         database.close()
         context.deleteDatabase(name)
@@ -113,16 +115,14 @@ class ConsentScreenTest {
         flow: ProgressFlow,
         consent: AIConsent? = this.consent,
         url: String? = privacy,
-        fontScale: Float? = null,
         account: AccountDeletion? = null,
     ): @Composable () -> Unit = {
-        val density = LocalDensity.current
         val links = object : UriHandler {
             override fun openUri(uri: String) {
                 openedLinks.add(uri)
             }
         }
-        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale), LocalUriHandler provides links) {
+        CompositionLocalProvider(LocalUriHandler provides links) {
             CoreFlowApp(CompletableDeferred(flow), consent, url, account = { account })
         }
     }
@@ -131,9 +131,8 @@ class ConsentScreenTest {
         flow: ProgressFlow,
         consent: AIConsent? = this.consent,
         url: String? = privacy,
-        fontScale: Float? = null,
         account: AccountDeletion? = null,
-    ) = compose.setContent(content(flow, consent, url, fontScale, account))
+    ) = compose.setContent(content(flow, consent, url, account))
 
     private fun sql(statement: String) = database.openHelper.writableDatabase.execSQL(statement)
 
@@ -166,9 +165,17 @@ class ConsentScreenTest {
 
     private fun tap(text: String) = compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.OnClick)
 
-    private fun assertFullyLaidOut(text: String) {
+    /** 글자가 실제로 [scale]로 그려졌는지다. 시트 창에 배율이 닿지 않으면 큰 글꼴 확인이 비게 된다. */
+    private fun assertFontScale(text: String, scale: Float) {
         val results = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        assertEquals(scale, results.single().layoutInput.density.fontScale, 0.01f)
+    }
+
+    private fun assertFullyLaidOut(text: String) {
+        val results = mutableListOf<TextLayoutResult>()
+        // 이름과 합친 줄에서도 내용 글자만 본다.
+        compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
         val layout = results.single()
         val last = layout.lineCount - 1
         assertFalse(text, layout.didOverflowHeight || layout.isLineEllipsized(last))
@@ -210,7 +217,7 @@ class ConsentScreenTest {
     private val request = "첫 행동 받기"
     private val title = "목표를 AI에 보내도 될까요?"
     private val rows = listOf(
-        "보내는 것" to "목표와 완료 조건, 보탠 정보(기한·현재 상태·막힌 점·시간·자료), 새로 추가한 정보, 답, 행동 기록",
+        "보내는 것" to "목표와 완료 조건, 답, 행동 기록, 보탠 정보(기한·현재 상태·막힌 점·시간·자료·새 정보)",
         "받는 곳" to "Anthropic의 AI(Claude). Smallnext 서버를 거쳐요.",
         "쓰는 곳" to "지금 할 작은 행동을 제안할 때",
     )
@@ -621,15 +628,40 @@ class ConsentScreenTest {
     // 최대 글꼴에서도 시트 문구가 잘리지 않고 버튼까지 스크롤해 닿는다.
     @Test
     fun largestFontKeepsConsentCopyAndButtonsUsable() {
-        show(flowWithInput(), fontScale = 2f)
+        compose.activity.setFontScale(2f)
+        show(flowWithInput())
         waitForText(request)
         click(request)
         waitForText(title)
-        for (text in listOf(title, note)) {
+        assertFontScale(title, 2f)
+        for (text in listOf(title, rows.first().second, note)) {
             compose.onNodeWithText(text).performScrollTo()
             assertFullyLaidOut(text)
         }
         for (text in listOf("개인정보 처리방침", agreeFirst, later)) compose.onNodeWithText(text).performScrollTo().assertHeightIsAtLeast(48.dp)
+    }
+
+    // 가로 화면에서는 두 버튼을 나란히 고정한다. 스크롤하지 않아도 `나중에`까지 온전히 보인다.
+    @Test
+    fun landscapeShowsBothConsentButtonsWithoutScrolling() {
+        compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        compose.waitUntil(10_000) { compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        show(flowWithInput())
+        waitForText(request)
+        click(request)
+        waitForText(title)
+        val (agreeNode, laterNode) = listOf(agreeFirst, later).map { compose.onNodeWithText(it).fetchSemanticsNode() }
+        for (node in listOf(agreeNode, laterNode)) {
+            // boundsInRoot는 화면과 스크롤 영역에 가려진 부분을 뺀 크기다.
+            assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+            assertEquals(node.size.width.toFloat(), node.boundsInRoot.width, 1f)
+        }
+        assertEquals(agreeNode.boundsInRoot.top, laterNode.boundsInRoot.top, 1f)
+        assertEquals(agreeNode.size.width.toFloat(), laterNode.size.width.toFloat(), 1f)
+        assertEquals(agreeNode.size.height.toFloat(), laterNode.size.height.toFloat(), 1f)
+        tap(later)
+        waitForText(declined)
+        assertFalse(store.value)
     }
 
     // 익명 세션이 있으면 삭제 버튼이 '목표·기록과 익명 계정 삭제'가 된다. 기기 기록을 먼저 지운 뒤 서버 계정을 지우고, 결과 문구가 초점을 받는다.
@@ -836,11 +868,14 @@ class ConsentScreenTest {
     // 최대 글꼴에서도 계정 삭제 문구가 잘리지 않고 버튼은 48dp 이상이다.
     @Test
     fun largestFontKeepsAccountDeletionUsable() {
-        show(flowWithGoal(), fontScale = 2f, account = FakeAccount())
+        compose.activity.setFontScale(2f)
+        show(flowWithGoal(), account = FakeAccount())
         waitForText(first.task)
         openGoals()
         waitForText(accountButton)
         compose.onNodeWithText(accountButton).performScrollTo().assertHeightIsAtLeast(48.dp)
+        assertFontScale(accountButton, 2f)
+        assertFullyLaidOut(accountButton)
         click(accountButton)
         waitForText(accountDialogTitle)
         tap("삭제")

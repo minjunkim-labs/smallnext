@@ -79,7 +79,7 @@ struct AIConsentSheet: View {
                     .fireflyFont(.sheetTitle)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                row("보내는 것", "목표와 완료 조건, 보탠 정보(기한·현재 상태·막힌 점·시간·자료), 새로 추가한 정보, 답, 행동 기록")
+                row("보내는 것", "목표와 완료 조건, 답, 행동 기록, 보탠 정보(기한·현재 상태·막힌 점·시간·자료·새 정보)")
                 row("받는 곳", "Anthropic의 AI(Claude). Smallnext 서버를 거쳐요.")
                 row("쓰는 곳", "지금 할 작은 행동을 제안할 때")
                 Text("이름과 연락처는 묻지 않아요. 동의는 ‘목표’에서 언제든 철회할 수 있어요.")
@@ -100,20 +100,25 @@ struct AIConsentSheet: View {
                     .background(FireflyColor.sheet)
             }
         }
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.fraction(0.65), .large])
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
+                             ? [.large] : [.fraction(0.65), .large])
         .presentationDragIndicator(.visible)
     }
 
-    /// 접근성 글자 크기와 가로 화면에서는 고정한 버튼이 내용을 가려서 본문과 함께 스크롤한다.
-    private var pinsButtons: Bool { !dynamicTypeSize.isAccessibilitySize && verticalSizeClass != .compact }
+    /// 접근성 글자 크기에서는 고정한 버튼이 내용을 가려서 본문과 함께 스크롤한다.
+    private var pinsButtons: Bool { !dynamicTypeSize.isAccessibilitySize }
 
+    /// 가로 화면에서는 두 버튼을 나란히 두어 스크롤하지 않아도 함께 보인다.
     private var buttons: some View {
-        VStack(spacing: FireflySpacing.command) {
+        let layout = pinsButtons && verticalSizeClass == .compact
+            ? AnyLayout(HStackLayout(spacing: FireflySpacing.command))
+            : AnyLayout(VStackLayout(spacing: FireflySpacing.command))
+        return layout {
             Button(agreeTitle, action: agree)
-                .buttonStyle(.fireflyPrimary)
+                .buttonStyle(FireflyButtonStyle(kind: .primary, height: FireflySpacing.barButton))
                 .accessibilityHint("목표와 자료를 Anthropic으로 보내는 데 동의해요.")
             Button("나중에", action: later)
-                .buttonStyle(.fireflyOutline)
+                .buttonStyle(FireflyButtonStyle(kind: .outline, height: FireflySpacing.barButton))
                 .accessibilityHint("보내지 않고 돌아가요.")
         }
     }
@@ -141,6 +146,7 @@ struct PrivacyPolicyLink: View {
         if let url = AIConsent.privacyPolicyURL() {
             Link(destination: url) {
                 Text("개인정보 처리방침")
+                    .underline()
                     .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
                     .contentShape(Rectangle())
             }

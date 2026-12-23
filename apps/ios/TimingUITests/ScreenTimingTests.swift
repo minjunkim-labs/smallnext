@@ -601,6 +601,14 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertEqual(agree.frame.size.width, later.frame.size.width, accuracy: 1)
         XCTAssertEqual(agree.frame.size.height, later.frame.size.height, accuracy: 1)
         XCTAssertNotNil(attach(app, name: "consent-sheet"))
+        // 가로 화면에서도 스크롤하지 않고 두 버튼이 함께 보인다.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(later.waitForExistence(timeout: 10))
+        XCTAssertTrue(agree.isHittable)
+        XCTAssertTrue(later.isHittable)
+        XCTAssertEqual(agree.frame.size.width, later.frame.size.width, accuracy: 1)
+        XCTAssertNotNil(attach(app, name: "consent-sheet-landscape"))
+        XCUIDevice.shared.orientation = .portrait
         later.tap()
         XCTAssertTrue(declined.waitForExistence(timeout: 10))
         XCTAssertEqual(field.value as? String, goal)

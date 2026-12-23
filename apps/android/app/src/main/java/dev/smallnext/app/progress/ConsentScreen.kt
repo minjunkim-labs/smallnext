@@ -5,8 +5,12 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,6 +48,8 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import dev.smallnext.app.R
@@ -91,13 +97,15 @@ internal fun ConsentDeclined() {
 
 /**
  * 처음 AI에 보내려 할 때 묻는 시트다(iOS `AIConsentSheet`). 동의와 `나중에`는 크기가 같다. 뒤로 가기·바깥 탭·끌어내리기는 동의가 아니다.
- * [pinButtons]가 아니면(큰 글꼴·가로 화면) 고정한 버튼이 내용을 가려서 본문과 함께 스크롤한다.
+ * [compactHeight](가로 화면)에서는 두 버튼을 나란히 고정해 스크롤하지 않아도 함께 보인다.
+ * [largeText]에서는 고정한 버튼이 내용을 가려서 본문과 함께 스크롤한다.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AIConsentSheet(
     request: ConsentRequest,
-    pinButtons: Boolean,
+    largeText: Boolean,
+    compactHeight: Boolean,
     privacyPolicyUrl: String?,
     uriHandler: UriHandler,
     agree: () -> Unit,
@@ -112,8 +120,23 @@ internal fun AIConsentSheet(
         val buttons = @Composable {
             Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.commandGap)) {
                 if (request.storageFailed) StorageFailure()
-                CommandButton(request.agree, clickLabel = stringResource(R.string.ai_consent_agree_hint), onClick = agree)
-                CommandButton(R.string.defer, prominent = false, clickLabel = stringResource(R.string.ai_consent_later_hint), onClick = decline)
+                val height = FireflySpacing.barButton
+                val agreeButton = @Composable {
+                    CommandButton(request.agree, minHeight = height, clickLabel = stringResource(R.string.ai_consent_agree_hint), onClick = agree)
+                }
+                val laterButton = @Composable {
+                    CommandButton(R.string.defer, prominent = false, minHeight = height, clickLabel = stringResource(R.string.ai_consent_later_hint), onClick = decline)
+                }
+                if (compactHeight && !largeText) {
+                    // 한쪽 이름이 두 줄이 돼도 높이가 같다.
+                    Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(FireflySpacing.commandGap)) {
+                        Box(Modifier.weight(1f).fillMaxHeight(), propagateMinConstraints = true) { agreeButton() }
+                        Box(Modifier.weight(1f).fillMaxHeight(), propagateMinConstraints = true) { laterButton() }
+                    }
+                } else {
+                    agreeButton()
+                    laterButton()
+                }
             }
         }
         Column(
@@ -130,9 +153,9 @@ internal fun AIConsentSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (privacyPolicyUrl != null) PrivacyPolicyLink(privacyPolicyUrl, uriHandler)
-            if (!pinButtons) Box(Modifier.padding(bottom = FireflySpacing.sectionGap)) { buttons() }
+            if (largeText) Box(Modifier.padding(bottom = FireflySpacing.sectionGap)) { buttons() }
         }
-        if (pinButtons) {
+        if (!largeText) {
             Box(Modifier.padding(horizontal = FireflySpacing.screenX, vertical = FireflySpacing.commandGap)) { buttons() }
         }
     }
@@ -279,7 +302,9 @@ internal fun PrivacyPolicyLink(url: String, uriHandler: UriHandler) {
     TextButton(
         { runCatching { uriHandler.openUri(url) } },
         Modifier.heightIn(min = FireflySpacing.touchMin),
-    ) { Text(stringResource(R.string.privacy_policy)) }
+        // 본문 글과 왼쪽을 맞춘다.
+        contentPadding = PaddingValues(vertical = FireflySpacing.compact),
+    ) { Text(stringResource(R.string.privacy_policy), textDecoration = TextDecoration.Underline) }
 }
 
 /** 지우거나 철회하는 버튼이다. [clickLabel]은 TalkBack이 누를 때 일어날 일로 읽는 동작 레이블이다(iOS 접근성 힌트). */
@@ -297,5 +322,5 @@ internal fun DestructiveButton(
         enabled,
         shape = FireflyShapes.button,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-    ) { Text(stringResource(title)) }
+    ) { Text(stringResource(title), textAlign = TextAlign.Center) }
 }
