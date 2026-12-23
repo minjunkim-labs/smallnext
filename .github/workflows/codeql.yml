@@ -20,6 +20,7 @@ jobs:
   # Swift analysis holds a macOS runner for about 30 minutes, so a PR analyzes Rust, Kotlin and Swift only when the
   # shared scope script selects their project. Main, weekly and manual runs analyze every language.
   languages:
+    name: Select languages
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -30,7 +31,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: select
+      - name: Select languages
+        id: select
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |

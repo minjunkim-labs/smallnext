@@ -23,6 +23,7 @@ concurrency:
 
 jobs:
   scope:
+    name: Select checks
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -36,7 +37,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: scope
+      - name: Select projects
+        id: scope
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
