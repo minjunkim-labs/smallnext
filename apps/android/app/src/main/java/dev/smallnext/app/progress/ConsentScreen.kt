@@ -93,6 +93,14 @@ internal fun AIConsentContent(
             messageFocus.requestFocus()
         }
     }
+    var announcement by remember { mutableStateOf("") }
+    val deletingText = stringResource(R.string.deleting)
+    LaunchedEffect(deleting) {
+        // 삭제를 시작하면 초점을 옮기지 않고 알린다. 결과 문구처럼 알림이 사라진 뒤 한 프레임을 기다린다.
+        if (deleting) withFrameNanos {}
+        announcement = if (deleting) deletingText else ""
+    }
+    Announcement(announcement, Modifier.safeDrawingPadding())
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(FireflySpacing.screenX),
         Arrangement.spacedBy(FireflySpacing.contentGap),
@@ -116,7 +124,7 @@ internal fun AIConsentContent(
         if (deleting) {
             Row(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.commandGap), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(FireflySpacing.progressSize))
-                Text(stringResource(R.string.deleting), style = MaterialTheme.typography.bodyLarge)
+                Text(deletingText, style = MaterialTheme.typography.bodyLarge)
             }
         }
         if (message != null) {

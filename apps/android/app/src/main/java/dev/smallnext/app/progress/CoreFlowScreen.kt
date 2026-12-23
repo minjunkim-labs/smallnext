@@ -452,15 +452,7 @@ internal fun CoreFlowScreen(
             }
         },
     ) { padding ->
-        // TalkBack 상태 안내다. 초점을 옮기지 않고 라이브 영역으로 읽힌다. 스크롤과 관계없이 화면 안에 둔다.
-        Box(
-            Modifier.padding(padding).size(1.dp).testTag(ANNOUNCEMENT).semantics {
-                if (announcement.isNotEmpty()) {
-                    liveRegion = LiveRegionMode.Polite
-                    contentDescription = announcement
-                }
-            },
-        )
+        Announcement(announcement, Modifier.padding(padding))
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
         // 머리줄 아래 보이는 높이다. 실행 화면의 병은 이 안에서 행동 글과 겹치지 않게 자리를 잡는다.
         val bodyHeight = maxHeight - FireflySpacing.screenX * 2 - FireflySpacing.sectionGap - with(density) { headerHeight.toDp() }
@@ -1010,6 +1002,19 @@ private fun Header(completed: Int?, onShowGoals: () -> Unit) {
             }
         }
     }
+}
+
+/** TalkBack 상태 안내다. 초점을 옮기지 않고 라이브 영역으로 읽힌다. 스크롤과 관계없이 화면 안에 둔다. */
+@Composable
+internal fun Announcement(message: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(1.dp).testTag(ANNOUNCEMENT).semantics {
+            if (message.isNotEmpty()) {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = message
+            }
+        },
+    )
 }
 
 /** 형식이 맞지 않는 선택 입력이다. 각 입력란 아래에 안내를 보이고, 그 입력을 고치면 그 안내만 지운다. */

@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -12,8 +13,10 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -557,6 +560,8 @@ class ConsentScreenTest {
     }
 
     private val deleting = "삭제하는 중"
+    private val deletingAnnounced = hasContentDescription(deleting) and
+        SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
     private val storageFailed = "저장하지 못했어요. 다시 시도해 주세요."
 
     // 서버 응답을 기다리는 동안 화면이 다시 만들어져도(회전 등) '삭제하는 중'이 남고, 동의·삭제 버튼은 눌리지 않으며, 결과가 새 화면에 나온다.
@@ -572,6 +577,8 @@ class ConsentScreenTest {
         tap("삭제")
         waitForText(deleting)
         compose.waitUntil(5_000) { account.deletions == 1 }
+        // 삭제를 시작하면 초점을 옮기지 않고 라이브 영역으로 알린다.
+        compose.waitUntil(5_000) { compose.onAllNodes(deletingAnnounced).fetchSemanticsNodes().size == 1 }
 
         restoration.emulateSavedInstanceStateRestore()
         waitForText(deleting)
@@ -584,6 +591,7 @@ class ConsentScreenTest {
         waitForText(accountDeleted)
         waitUntilFocused(accountDeleted)
         waitUntilGone(deleting)
+        compose.onAllNodes(deletingAnnounced).assertCountEquals(0)
         assertEquals(1, account.deletions)
         assertFalse(account.exists())
         compose.onNodeWithText(accountButton).assertDoesNotExist()

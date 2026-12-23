@@ -72,6 +72,12 @@ struct AIConsentView: View {
             .frame(maxWidth: .infinity)
         }
         .background(FireflyColor.night)
+        .task(id: deleting) {
+            // 삭제를 시작하면 초점을 옮기지 않고 알린다. 알림이 닫히는 동안의 안내는 VoiceOver가 놓칠 수 있어 닫힌 뒤에 읽는다.
+            // 그 전에 삭제가 끝나면 취소돼 결과 문구만 읽힌다.
+            guard deleting, (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+            AccessibilityNotification.Announcement("삭제하는 중").post()
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             Color.clear.frame(height: 0).background(FireflyColor.night)
         }
