@@ -1,4 +1,5 @@
 //! User API. The registered flag is OFF until a separate release decision.
+mod admission;
 mod auth;
 pub mod budget;
 pub mod metrics;
@@ -19,13 +20,27 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use tokio::sync::Semaphore;
 use utoipa::ToSchema;
+
+/// Each running request holds one connection for its advisory lock. The spare ones serve
+/// reservation, settlement, authentication, metrics and the purge.
+pub const DATABASE_CONNECTIONS: u32 = admission::MAX_ACTIVE as u32 + 4;
+
+// #237 beta ceilings were 30 USD a month, 3 USD a day and 20 requests per user a day. On
+// 2026-12-23 the owner raised the month to 100 USD and the user to 50 requests; the day keeps
+// headroom over 100/30 for a busy day.
+const MONTHLY_CEILING_MICRO_USD: u64 = 100_000_000;
+const DAILY_CEILING_MICRO_USD: u64 = 5_000_000;
+const USER_DAILY_CEILING: u64 = 50;
+
+// Authentication 20 s + this wait + evaluation 120 s stay under the app's 160 s timeout.
+const SLOT_WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
 pub struct Config {
     supabase: auth::Supabase,
     provider: provider::Provider,
+    slot_wait: Duration,
     evaluation_timeout: Duration,
     budget_limit: i64,
     daily_limit: i64,
@@ -51,7 +66,7 @@ pub struct SuggestionResponse {
 pub(crate) struct Server {
     config: Config,
     database: PgPool,
-    slots: Arc<Semaphore>,
+    admission: admission::Admission,
 }
 
 impl Config {
@@ -83,18 +98,21 @@ impl Config {
             return Err("AI_USAGE_HASH_KEY must be a random value of at least 32 characters");
         }
         let provider = provider::Provider::from_environment()?;
-        // #237 beta ceilings: 30 USD a month, 3 USD a day, 20 requests per user a day.
-        let budget_limit = provider::number("AI_BUDGET_MICRO_USD", 30_000_000)? as i64;
+        let budget_limit =
+            provider::number("AI_BUDGET_MICRO_USD", MONTHLY_CEILING_MICRO_USD)? as i64;
         if provider.role_ceiling() * 2 > budget_limit {
             return Err("two full model calls exceed the approved evaluation budget");
         }
         Ok(Some(Self {
             supabase: auth::Supabase::new(url, publishable_key, allowed)?,
             provider,
+            slot_wait: SLOT_WAIT,
             evaluation_timeout: Duration::from_secs(120),
             budget_limit,
-            daily_limit: provider::number("AI_DAILY_BUDGET_MICRO_USD", 3_000_000)? as i64,
-            user_daily_requests: provider::number("AI_USER_DAILY_REQUESTS", 20)? as i64,
+            daily_limit: provider::number("AI_DAILY_BUDGET_MICRO_USD", DAILY_CEILING_MICRO_USD)?
+                as i64,
+            user_daily_requests: provider::number("AI_USER_DAILY_REQUESTS", USER_DAILY_CEILING)?
+                as i64,
             usage_key: usage_key.into_bytes(),
         }))
     }
@@ -111,6 +129,7 @@ impl Config {
             )
             .unwrap(),
             provider: provider::Provider::test_provider(),
+            slot_wait: SLOT_WAIT,
             evaluation_timeout: Duration::from_secs(120),
             budget_limit: 100_000,
             daily_limit: 100_000,
@@ -132,15 +151,19 @@ pub fn router(config: Option<Config>, database: PgPool) -> Router {
     let Some(config) = config else {
         return Router::new();
     };
+    routes(Arc::new(Server {
+        admission: admission::Admission::new(config.slot_wait),
+        config,
+        database,
+    }))
+}
+
+fn routes(server: Arc<Server>) -> Router {
     Router::new()
         .route("/v1/suggestions", post(suggest))
         .route("/v1/account", delete(delete_account))
         .layer(DefaultBodyLimit::max(32 * 1024))
-        .with_state(Arc::new(Server {
-            config,
-            database,
-            slots: Arc::new(Semaphore::new(2)),
-        }))
+        .with_state(server)
 }
 
 #[utoipa::path(post, path="/v1/suggestions", request_body=SuggestionRequest,
@@ -195,9 +218,10 @@ pub(crate) async fn suggest(
     if validate_input(&request.input).is_err() {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let Ok(slot) = server.slots.clone().try_acquire_owned() else {
-        tracing::warn!("AI request rejected: capacity");
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    // Hyper drops this handler when the client disconnects, which also leaves the queue.
+    let permit = match server.admission.enter(&uid).await {
+        Ok(permit) => permit,
+        Err(status) => return status.into_response(),
     };
     let reservation = match budget::reserve(
         &server.database,
@@ -223,7 +247,7 @@ pub(crate) async fn suggest(
     // Hyper owns the future. Drop aborts auth/provider I/O and rolls back the active lock.
     // The committed reservation remains charged if cancellation prevents settlement.
     let future = async move {
-        let _slot = slot;
+        let _permit = permit;
         let metric = reservation.metric;
         let (disposition, proposal, usage, cost) = match tokio::time::timeout(
             server.config.evaluation_timeout,
@@ -348,11 +372,11 @@ fn required(name: &str) -> Result<String, &'static str> {
         .ok_or("missing or invalid user AI configuration; see docs/SERVER_AI.md")
 }
 
-fn client() -> Result<reqwest::Client, &'static str> {
+fn client(timeout: Duration) -> Result<reqwest::Client, &'static str> {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
-        .timeout(Duration::from_secs(30))
+        .timeout(timeout)
         .connect_timeout(Duration::from_secs(5))
         .build()
         .map_err(|_| "cannot initialize HTTPS client")

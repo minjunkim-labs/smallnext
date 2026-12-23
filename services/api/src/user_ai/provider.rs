@@ -2,13 +2,21 @@ use super::{client, read_json, required};
 use crate::suggestion::{self, AiInput, Disposition, Model, Proposal, Role, compact};
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::time::Duration;
 use utoipa::ToSchema;
 
 const MODEL: &str = "claude-haiku-5-5";
-// Maximum long-context rates, including 1h cache writes. Reverify before API activation.
-const CONTEXT_TOKENS: u64 = 1_000_000;
-const INPUT_RATE_FLOOR: u64 = 1_000_000;
-const OUTPUT_RATE_FLOOR: u64 = 2_500_000;
+// Short-prompt price tier, official pricing checked 2026-12-23. Reverify before API activation.
+// This is the input ceiling we reserve and send, not the model's 1M context window. Longer
+// prompts cost five times more, so `call` refuses them and an observed one blocks the month.
+const PRICE_TIER_INPUT_TOKENS: u64 = 100_000;
+const INPUT_RATE_FLOOR: u64 = 100_000;
+const OUTPUT_RATE_FLOOR: u64 = 500_000;
+// Allowance for message framing and the provider's own structured-output instructions.
+const PROVIDER_OVERHEAD_TOKENS: u64 = 2_000;
+// Single xhigh CLI calls took up to 72 s; the real API is unverified. The 120 s evaluation
+// timeout still bounds both calls together.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(100);
 
 #[derive(Clone)]
 pub(super) struct Provider {
@@ -49,15 +57,15 @@ impl Provider {
         // This gate does not prove availability. #242 records the operator's evidence.
         if required("AI_MODEL_CONFIRMED")? != "1" {
             return Err(
-                "verify API model availability, context limit and pricing before enabling user AI",
+                "verify API model availability, price tier and pricing before enabling user AI",
             );
         }
-        let context_tokens = number("AI_MODEL_CONTEXT_TOKENS", CONTEXT_TOKENS)?;
+        let context_tokens = number("AI_MODEL_CONTEXT_TOKENS", PRICE_TIER_INPUT_TOKENS)?;
         let input_rate = number("AI_INPUT_MICRO_USD_PER_MILLION", 1_000_000_000)?;
         let output_rate = number("AI_OUTPUT_MICRO_USD_PER_MILLION", 1_000_000_000)?;
         verify_limits(context_tokens, input_rate, output_rate)?;
         Ok(Self {
-            http: client()?,
+            http: client(REQUEST_TIMEOUT)?,
             key: required("ANTHROPIC_API_KEY")?,
             endpoint: "https://api.anthropic.com/v1/messages".into(),
             context_tokens,
@@ -68,7 +76,7 @@ impl Provider {
     }
 
     pub(super) fn role_ceiling(&self) -> i64 {
-        // Reserve the VERIFIED full model input ceiling, not an unproven tokenizer estimate.
+        // Reserve the VERIFIED price-tier ceiling, not an unproven tokenizer estimate.
         self.cost(self.context_tokens, self.output_tokens)
     }
 
@@ -217,14 +225,16 @@ impl Provider {
             cached_tokens: cached,
             cache_write_tokens: written,
             reasoning_tokens: reasoning,
-            cost_micro_usd: self.cost(input, output),
+            // We send no cache_control. If the provider still reports a cache write, count it
+            // twice: a 1h write, the dearest kind, costs double the input rate.
+            cost_micro_usd: self.cost(input + written, output),
         })
     }
 
     #[cfg(test)]
     pub(super) fn test_provider() -> Self {
         Self {
-            http: client().unwrap(),
+            http: client(REQUEST_TIMEOUT).unwrap(),
             key: "test-provider".into(),
             endpoint: "https://api.anthropic.com/v1/messages".into(),
             context_tokens: 20_000,
@@ -233,14 +243,67 @@ impl Provider {
             output_rate: 1_000_000,
         }
     }
+
+    /// The approved production numbers with the test key and endpoint.
+    #[cfg(test)]
+    pub(super) fn production_limits() -> Self {
+        Self {
+            context_tokens: PRICE_TIER_INPUT_TOKENS,
+            output_tokens: 8192,
+            input_rate: INPUT_RATE_FLOOR,
+            output_rate: OUTPUT_RATE_FLOOR,
+            ..Self::test_provider()
+        }
+    }
 }
 
 impl Model for Provider {
     type Bill = Bill;
     async fn call(&self, role: Role, payload: &Value) -> (Result<Value, Disposition>, Bill) {
+        if input_bound(role, payload) > PRICE_TIER_INPUT_TOKENS {
+            tracing::warn!(role = role.as_str(), "AI call refused: input bound");
+            // Nothing was sent, so this call costs nothing.
+            let usage = Usage {
+                role: role.as_str().into(),
+                input_tokens: 0,
+                output_tokens: 0,
+                cached_tokens: 0,
+                cache_write_tokens: 0,
+                reasoning_tokens: None,
+                cost_micro_usd: 0,
+            };
+            return (
+                Err(Disposition::Failed),
+                Bill {
+                    usage: Some(usage),
+                    overrun: false,
+                },
+            );
+        }
         let (result, usage, overrun) = self.send(role, payload).await;
+        if usage
+            .as_ref()
+            .is_some_and(|usage| usage.cost_micro_usd > self.role_ceiling())
+        {
+            // Only unrequested cache writes can do this. The reservation no longer covers the
+            // call: keep the ceiling charged and block the month.
+            return (
+                Err(Disposition::Failed),
+                Bill {
+                    usage: None,
+                    overrun: true,
+                },
+            );
+        }
         (result, Bill { usage, overrun })
     }
+}
+
+/// Conservative input bound: a token covers at least one UTF-8 byte of the decoded text.
+fn input_bound(role: Role, payload: &Value) -> u64 {
+    let (instructions, schema) = compact::request(role, payload);
+    let bytes = instructions.len() + schema.to_string().len() + payload.to_string().len();
+    bytes as u64 + PROVIDER_OVERHEAD_TOKENS
 }
 
 fn optional_tokens(value: &Value, key: &str) -> Option<u64> {
@@ -252,9 +315,11 @@ fn optional_tokens(value: &Value, key: &str) -> Option<u64> {
 }
 
 fn verify_limits(context: u64, input_rate: u64, output_rate: u64) -> Result<(), &'static str> {
-    if context != CONTEXT_TOKENS || input_rate < INPUT_RATE_FLOOR || output_rate < OUTPUT_RATE_FLOOR
+    if context != PRICE_TIER_INPUT_TOKENS
+        || input_rate < INPUT_RATE_FLOOR
+        || output_rate < OUTPUT_RATE_FLOOR
     {
-        return Err("Haiku full context and conservative pricing floors are required");
+        return Err("the verified Haiku price-tier ceiling and pricing floors are required");
     }
     Ok(())
 }
@@ -290,7 +355,8 @@ mod tests {
             .usage(Role::Generate, &value)
             .expect("Messages usage");
         assert_eq!(usage.input_tokens, 11);
-        assert_eq!(usage.cost_micro_usd, 18);
+        // The cache write counts twice.
+        assert_eq!(usage.cost_micro_usd, 19);
         assert_eq!(serde_json::to_value(&usage).unwrap()["reasoning_tokens"], 2);
         value
             .as_object_mut()
@@ -304,17 +370,112 @@ mod tests {
     }
 
     #[test]
-    fn verified_haiku_reservation_fits_initial_budget_without_price_discounts() {
-        assert!(verify_limits(CONTEXT_TOKENS, INPUT_RATE_FLOOR, OUTPUT_RATE_FLOOR).is_ok());
-        assert!(verify_limits(CONTEXT_TOKENS - 1, INPUT_RATE_FLOOR, OUTPUT_RATE_FLOOR).is_err());
-        assert!(verify_limits(CONTEXT_TOKENS, INPUT_RATE_FLOOR - 1, OUTPUT_RATE_FLOOR).is_err());
-        assert!(verify_limits(CONTEXT_TOKENS, INPUT_RATE_FLOOR, OUTPUT_RATE_FLOOR - 1).is_err());
-        let mut provider = Provider::test_provider();
-        provider.context_tokens = CONTEXT_TOKENS;
-        provider.output_tokens = 8192;
-        provider.input_rate = INPUT_RATE_FLOOR;
-        provider.output_rate = OUTPUT_RATE_FLOOR;
-        assert_eq!(provider.role_ceiling() * 2, 2_040_960);
-        assert!(provider.role_ceiling() * 2 <= 3_000_000);
+    fn verified_haiku_reservation_uses_the_short_prompt_price_tier() {
+        let (tier, input, output) = (PRICE_TIER_INPUT_TOKENS, INPUT_RATE_FLOOR, OUTPUT_RATE_FLOOR);
+        assert!(verify_limits(tier, input, output).is_ok());
+        assert!(verify_limits(tier - 1, input, output).is_err());
+        assert!(verify_limits(tier + 1, input, output).is_err());
+        assert!(verify_limits(tier, input - 1, output).is_err());
+        assert!(verify_limits(tier, input, output - 1).is_err());
+        assert_eq!(Provider::production_limits().role_ceiling() * 2, 28_192);
+    }
+
+    /// An input of exactly the accepted size whose bytes sit in one text or in the owned
+    /// list that the checker payload repeats inside the candidate.
+    fn largest_input(filler: &str, repeated: bool) -> Value {
+        let mut input: Value =
+            serde_json::from_str(include_str!("../../examples/development-ai-input.json")).unwrap();
+        let unit = json!(filler).to_string().len() - 2;
+        let field = if repeated {
+            "remaining_work"
+        } else {
+            "available"
+        };
+        input[field] = json!([""]);
+        let accepted: AiInput = serde_json::from_value(input.clone()).unwrap();
+        input = suggestion::validate_input(&accepted).unwrap();
+        let room = suggestion::INPUT_LIMIT - input.to_string().len();
+        input[field] = json!([format!(
+            "{}{}",
+            filler.repeat(room / unit),
+            "a".repeat(room % unit)
+        )]);
+        assert_eq!(input.to_string().len(), suggestion::INPUT_LIMIT);
+        suggestion::validate_input(&serde_json::from_value(input).unwrap()).unwrap()
+    }
+
+    fn checker_payload(original: &Value, text: String) -> Value {
+        json!({"original_request": original, "candidate": {
+            "status":"action","action":text,"completion_condition":"완료","estimated_minutes":1.0,
+            "reason":"이유","remaining_work":original["remaining_work"],"goal_completed":false,
+            "current_action_completed":false,"preserved_completed_ids":original["completed_ids"],
+            "facts":[],"reduction":""}})
+    }
+
+    #[test]
+    fn every_accepted_input_stays_inside_the_price_tier() {
+        // Quotes and control characters grow when the payload is encoded as JSON.
+        for filler in ["가", "a", "\"", "\u{1}", "😀"] {
+            for repeated in [false, true] {
+                let input = largest_input(filler, repeated);
+                assert!(input_bound(Role::Generate, &input) <= PRICE_TIER_INPUT_TOKENS);
+                // The checker adds the candidate: 12 KiB of text fits even when it repeats
+                // a full-size remaining_work.
+                let payload = checker_payload(&input, "가".repeat(4 * 1024));
+                let bound = input_bound(Role::Check, &payload);
+                assert!(
+                    bound <= PRICE_TIER_INPUT_TOKENS,
+                    "{filler:?} {repeated}: {bound}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn checker_payload_beyond_the_price_tier_is_never_sent_or_charged() {
+        let mut provider = Provider::production_limits();
+        // An attempted connection would fail as ConnectionLost with unknown usage.
+        provider.endpoint = "http://127.0.0.1:1/messages".into();
+        let input = largest_input("가", true);
+        let payload = checker_payload(&input, "가".repeat(12 * 1024));
+        assert!(input_bound(Role::Check, &payload) > PRICE_TIER_INPUT_TOKENS);
+        let (result, bill) = provider.call(Role::Check, &payload).await;
+        assert_eq!(result.unwrap_err(), Disposition::Failed);
+        assert!(!bill.overrun);
+        assert_eq!(bill.usage.unwrap().cost_micro_usd, 0);
+        let (result, bill) = provider.call(Role::Generate, &input).await;
+        assert_eq!(result.unwrap_err(), Disposition::ConnectionLost);
+        assert!(bill.usage.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_silent_provider_times_out_after_100_seconds_and_auth_keeps_30() {
+        // Connections stay in the backlog and never get an answer.
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", silent.local_addr().unwrap());
+        for (timeout, seconds) in [
+            (REQUEST_TIMEOUT, 100),
+            (super::super::auth::REQUEST_TIMEOUT, 30),
+        ] {
+            let http = client(timeout).unwrap();
+            tokio::time::pause();
+            let started = tokio::time::Instant::now();
+            let error = http.get(&url).send().await.unwrap_err();
+            assert!(error.is_timeout() && !error.is_connect(), "{error:?}");
+            assert_eq!(started.elapsed().as_secs(), seconds);
+            tokio::time::resume();
+        }
+    }
+
+    #[test]
+    fn unrequested_cache_writes_are_charged_at_the_dearest_write_rate() {
+        let usage = Provider::production_limits()
+            .usage(
+                Role::Generate,
+                &json!({"input_tokens":10_000,"cache_creation_input_tokens":20_000,"output_tokens":1_000}),
+            )
+            .unwrap();
+        // 10,000 x $0.10 + 20,000 x $0.20 + 1,000 x $0.50 per MTok.
+        assert_eq!(usage.cost_micro_usd, 5_500);
     }
 }

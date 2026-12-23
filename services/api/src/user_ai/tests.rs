@@ -190,8 +190,13 @@ async fn external_provider(
             response["content"][0] =
                 json!({"type":"tool_use","id":"tool-test","name":"unexpected","input":{}})
         }
-        "cache_overrun" => {
-            response["usage"]["cache_creation_input_tokens"] = json!(20_000);
+        "cache_overrun" | "cache_write_cost" => {
+            // The second fits the input ceiling, but its write rate exceeds the reservation.
+            response["usage"]["cache_creation_input_tokens"] = json!(if mode == "cache_overrun" {
+                20_000
+            } else {
+                19_000
+            });
             response["usage"]["cache_read_input_tokens"] = json!(0);
         }
         _ => {}
@@ -229,7 +234,7 @@ impl Fixture {
             .unwrap();
         let options: sqlx::postgres::PgConnectOptions = url.parse().unwrap();
         let database = PgPoolOptions::new()
-            .max_connections(8)
+            .max_connections(super::DATABASE_CONNECTIONS)
             .acquire_timeout(std::time::Duration::from_secs(2))
             .connect_with(options.options([("search_path", schema.as_str())]))
             .await
@@ -302,6 +307,30 @@ impl Fixture {
             admin,
             schema,
         }
+    }
+    /// Opens public mode for `user-0..count` with the approved production limits.
+    async fn use_production_limits(&mut self, count: usize) {
+        for index in 0..count {
+            sqlx::query("INSERT INTO fixture_sessions VALUES ($1, TRUE)")
+                .bind(identity(&format!("user-{index}")))
+                .execute(&self.database)
+                .await
+                .unwrap();
+        }
+        let endpoint = self.config.provider.endpoint.clone();
+        self.config.provider = super::provider::Provider::production_limits();
+        self.config.provider.endpoint = endpoint;
+        self.config.supabase.allowed = None;
+        self.config.budget_limit = super::MONTHLY_CEILING_MICRO_USD as i64;
+        self.config.daily_limit = super::DAILY_CEILING_MICRO_USD as i64;
+        self.config.user_daily_requests = super::USER_DAILY_CEILING as i64;
+        self.app = super::router(Some(self.config.clone()), self.database.clone());
+    }
+    async fn charged_and_started(&self) -> (i64, i64) {
+        sqlx::query_as("SELECT day_charged_micro_usd, (SELECT count(*) FROM ai_request_metrics) FROM ai_budget")
+            .fetch_one(&self.database)
+            .await
+            .unwrap()
     }
     async fn request(&self, uid: &str, key: &str) -> axum::response::Response {
         self.request_kind(uid, key, None).await
@@ -1134,21 +1163,23 @@ async fn request_status_contract_and_schema_match_through_real_database_and_http
 
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL; HTTP against real isolated PostgreSQL"]
-async fn cache_tokens_beyond_full_context_block_budget_after_restart() {
-    let mut fixture = Fixture::new().await;
-    *fixture.remote.mode.lock().unwrap() = "cache_overrun".into();
-    assert_eq!(
-        result(fixture.request("allowed", "cache-overrun").await).await["disposition"],
-        "failed"
-    );
-    assert_eq!(fixture.remote.calls.lock().unwrap().len(), 1);
-    fixture.app = super::router(Some(fixture.config.clone()), fixture.database.clone());
-    assert_eq!(
-        fixture.request("allowed", "after-restart").await.status(),
-        StatusCode::TOO_MANY_REQUESTS
-    );
-    assert_eq!(fixture.remote.calls.lock().unwrap().len(), 1);
-    fixture.close().await;
+async fn cache_tokens_beyond_the_reservation_block_budget_after_restart() {
+    for mode in ["cache_overrun", "cache_write_cost"] {
+        let mut fixture = Fixture::new().await;
+        *fixture.remote.mode.lock().unwrap() = mode.into();
+        assert_eq!(
+            result(fixture.request("allowed", mode).await).await["disposition"],
+            "failed"
+        );
+        assert_eq!(fixture.remote.calls.lock().unwrap().len(), 1);
+        fixture.app = super::router(Some(fixture.config.clone()), fixture.database.clone());
+        assert_eq!(
+            fixture.request("allowed", "after-restart").await.status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert_eq!(fixture.remote.calls.lock().unwrap().len(), 1);
+        fixture.close().await;
+    }
 }
 
 const SESSION: &str = "33333333-3333-4333-8333-333333333333";
@@ -1156,7 +1187,10 @@ pub(super) fn identity(uid: &str) -> String {
     match uid {
         "allowed" => "11111111-1111-4111-8111-111111111111".into(),
         "other" => "22222222-2222-4222-8222-222222222222".into(),
-        _ => "99999999-9999-4999-8999-999999999999".into(),
+        _ => match uid.strip_prefix("user-") {
+            Some(number) => format!("55555555-5555-4555-8555-{number:0>12}"),
+            None => "99999999-9999-4999-8999-999999999999".into(),
+        },
     }
 }
 fn jwks() -> serde_json::Value {
@@ -1903,5 +1937,172 @@ async fn account_deletion_removes_only_that_users_account_and_usage() {
     );
     assert_eq!(fixture.usage_rows("other").await, 1);
     assert_eq!(fixture.remote.calls.lock().unwrap().len(), 4);
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL; mock auth/provider against isolated PostgreSQL"]
+async fn timeouts_and_cancellations_do_not_exhaust_the_day() {
+    let mut fixture = Fixture::new().await;
+    fixture.use_production_limits(21).await;
+    fixture.config.evaluation_timeout = std::time::Duration::from_millis(20);
+    fixture.app = super::router(Some(fixture.config.clone()), fixture.database.clone());
+    fixture.remote.delay_ms.store(5_000, Ordering::SeqCst);
+    for index in 0..10 {
+        let response = fixture.request(&format!("user-{index}"), "timeout").await;
+        assert_eq!(result(response).await["disposition"], "timed_out");
+    }
+    for index in 10..20 {
+        let response = fixture.request(&format!("user-{index}"), "cancel").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        drop(response);
+    }
+    // Each keeps its two-call ceiling, yet the day stays open.
+    assert_eq!(fixture.charged_and_started().await, (20 * 28_192, 20));
+    fixture.remote.delay_ms.store(0, Ordering::SeqCst);
+    fixture.config.evaluation_timeout = std::time::Duration::from_secs(120);
+    fixture.app = super::router(Some(fixture.config.clone()), fixture.database.clone());
+    assert_eq!(
+        result(fixture.request("user-20", "after").await).await["disposition"],
+        "accepted"
+    );
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL; mock auth/provider against isolated PostgreSQL"]
+async fn one_user_can_make_50_full_ceiling_requests_inside_the_daily_budget() {
+    let mut fixture = Fixture::new().await;
+    fixture.use_production_limits(2).await;
+    // Without usage each request keeps the most it can ever be charged.
+    *fixture.remote.mode.lock().unwrap() = "missing_usage".into();
+    for index in 1..=50 {
+        assert_eq!(
+            result(fixture.request("user-0", "full").await).await["disposition"],
+            "accepted",
+            "request {index}"
+        );
+    }
+    assert_eq!(
+        fixture.request("user-0", "full").await.status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(fixture.charged_and_started().await, (50 * 28_192, 50));
+    assert!(50 * 28_192 < fixture.config.daily_limit);
+    assert_eq!(
+        result(fixture.request("user-1", "another").await).await["disposition"],
+        "accepted"
+    );
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL; mock auth/provider against isolated PostgreSQL"]
+async fn full_slots_wait_then_run_or_refuse_and_a_disconnected_waiter_reserves_nothing() {
+    let mut fixture = Fixture::new().await;
+    fixture.use_production_limits(11).await;
+    fixture.config.slot_wait = std::time::Duration::from_millis(100);
+    fixture.app = super::router(Some(fixture.config.clone()), fixture.database.clone());
+    // An unread response keeps its slot and reservation.
+    let mut active = Vec::new();
+    for index in 0..8 {
+        let response = fixture.request(&format!("user-{index}"), "active").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        active.push(response);
+    }
+    assert_eq!(
+        fixture.request("user-8", "refused").await.status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(fixture.charged_and_started().await.1, 8);
+    for response in active.drain(..) {
+        assert_eq!(result(response).await["disposition"], "accepted");
+    }
+
+    fixture.config.slot_wait = std::time::Duration::from_secs(30);
+    let server = Arc::new(super::Server {
+        admission: super::admission::Admission::new(fixture.config.slot_wait),
+        config: fixture.config.clone(),
+        database: fixture.database.clone(),
+    });
+    fixture.app = super::routes(server.clone());
+    for index in 0..8 {
+        active.push(fixture.request(&format!("user-{index}"), "active").await);
+    }
+    let waiters = async |count: usize| {
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while server.admission.waiters() != count {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("never reached {count} waiters"));
+    };
+    // A real connection proves that Hyper drops the waiting handler on disconnect.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/v1/suggestions", listener.local_addr().unwrap());
+    let app = fixture.app.clone();
+    let http = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let input: serde_json::Value =
+        serde_json::from_str(include_str!("../../examples/development-ai-input.json")).unwrap();
+    let disconnected = tokio::spawn(
+        reqwest::Client::new()
+            .post(url)
+            .bearer_auth(token("user-9"))
+            .json(&json!({"state_key":"disconnected","input":input}))
+            .send(),
+    );
+    waiters(1).await;
+    disconnected.abort();
+    waiters(0).await;
+    let (waited, ()) = tokio::join!(fixture.request("user-10", "waited"), async {
+        waiters(1).await;
+        assert_eq!(fixture.charged_and_started().await.1, 16);
+        drop(active.pop());
+    });
+    assert_eq!(result(waited).await["disposition"], "accepted");
+    assert_eq!(fixture.charged_and_started().await.1, 17);
+    assert_eq!(fixture.usage_rows("user-9").await, 0);
+    drop(active);
+    http.abort();
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL; mock auth/provider against isolated PostgreSQL"]
+async fn full_slots_and_waiters_settle_within_the_production_connection_pool() {
+    let mut fixture = Fixture::new().await;
+    fixture.use_production_limits(24).await;
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    let options: sqlx::postgres::PgConnectOptions = url.parse().unwrap();
+    let pool = PgPoolOptions::new()
+        .max_connections(super::DATABASE_CONNECTIONS)
+        .acquire_timeout(std::time::Duration::from_secs(5))
+        .connect_with(options.options([("search_path", fixture.schema.as_str())]))
+        .await
+        .unwrap();
+    fixture.app = super::router(Some(fixture.config.clone()), pool.clone());
+    fixture.remote.delay_ms.store(50, Ordering::SeqCst);
+    let fixture = Arc::new(fixture);
+    // 8 run and 16 wait.
+    let requests: Vec<_> = (0..24)
+        .map(|index| {
+            let fixture = fixture.clone();
+            tokio::spawn(async move {
+                result(fixture.request(&format!("user-{index}"), "burst").await).await
+            })
+        })
+        .collect();
+    for request in requests {
+        assert_eq!(request.await.unwrap()["disposition"], "accepted");
+    }
+    let (charged, started) = fixture.charged_and_started().await;
+    assert_eq!(started, 24);
+    // Every reservation was settled down to its observed usage.
+    assert!(charged < 28_192, "{charged}");
+    pool.close().await;
+    let Ok(fixture) = Arc::try_unwrap(fixture) else {
+        panic!("requests ended");
+    };
     fixture.close().await;
 }

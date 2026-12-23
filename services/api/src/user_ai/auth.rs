@@ -9,6 +9,8 @@ use sqlx::PgPool;
 use std::{collections::HashSet, sync::Arc};
 use tokio::sync::Mutex;
 
+pub(super) const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 #[derive(Clone)]
 pub(super) struct Supabase {
     issuer: String,
@@ -240,7 +242,7 @@ impl Supabase {
             issuer,
             publishable_key,
             allowed,
-            http: client()?,
+            http: client(REQUEST_TIMEOUT)?,
             keys: Arc::default(),
         })
     }
