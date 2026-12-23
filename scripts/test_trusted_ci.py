@@ -37,7 +37,7 @@ class AggregationTests(unittest.TestCase):
                    "head": {"sha": HEAD, "ref": "ci/83-example", "repo": {"full_name": REPO}},
                    "base": {"sha": BASE, "ref": "main", "repo": {"full_name": REPO}}}
         self.jobs = [self.job(name, result) for name, result in [
-            ("Select checks", "success"), ("Project checks", "success"),
+            ("scope", "success"), ("Project checks", "success"),
             ("api", "skipped"), ("container", "skipped"),
             ("ios", "skipped"), ("android", "skipped"),
             ("repository / Repository hygiene", "success"), ("ci", "success"),
@@ -128,7 +128,7 @@ class AggregationTests(unittest.TestCase):
     def test_every_project_and_both_android_jobs_are_required_for_workflow_changes(self):
         self.data["pulls/30/files?per_page=100&page=1"] = [{"filename": ".github/workflows/project-checks.yml"}]
         self.jobs[:] = [self.job(name, "success") for name in (
-            "Select checks", "Project checks", "repository / Repository hygiene", "ci", "api / verify",
+            "scope", "Project checks", "repository / Repository hygiene", "ci", "api / verify",
             "container / image", "ios / test", "android / build", "android / device-tests")]
         self.data["actions/runs/10/attempts/1/jobs?per_page=100&page=1"]["total_count"] = 9
         self.assertTrue(all(aggregate(self.event, REPO, self.get)["selected"].values()))
@@ -158,7 +158,7 @@ class AggregationTests(unittest.TestCase):
         for key, value in [("run_id", 99), ("run_attempt", 2), ("head_sha", "c" * 40),
                            ("status", "in_progress"), ("conclusion", "failure")]:
             with self.subTest(job_key=key):
-                self.jobs[0] = dict(self.job("Select checks", "success"), **{key: value})
+                self.jobs[0] = dict(self.job("scope", "success"), **{key: value})
                 with self.assertRaises(ValueError):
                     aggregate(self.event, REPO, self.get)
 

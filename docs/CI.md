@@ -72,7 +72,7 @@ Git commit API에서 해당 merge SHA의 두 부모가 현재 base·PR head인�
 참조가 없거나 서로 다르거나 이전 base를 검사했으면 거부합니다. 이전 실행의 전체 재실행은 새 base 검사의 증거가 아닙니다.
 PR 변경 파일의 전체 목록에 기준 브랜치의 `ci_scope.select` 정책을 적용합니다.
 이동한 파일의 이전 경로도 포함합니다. PR의 scope 출력과 `NEEDS_JSON`은 사용하지 않습니다.
-최신 attempt의 `Select checks`, `repository / Repository hygiene`, `Project checks`, `ci`와 선택한 플랫폼 job을 모두 확인합니다.
+최신 attempt의 `scope`, `repository / Repository hygiene`, `Project checks`, `ci`와 선택한 플랫폼 job을 모두 확인합니다.
 선택하지 않은 플랫폼의 실제 job은 `skipped`여야 합니다.
 Android를 선택하면 `android / build`와 `android / device-tests`가 모두 성공해야 합니다.
 job 이름의 중복·누락·예상 밖 변경, 불완전한 API 목록과 API 오류를 거부합니다.
@@ -98,7 +98,7 @@ push·수동 실행·머지 큐(`merge_group`)·fork·닫힌 PR과 삭제한 브
 
 집계가 기대하는 job·workflow 목록(`scripts/trusted_ci.py`의 `ALWAYS_JOBS`·`PROJECT_JOBS`·`PROJECT_WORKFLOWS`)을 바꾸는 PR도 기준 브랜치의 집계가 거부합니다. 집계는 기준 브랜치의 옛 목록으로 판정하기 때문입니다.
 이런 PR은 다음을 모두 갖추면 `accepted` 없이 큐에 넣을 수 있습니다.
-- 최신 head의 집계가 이 PR이 바꾼 목록과의 불일치로 멈췄습니다(`Cannot prove source merge: missing or unexpected workflow references`, `Required jobs missing from latest attempt; re-run all jobs` 또는 `Unexpected job inventory; review workflow definitions`).
+- 최신 head의 집계가 이 PR이 바꾼 목록과의 불일치로 멈췄습니다(`Cannot prove source merge: missing or unexpected workflow references` 또는 `Unexpected job inventory; review workflow definitions`).
 - 필수 검사 `ci`가 최신 head에서 통과했습니다.
 - 소유자가 diff를 읽고 승인합니다.
 

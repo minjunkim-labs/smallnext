@@ -21,7 +21,7 @@ PROJECT_JOBS = {
     "android": ("android / build", "android / device-tests"),
 }
 # Jobs every Project checks run has, whatever the scope selects.
-ALWAYS_JOBS = ("Select checks", "repository / Repository hygiene", "Project checks", "ci")
+ALWAYS_JOBS = ("scope", "repository / Repository hygiene", "Project checks", "ci")
 PROJECT_WORKFLOWS = ("api-checks.yml", "api-container.yml", "ios-checks.yml", "android-checks.yml",
                      "repository-checks.yml")
 
