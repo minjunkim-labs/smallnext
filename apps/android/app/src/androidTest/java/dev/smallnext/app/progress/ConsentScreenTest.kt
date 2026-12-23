@@ -176,8 +176,10 @@ class ConsentScreenTest {
         assertTrue(text, layout.size.width <= layout.layoutInput.constraints.maxWidth)
     }
 
+    /** 같은 안내를 이어서 하면 다시 읽히도록 앱이 끝에 너비 없는 공백을 붙인다. */
     private fun assertAnnounced(message: String) = compose.waitUntil(5_000) {
-        compose.onAllNodes(hasTestTag(ANNOUNCEMENT) and hasContentDescription(message)).fetchSemanticsNodes().isNotEmpty()
+        val announced = hasContentDescription(message) or hasContentDescription("$message\u200B")
+        compose.onAllNodes(hasTestTag(ANNOUNCEMENT) and announced).fetchSemanticsNodes().isNotEmpty()
     }
 
     private fun openGoals() {
