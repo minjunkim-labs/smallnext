@@ -42,6 +42,8 @@ struct CoreFlowView: View {
     /// 불티가 출발하는 행동 글 자리와 도착하는 병 자리다(`effectSpace` 기준).
     @State private var textFrame: CGRect?
     @State private var jarFrame: CGRect?
+    /// 실행 화면과 완료 연출의 병이 함께 쓰는 움직임 시계다.
+    @State private var jarMotion = JarMotion()
     /// 되돌린 원래 행동이다. 이 행동이 현재 행동인 동안 작은 행동이 보류로 간 것을 알린다.
     @State private var undoneActionID: Int64?
     @AppStorage(AIConsent.key) private var aiConsent = false
@@ -675,7 +677,7 @@ struct CoreFlowView: View {
     /// 대상 설명·자료·결과·결과 메모는 `설명·메모` 시트에 있다. 병은 행동 글과 겹치지 않게 남는 공간에 맞춰 줄고, 모자라면 숨는다.
     private func actionScreen(_ card: ActionCard, smaller: SmallerStatus?) -> some View {
         JarAboveLayout(available: viewportHeight - FireflySpacing.screenX * 2 - FireflySpacing.section - headerHeight) {
-            FireflyJar(completed: completedCount ?? 0)
+            FireflyJar(completed: completedCount ?? 0, motion: $jarMotion)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { reportJar($0) }
             VStack(alignment: .leading, spacing: FireflySpacing.command) {
                 let quiet = card.origin != nil
@@ -1213,7 +1215,7 @@ struct CoreFlowView: View {
 
     private func completionStageWithJar(_ completion: Completion) -> some View {
         JarAboveLayout(available: viewportHeight - FireflySpacing.screenX * 2 - FireflySpacing.section - headerHeight) {
-            FireflyJar(completed: completion.completedBefore + (completionArrived ? 1 : 0), rise: false,
+            FireflyJar(completed: completion.completedBefore + (completionArrived ? 1 : 0), motion: $jarMotion, rise: false,
                        sparkle: completionArrived && completion.completedBefore >= FireflyMotion.jarCap)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { reportJar($0) }
             CompletionText(reduced: completion.reduced)
