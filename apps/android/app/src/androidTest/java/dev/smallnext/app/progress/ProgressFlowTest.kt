@@ -280,14 +280,18 @@ class ProgressFlowTest {
     fun testInvalidOptionalInputStaysInDraftWithoutRequestingProvider() = runBlocking {
         val provider = ScriptedProvider(GoalSummary("정리를 마쳤다"))
         val flow = makeFlow(provider, preparing = false)
-        for (input in listOf(
-            GoalInput("정리", materialLinks = "file:///private/tmp/file"),
-            GoalInput("정리", availableMinutes = "-3"),
-            GoalInput("정리", availableMinutes = "abc"),
+        val links = GoalContextField.MATERIAL_LINKS
+        val minutes = GoalContextField.AVAILABLE_MINUTES
+        for ((input, invalid) in listOf(
+            GoalInput("정리", materialLinks = "file:///private/tmp/file") to listOf(links),
+            GoalInput("정리", availableMinutes = "-3") to listOf(minutes),
+            GoalInput("정리", materialLinks = "https://example.com", availableMinutes = "abc") to listOf(minutes),
+            GoalInput("정리", materialLinks = "file:///private/tmp/file", availableMinutes = "0") to listOf(links, minutes),
         )) {
             flow.updateGoalInput(input)
             val error = failure { flow.prepareGoal() }
             assertEquals(ProgressFlowException.Reason.INVALID_GOAL_CONTEXT, (error as ProgressFlowException).reason)
+            assertEquals(invalid, error.invalidFields)
             assertEquals(input, flow.state.value.goalInput)
             assertEquals(ProgressScreen.GoalInput, flow.state.value.screen)
         }

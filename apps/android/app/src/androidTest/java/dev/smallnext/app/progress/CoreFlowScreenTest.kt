@@ -262,7 +262,7 @@ class CoreFlowScreenTest {
         assertAnnounced("지금 할 행동: ${second.task}")
     }
 
-    // 선택 입력(최대 글꼴): 펼친 입력란 레이블·자료 안내·자동 저장, 잘못된 입력은 요청 없이 같은 안내를 보이고 읽힌다.
+    // 선택 입력(최대 글꼴): 펼친 입력란 레이블·자료 안내·자동 저장. 잘못된 입력은 요청 없이 그 입력란의 오류로 읽히고, 첫 오류 입력란이 초점을 받는다.
     @Test
     fun optionalInputsAutosaveAndInvalidInputShowsGuidanceWithoutRequest() {
         val provider = ScriptedProvider(GoalSummary("화분이 새 자리에 있다"))
@@ -286,19 +286,32 @@ class CoreFlowScreenTest {
         assertFullyLaidOut(notice)
 
         compose.onNode(hasSetTextAction() and hasText("목표 한 문장")).performTextInput("화분 옮기기")
-        compose.onNode(hasSetTextAction() and hasText("자료 링크 (선택, 한 줄에 하나)")).performScrollTo().performTextInput("file:///tmp/plant")
-        compose.waitUntil(5_000) { flow.state.value.goalInput == GoalInput("화분 옮기기", materialLinks = "file:///tmp/plant") }
+        val links = compose.onNode(hasSetTextAction() and hasText("자료 링크 (선택, 한 줄에 하나)"))
+        val minutes = compose.onNode(hasSetTextAction() and hasText("지금 쓸 수 있는 시간 (선택, 분)"))
+        links.performScrollTo().performTextInput("file:///tmp/plant")
+        minutes.performScrollTo().performTextInput("0")
+        val invalid = GoalInput("화분 옮기기", materialLinks = "file:///tmp/plant", availableMinutes = "0")
+        compose.waitUntil(5_000) { flow.state.value.goalInput == invalid }
         compose.onNodeWithText("첫 행동 받기").performScrollTo().clickAfterTyping()
-        val problem = "자료 링크는 http:// 또는 https://로 입력해 주세요. 시간은 1 이상의 정수로 입력해 주세요."
-        assertAnnounced(problem)
-        compose.onNodeWithText(problem).performScrollTo().assertIsDisplayed()
-        assertFullyLaidOut(problem)
+        val linksProblem = "자료 링크는 http:// 또는 https://로 입력해 주세요."
+        val minutesProblem = "시간은 1 이상의 정수로 입력해 주세요."
+        assertAnnounced("$linksProblem $minutesProblem")
+        links.assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, linksProblem)).assertIsFocused().assertIsDisplayed()
+        minutes.assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, minutesProblem))
         assertEquals(ProgressScreen.GoalInput, flow.state.value.screen)
+        assertEquals(invalid, flow.state.value.goalInput)
         assertTrue(provider.requests.isEmpty())
 
-        // 고쳐 입력하면 안내가 사라지고 요청한다.
-        compose.onNode(hasSetTextAction() and hasText("자료 링크 (선택, 한 줄에 하나)")).performScrollTo().performTextClearance()
-        compose.onAllNodes(hasText(problem)).assertCountEquals(0)
+        // 고친 입력란의 오류만 사라진다. 남은 오류 하나로 다시 누르면 그 입력란이 초점을 받는다.
+        links.performScrollTo().performTextClearance()
+        compose.waitForIdle()
+        links.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
+        minutes.assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, minutesProblem))
+        compose.onNodeWithText("첫 행동 받기").performScrollTo().clickAfterTyping()
+        assertAnnounced(minutesProblem)
+        minutes.assertIsFocused().performScrollTo().performTextReplacement("15")
+        compose.waitForIdle()
+        minutes.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
         compose.onNodeWithText("첫 행동 받기").performScrollTo().clickAfterTyping()
         waitForText("확인하고 시작")
         assertEquals(listOf(SuggestionKind.GOAL_PREPARATION), provider.requests.map { it.kind })

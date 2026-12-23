@@ -65,6 +65,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -99,6 +100,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -125,6 +127,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.withContext
 
 /**
@@ -316,6 +319,7 @@ internal fun CoreFlowScreen(
     // 이 화면의 입력 컴포저블이 자기 입력을 등록하는 곳이다. 입력 상태는 각 컴포저블이 가지고 있어 여기서 읽을 수 없기 때문이다.
     val screenDrafts = remember { ScreenDrafts() }
     var goalInputProblem by remember { mutableStateOf<String?>(null) }
+    val goalFieldProblems = remember { GoalFieldProblems() }
     /** 입력 자동 저장이다. 명령은 [run]으로 실행한다. */
     val save: (suspend () -> Unit) -> Unit = { command ->
         goalInputProblem = null
@@ -329,8 +333,10 @@ internal fun CoreFlowScreen(
                 throw error
             } catch (error: ProgressFlowException) {
                 when (error.reason) {
-                    ProgressFlowException.Reason.INVALID_GOAL_CONTEXT ->
-                        goalInputProblem = resources.getString(R.string.goal_input_problem).also(announce)
+                    ProgressFlowException.Reason.INVALID_GOAL_CONTEXT -> {
+                        goalFieldProblems.show(error.invalidFields)
+                        announce(error.invalidFields.joinToString(" ") { resources.getString(it.problem) })
+                    }
                     // 답 초안은 명령 전에 저장했다. 답 저장만 되돌렸다.
                     ProgressFlowException.Reason.ANSWER_EXCEEDS_REQUEST_LIMIT ->
                         goalInputProblem = resources.getString(R.string.answer_too_long).also(announce)
@@ -353,6 +359,7 @@ internal fun CoreFlowScreen(
         // 입력을 마친 화면을 떠나므로 키보드를 닫는다. 남은 키보드가 고정 버튼과 다음 화면을 가리지 않게 한다.
         focusManager.clearFocus()
         storageFailed = false
+        goalFieldProblems.clear()
         save { flow.run(drafts, command) }
     }
     // iOS `run(saving:)`와 같다. 누른 순간 화면에 남은 입력을 명령 전에 저장하고, 저장하지 못하면 명령을 실행하지 않는다(#447).
@@ -476,7 +483,7 @@ internal fun CoreFlowScreen(
                         return@AnimatedContent
                     }
                     when (val target = shownTarget as ProgressScreen) {
-                        ProgressScreen.GoalInput -> GoalInputContent(state.goalInput, { input -> save { flow.updateGoalInput(input) } }) { input ->
+                        ProgressScreen.GoalInput -> GoalInputContent(state.goalInput, goalFieldProblems, { input -> save { flow.updateGoalInput(input) } }) { input ->
                             // 누른 순간의 입력을 저장하고 검사하는 일을 한 명령으로 한다. 사이에 다른 입력이 끼어들지 않는다.
                             run { flow.prepareGoal(input) }
                         }
@@ -1005,9 +1012,39 @@ private fun Header(completed: Int?, onShowGoals: () -> Unit) {
     }
 }
 
+/** 형식이 맞지 않는 선택 입력이다. 각 입력란 아래에 안내를 보이고, 그 입력을 고치면 그 안내만 지운다. */
+internal class GoalFieldProblems {
+    var fields by mutableStateOf(emptyList<GoalContextField>())
+        private set
+
+    /** 보일 때마다 올라간다. 같은 입력이 다시 틀려도 초점을 다시 옮긴다. */
+    var shown by mutableIntStateOf(0)
+        private set
+
+    fun show(invalid: List<GoalContextField>) {
+        fields = invalid
+        shown++
+    }
+
+    fun clear() {
+        fields = emptyList()
+    }
+
+    fun clear(field: GoalContextField) {
+        fields = fields - field
+    }
+}
+
+@get:StringRes
+private val GoalContextField.problem: Int
+    get() = when (this) {
+        GoalContextField.MATERIAL_LINKS -> R.string.goal_material_links_problem
+        GoalContextField.AVAILABLE_MINUTES -> R.string.goal_available_minutes_problem
+    }
+
 /** 입력은 바뀔 때마다 [save]로 초안에 저장한다. 선택 입력은 펼쳤을 때만 보인다. */
 @Composable
-private fun GoalInputContent(saved: GoalInput, save: (GoalInput) -> Unit, prepare: (GoalInput) -> Unit) {
+private fun GoalInputContent(saved: GoalInput, problems: GoalFieldProblems, save: (GoalInput) -> Unit, prepare: (GoalInput) -> Unit) {
     // 보이는 글자가 기준이다. 제출과 자동 저장 모두 입력란 상태를 바로 읽는다.
     val statement = rememberTextFieldState(saved.statement)
     val deadline = rememberTextFieldState(saved.deadline)
@@ -1033,6 +1070,27 @@ private fun GoalInputContent(saved: GoalInput, save: (GoalInput) -> Unit, prepar
     var expanded by rememberSaveable {
         mutableStateOf(listOf(saved.deadline, saved.currentState, saved.blocker, saved.materialLinks, saved.materialExcerpt, saved.availableMinutes).any { it.isNotBlank() })
     }
+    val checked = mapOf(GoalContextField.MATERIAL_LINKS to materialLinks, GoalContextField.AVAILABLE_MINUTES to availableMinutes)
+    val focus = remember { GoalContextField.entries.associateWith { FocusRequester() } }
+    for ((field, state) in checked) {
+        LaunchedEffect(field) { snapshotFlow { state.text.toString() }.drop(1).collect { problems.clear(field) } }
+    }
+    LaunchedEffect(problems.shown) {
+        val first = problems.fields.firstOrNull() ?: return@LaunchedEffect
+        // 접어 둔 선택 입력을 펼치고, 입력란이 배치된 다음 프레임에 첫 오류 입력란으로 초점을 옮긴다.
+        expanded = true
+        withFrameNanos {}
+        focus.getValue(first).requestFocus()
+    }
+    val checkedField = @Composable { label: Int, field: GoalContextField, options: KeyboardOptions ->
+        LabeledField(
+            stringResource(label),
+            checked.getValue(field),
+            Modifier.focusRequester(focus.getValue(field)),
+            keyboardOptions = options,
+            problem = if (field in problems.fields) stringResource(field.problem) else null,
+        )
+    }
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
         Heading(R.string.goal_input_title, MaterialTheme.typography.titleLarge)
         GoalField(R.string.goal_input_label, statement)
@@ -1049,10 +1107,10 @@ private fun GoalInputContent(saved: GoalInput, save: (GoalInput) -> Unit, prepar
             GoalField(R.string.goal_current_state_label, currentState)
             GoalField(R.string.goal_blocker_label, blocker)
             // 링크는 한 줄에 하나라 Enter는 줄바꿈으로 둔다.
-            GoalField(R.string.goal_material_links_label, materialLinks, KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
+            checkedField(R.string.goal_material_links_label, GoalContextField.MATERIAL_LINKS, KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
             GoalField(R.string.goal_material_excerpt_label, materialExcerpt)
             // 분은 숫자 하나라 Enter 대신 키보드를 닫는 완료 키를 둔다.
-            GoalField(R.string.goal_available_minutes_label, availableMinutes, KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done))
+            checkedField(R.string.goal_available_minutes_label, GoalContextField.AVAILABLE_MINUTES, KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done))
             Text(stringResource(R.string.goal_material_notice), style = MaterialTheme.typography.bodySmall)
         }
         CommandButton(R.string.prepare_goal, enabled = statement.text.isNotBlank()) { prepare(read()) }
@@ -1106,12 +1164,12 @@ internal fun <T> AutosaveChanges(stored: T, read: () -> T, save: (T) -> Unit) {
 }
 
 @Composable
-private fun GoalField(@StringRes label: Int, state: TextFieldState, keyboardOptions: KeyboardOptions = KeyboardOptions.Default) =
-    LabeledField(stringResource(label), state, keyboardOptions = keyboardOptions)
+private fun GoalField(@StringRes label: Int, state: TextFieldState) = LabeledField(stringResource(label), state)
 
 /**
  * 레이블을 입력란 위에 둔다(iOS `goalField`). 떠 있는 레이블은 큰 글꼴에서 테두리와 겹친다.
  * 레이블 위치는 `TextFieldState` 입력란만 정할 수 있다. 레이블은 입력란의 이름으로 읽히고 입력한 글자는 그대로 읽힌다.
+ * [problem]은 입력란 바로 아래에 보이고, TalkBack은 이 입력란의 오류로 읽는다.
  */
 @Composable
 internal fun LabeledField(
@@ -1120,13 +1178,17 @@ internal fun LabeledField(
     modifier: Modifier = Modifier,
     placeholder: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    problem: String? = null,
 ) {
     OutlinedTextField(
         state,
-        Modifier.fillMaxWidth().then(modifier),
+        Modifier.fillMaxWidth().then(modifier).semantics { if (problem != null) error(problem) },
         labelPosition = TextFieldLabelPosition.Above(),
         label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } },
+        // 같은 문장은 입력란의 오류로 읽힌다. 두 번 읽히지 않게 보이는 글자는 접근성 트리에서 뺀다.
+        supportingText = problem?.let { { Text(it, Modifier.clearAndSetSemantics {}) } },
+        isError = problem != null,
         keyboardOptions = keyboardOptions,
     )
 }

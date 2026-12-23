@@ -15,6 +15,12 @@ struct CoreFlowView: View {
     @State private var showingDeletion = false
     @State private var deletionGoal: GoalDetails?
     @State private var goalInputProblem: String?
+    /// 형식이 맞지 않는 선택 입력이다. 각 입력란 아래에 안내를 보이고, 그 입력을 고치면 그 안내만 지운다.
+    @State private var invalidGoalFields: [GoalContextField] = []
+    /// 다음 갱신에서 초점을 받을 첫 오류 입력란이다.
+    @State private var goalFieldToFocus: GoalContextField?
+    @FocusState private var focusedGoalField: GoalKeyPath?
+    @AccessibilityFocusState private var readGoalField: GoalKeyPath?
     @State private var answerText = ""
     @State private var draftText = ""
     @State private var showingNotes = false
@@ -310,6 +316,15 @@ struct CoreFlowView: View {
                 commandButton("첫 행동 받기") { try flow.prepareGoal() }
                 .disabled(trimmedGoal.isEmpty)
             }
+            .onChange(of: goalFieldToFocus) { _, field in
+                guard let field else { return }
+                goalFieldToFocus = nil
+                // 접어 둔 선택 입력이 펼쳐져 배치된 다음에 초점을 옮긴다.
+                DispatchQueue.main.async {
+                    focusedGoalField = field.keyPath
+                    readGoalField = field.keyPath
+                }
+            }
         case .insufficientInfo(let notice, let isPrevious):
             VStack(alignment: .leading, spacing: FireflySpacing.content) {
                 Text("지금은 새 행동을 제안하기 어려워요.")
@@ -435,13 +450,18 @@ struct CoreFlowView: View {
 
     /// 링크 칸은 URL 키보드(Return은 한 줄에 하나를 위한 줄바꿈), 분 칸은 숫자 키보드를 쓴다. 나머지는 글자 키보드다.
     /// 분은 `Int`로 읽어 ASCII 숫자만 받으므로, 지역 설정의 현지 숫자를 내지 않는 ASCII 숫자 키보드를 쓴다.
-    private func goalField(_ title: String, field: WritableKeyPath<GoalInput, String>, keyboard: UIKeyboardType = .default) -> some View {
-        VStack(alignment: .leading, spacing: FireflySpacing.compact) {
+    /// 형식이 맞지 않으면 안내를 입력란 바로 아래에 보이고, VoiceOver는 그 안내를 입력란의 이름 뒤에 읽는다.
+    private func goalField(_ title: String, field: GoalKeyPath, keyboard: UIKeyboardType = .default) -> some View {
+        let problem = invalidGoalFields.first { $0.keyPath == field }?.problem
+        let label = problem.map { "\(title). \($0)" } ?? title
+        return VStack(alignment: .leading, spacing: FireflySpacing.compact) {
             Text(title).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             TextField(title, text: Binding(
                 get: { goalInputDraft[keyPath: field] },
                 set: { text in
                     guard flow.screen == .goalInput else { return }
+                    // 초점만 옮겨도 같은 글자로 불릴 수 있다. 고쳤을 때만 이 입력란의 안내를 지운다.
+                    if goalInputDraft[keyPath: field] != text { invalidGoalFields.removeAll { $0.keyPath == field } }
                     goalInputDraft[keyPath: field] = text
                     goalInputProblem = nil
                     do {
@@ -459,7 +479,17 @@ struct CoreFlowView: View {
                 .textInputAutocapitalization(keyboard == .URL ? .never : nil)
                 .autocorrectionDisabled(keyboard == .URL)
                 .fireflyField()
-                .accessibilityLabel(title)
+                .accessibilityLabel(label)
+                .focused($focusedGoalField, equals: field)
+                .accessibilityFocused($readGoalField, equals: field)
+            if let problem {
+                Text(problem)
+                    .font(.footnote)
+                    .foregroundStyle(FireflyColor.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // 입력란의 이름과 함께 읽히므로 두 번 읽지 않게 한다.
+                    .accessibilityHidden(true)
+            }
         }
     }
 
@@ -1087,6 +1117,7 @@ struct CoreFlowView: View {
     private func run(_ command: @MainActor () throws -> Void) -> Bool {
         storageFailed = false
         goalInputProblem = nil
+        invalidGoalFields = []
         let drafts = Drafts(goalInput: goalInputDraft, answer: answerText, completionCriteria: criteriaText, actionNote: draftText,
                             supplementalText: editingSupplemental ? supplementalText : nil)
         do {
@@ -1104,10 +1135,11 @@ struct CoreFlowView: View {
             let message = "보낼 전체 내용이 너무 길어요. 새 정보 추가에서 내용을 줄여 주세요. 저장한 내용과 작성 중인 초안은 유지했어요."
             goalInputProblem = message
             AccessibilityNotification.Announcement(message).post()
-        } catch ProgressFlowError.invalidGoalContext {
-            let message = "자료 링크는 http:// 또는 https://로 입력해 주세요. 시간은 1 이상의 정수로 입력해 주세요."
-            goalInputProblem = message
-            AccessibilityNotification.Announcement(message).post()
+        } catch ProgressFlowError.invalidGoalContext(let fields) {
+            invalidGoalFields = fields
+            goalContextExpanded = true
+            goalFieldToFocus = fields.first
+            AccessibilityNotification.Announcement(fields.map(\.problem).joined(separator: " ")).post()
         } catch where editingSupplemental {
             reportSupplementalFailure(error)
         } catch {
@@ -1297,6 +1329,24 @@ struct CoreFlowView: View {
         switch screen {
         case .awaitingNextAction(.none), .onHold(_, .waiting): true
         default: false
+        }
+    }
+}
+
+private typealias GoalKeyPath = WritableKeyPath<GoalInput, String>
+
+private extension GoalContextField {
+    var keyPath: GoalKeyPath {
+        switch self {
+        case .materialLinks: \.materialLinks
+        case .availableMinutes: \.availableMinutes
+        }
+    }
+
+    var problem: String {
+        switch self {
+        case .materialLinks: "자료 링크는 http:// 또는 https://로 입력해 주세요."
+        case .availableMinutes: "시간은 1 이상의 정수로 입력해 주세요."
         }
     }
 }

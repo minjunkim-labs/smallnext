@@ -506,11 +506,18 @@ final class ProgressFlowTests: XCTestCase {
     func testInvalidOptionalInputStaysInDraftWithoutRequestingProvider() async throws {
         let provider = ScriptedProvider([.goalSummary("정리를 마쳤다")])
         let flow = try makeFlow(provider, preparing: false)
-        for input in [GoalInput(statement: "정리", materialLinks: "file:///private/tmp/file"),
-                      GoalInput(statement: "정리", availableMinutes: "-3"),
-                      GoalInput(statement: "정리", availableMinutes: "abc")] {
+        let cases: [(GoalInput, [GoalContextField])] = [
+            (GoalInput(statement: "정리", materialLinks: "file:///private/tmp/file"), [.materialLinks]),
+            (GoalInput(statement: "정리", availableMinutes: "-3"), [.availableMinutes]),
+            (GoalInput(statement: "정리", materialLinks: "https://example.com", availableMinutes: "abc"), [.availableMinutes]),
+            (GoalInput(statement: "정리", materialLinks: "file:///private/tmp/file", availableMinutes: "0"), [.materialLinks, .availableMinutes]),
+        ]
+        for (input, invalid) in cases {
             try flow.updateGoalInput(input)
-            XCTAssertThrowsError(try flow.prepareGoal())
+            XCTAssertThrowsError(try flow.prepareGoal()) { error in
+                guard case ProgressFlowError.invalidGoalContext(let fields) = error else { return XCTFail("\(error)") }
+                XCTAssertEqual(fields, invalid)
+            }
             XCTAssertEqual(flow.goalInput, input)
             XCTAssertEqual(flow.screen, .goalInput)
         }
