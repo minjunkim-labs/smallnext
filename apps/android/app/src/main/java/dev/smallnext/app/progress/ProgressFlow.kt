@@ -161,13 +161,13 @@ data class ProgressState(
     /** 선택한 목표의 보충 입력이다. null은 이 목표에 저장 레코드가 없다는 뜻이다. 빈 초안과 구분한다. */
     val supplemental: SupplementalContext? = null,
     /**
-     * 정보 부족 안내에서 '새 정보로 다시 제안'을 할 수 있는지다. 마지막으로 읽은 상태 기준이다.
+     * 정보 부족 안내에서 '이 정보로 다시 제안'을 할 수 있는지다. 마지막으로 읽은 상태 기준이다.
      * 다른 흐름이 진행 상태를 바꿨을 수 있으면 [ProgressFlow.canRequestWithNewInformation]이 DB를 다시 읽는다.
      */
     val canRequestWithNewInformation: Boolean = false,
 )
 
-/** 목표 입력에서 형식을 검사하는 선택 입력이다. 화면에 보이는 순서다. */
+/** 목표 입력에서 형식을 검사하는 선택 입력이다. */
 enum class GoalContextField { MATERIAL_LINKS, AVAILABLE_MINUTES }
 
 /** [invalidFields]는 [Reason.INVALID_GOAL_CONTEXT]일 때 형식이 맞지 않는 입력이다. */
@@ -396,7 +396,7 @@ class ProgressFlow private constructor(
     }
 
     /**
-     * 지금 DB 기준으로 '새 정보로 다시 제안'을 할 수 있는지다. 화면의 안내가 아직 마지막 요청의 안내이고, 확인해 저장한 내용이 있고,
+     * 지금 DB 기준으로 '이 정보로 다시 제안'을 할 수 있는지다. 화면의 안내가 아직 마지막 요청의 안내이고, 확인해 저장한 내용이 있고,
      * 안내를 받은 입력과 지금 보낼 입력이 다를 때만 true다. 다른 흐름이 진행 상태를 바꿨으면 [state]보다 정확하다.
      */
     suspend fun canRequestWithNewInformation(): Boolean = serially {
@@ -732,7 +732,7 @@ class ProgressFlow private constructor(
         val revision = db.long("SELECT revision FROM goal WHERE id = ?", goalId)?.toInt() ?: fail(ProgressFlowException.Reason.GOAL_NOT_FOUND)
         if (!isSendable(makeRequest(db, goalId, revision, kind, confirmed))) {
             // 목표 문구를 늘려 확인값을 더는 보낼 수 없다. 실패 화면에는 확인값을 줄일 곳이 없으므로 재제안 요청을 거두고
-            // 정보 부족 안내로 돌아가 '새 정보 추가'에서 줄이게 한다. 완료 기록과 확인값·초안은 그대로다.
+            // 정보 부족 안내로 돌아가 '추가로 알려줄 내용'에서 줄이게 한다. 완료 기록과 확인값·초안은 그대로다.
             // 안내 뒤에 정상으로 끝난 요청(질문 등)이 끼어 있으면 돌아갈 안내가 없다. 그때는 막다른 길을 피해 확인값 없이 다시 보낸다.
             val noticeId = context?.lastNotice?.requestId
             if (noticeId == null || !withdrawReproposal(db, goalId, noticeId)) return insertRequest(db, goalId, kind)

@@ -3,6 +3,8 @@ package dev.smallnext.app.progress
 import android.animation.ValueAnimator
 import android.content.res.Resources
 import android.util.Log
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -10,7 +12,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +27,10 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,7 +47,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -95,6 +106,8 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -105,14 +118,20 @@ import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.hintText
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -162,6 +181,7 @@ fun CoreFlowApp(
     consent: AIConsent? = null,
     privacyPolicyUrl: String? = null,
     account: () -> AccountDeletion? = { null },
+    smallerHint: SmallerHint? = null,
 ) {
     val opened by produceState<Result<ProgressFlow>?>(null, flow) {
         value = try {
@@ -180,7 +200,7 @@ fun CoreFlowApp(
                 onSuccess = {
                     // 삭제·철회의 진행 상태는 화면이 아니라 Activity의 ViewModel이 갖는다. 화면을 다시 만들어도 남는다.
                     val model = if (consent == null) null else viewModel<ConsentViewModel>().model
-                    CoreFlowScreen(it, privacyPolicyUrl = privacyPolicyUrl, consent = consent, consentModel = model, account = account())
+                    CoreFlowScreen(it, privacyPolicyUrl = privacyPolicyUrl, consent = consent, consentModel = model, account = account(), smallerHint = smallerHint)
                 },
                 onFailure = {
                     Text(
@@ -196,7 +216,7 @@ fun CoreFlowApp(
 
 /**
  * 진행 흐름의 상태만 그린다. 진행 규칙은 [ProgressFlow]에 있다.
- * [consent]와 [consentModel]은 서버 AI를 켰을 때 함께 넘긴다.
+ * [consent]와 [consentModel]은 서버 AI를 켰을 때 함께 넘긴다. [smallerHint]가 없으면 `더 작게` 힌트를 보이지 않는다.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -208,6 +228,7 @@ internal fun CoreFlowScreen(
     consent: AIConsent? = null,
     consentModel: ConsentModel? = null,
     account: AccountDeletion? = null,
+    smallerHint: SmallerHint? = null,
 ) {
     // 진행 흐름은 백그라운드 스레드에서 상태를 바꾼다. 수집을 메인 스레드에서 해 재구성이 늘 메인 스레드에서 돌게 한다.
     // 앱에서는 이미 메인이지만, 화면 테스트의 시계는 이 값이 바뀐 스레드에서 재구성을 이어 갈 수 있다.
@@ -331,8 +352,9 @@ internal fun CoreFlowScreen(
             } catch (error: ProgressFlowException) {
                 when (error.reason) {
                     ProgressFlowException.Reason.INVALID_GOAL_CONTEXT -> {
-                        goalFieldProblems.show(error.invalidFields)
-                        announce(error.invalidFields.joinToString(" ") { resources.getString(it.problem) })
+                        val invalid = shownFieldOrder.filter { it in error.invalidFields }
+                        goalFieldProblems.show(invalid)
+                        announce(invalid.joinToString(" ") { resources.getString(it.problem) })
                     }
                     ProgressFlowException.Reason.GOAL_BLOCKER_TOO_LONG ->
                         goalInputProblem = resources.getString(R.string.goal_blocker_too_long).also(announce)
@@ -341,7 +363,7 @@ internal fun CoreFlowScreen(
                     // 답 초안은 명령 전에 저장했다. 답 저장만 되돌렸다.
                     ProgressFlowException.Reason.ANSWER_EXCEEDS_REQUEST_LIMIT ->
                         goalInputProblem = resources.getString(R.string.answer_too_long).also(announce)
-                    // 보충 입력은 명령 전에 저장했다. 저장한 내용·초안·안내는 그대로이고 새 정보로 다시 제안만 하지 않았다.
+                    // 보충 입력은 명령 전에 저장했다. 저장한 내용·초안·안내는 그대로이고 다시 제안만 하지 않았다.
                     ProgressFlowException.Reason.SUPPLEMENTAL_REQUEST_TOO_LARGE ->
                         goalInputProblem = resources.getString(R.string.supplemental_request_too_long).also(announce)
                     ProgressFlowException.Reason.SUPPLEMENTAL_CONTEXT_TOO_LARGE ->
@@ -395,7 +417,7 @@ internal fun CoreFlowScreen(
             }
         }
     }
-    // '결과 남기기'는 마지막 자동 저장을 기다린다. 그동안 누른 '완료'가 앞질러 결과를 거부하게 하지 않도록 누른 순서대로 실행한다.
+    // '남기기'는 마지막 자동 저장을 기다린다. 그동안 누른 '완료'가 앞질러 결과를 거부하게 하지 않도록 누른 순서대로 실행한다.
     val cardCommands = remember { Mutex() }
     // iOS `run(saving:)`와 같다. 카드를 바꾸는 명령 전에 저장하지 못한 입력을 먼저 저장하고, 실패하면 명령을 실행하지 않는다.
     // 카드가 바뀐 뒤 도착한 초안 저장은 거부되므로 '완료'·'더 작게'·'되돌리기' 모두 이 경로를 쓴다.
@@ -412,9 +434,16 @@ internal fun CoreFlowScreen(
             }
         }
     }
-    val completeCard = { actionId: Long -> cardCommand(actionId) { flow.complete(actionId) } }
+    // 막대의 명령을 한 번이라도 쓰면 `더 작게` 힌트는 다시 보이지 않는다.
+    val barCommand = { actionId: Long, command: suspend () -> Unit ->
+        cardCommand(actionId) {
+            smallerHint?.markSeen()
+            command()
+        }
+    }
+    val completeCard = { actionId: Long -> barCommand(actionId) { flow.complete(actionId) } }
     val density = LocalDensity.current
-    val largeText = density.fontScale >= LARGE_FONT_SCALE
+    val largeText = isLargeText()
     val compactHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } < COMPACT_HEIGHT.dp
     // 답 입력은 높아서 본문에 둔다. 질문이 나타나면 고정을 풀고 질문으로 스크롤한다.
     val asking = (screen as? ProgressScreen.CurrentAction)?.smaller is SmallerStatus.Question
@@ -426,14 +455,18 @@ internal fun CoreFlowScreen(
     val scroll = rememberScrollState()
     val currentCardId = (screen as? ProgressScreen.CurrentAction)?.card?.id
     // 누른 카드의 ID를 넘겨 그사이 바뀐 카드에는 실행하지 않는다.
-    val smaller = { currentCardId?.let { id -> cardCommand(id) { flow.makeSmaller(id) } } ?: Unit }
+    val smaller = { currentCardId?.let { id -> barCommand(id) { flow.makeSmaller(id) } } ?: Unit }
     val undo = { actionId: Long -> cardCommand(actionId) { flow.undoSplit(actionId) } }
-    val defer = { actionId: Long -> cardCommand(actionId) { flow.deferAction(actionId) } }
+    val defer = { actionId: Long -> barCommand(actionId) { flow.deferAction(actionId) } }
     // 현재 행동이 있으면 그 행동이 보류로 가므로 '완료'처럼 그 카드의 초안을 먼저 저장한다.
     val resume = { actionId: Long -> currentCardId?.let { id -> cardCommand(id) { flow.resume(actionId) } } ?: run { flow.resume(actionId) } }
     // 목표를 옮기거나 중단하면 지금 보이는 카드를 떠난다. '완료'처럼 그 카드의 저장하지 못한 초안을 먼저 저장하고, 실패하면 명령을 실행하지 않는다.
     val goalCommand = { command: suspend () -> Unit -> currentCardId?.let { id -> cardCommand(id, command) } ?: run(command) }
     val cancel = { run(flow::cancelSuggestion) }
+    // 처음 받은 행동에서 `더 작게`를 누를 수 있는 동안만 힌트를 보인다.
+    val firstAction = (screen as? ProgressScreen.CurrentAction)?.takeIf { it.smaller == null && it.card.origin == null } != null &&
+        state.goals.all { it.completedActionCount == 0 } && state.goal?.deferredActions.isNullOrEmpty()
+    val dismissHint: (() -> Unit)? = smallerHint?.takeIf { firstAction && !it.seen }?.let { it::markSeen }
     // `설명·메모` 시트를 연 행동이다. 다른 행동으로 바뀌면 닫힌다.
     var notesFor by rememberSaveable(currentCardId) { mutableStateOf<Long?>(null) }
     val completed = state.goals.firstOrNull { it.id == state.goal?.id }?.completedActionCount
@@ -453,6 +486,7 @@ internal fun CoreFlowScreen(
                     CompositionLocalProvider(LocalConsentGate provides consentGate) {
                         ActionBar(
                             current?.smaller,
+                            dismissHint.takeIf { current != null },
                             // 시트가 열려 있으면 실패 문구는 시트 안에 있다.
                             storageFailed && id != null && notesFor != id,
                             // 완료·더 작게 연출이 도는 동안 잠시 누를 수 없고 투명도 0.4로 보인다(DESIGN).
@@ -502,6 +536,7 @@ internal fun CoreFlowScreen(
                         is ProgressScreen.CurrentAction -> ActionContent(
                             target.card,
                             smallerStatus = target.smaller,
+                            dismissHint = dismissHint,
                             commandsInBody = !pinned,
                             availableHeight = bodyHeight,
                             commandsEnabled = scatter == null,
@@ -567,11 +602,9 @@ internal fun CoreFlowScreen(
             select = { id -> goalCommand { flow.selectGoal(id); showingGoals = false } },
             startNew = { goalCommand { flow.startNewGoal(); showingGoals = false } },
             deleting = deleting,
-        ) {
-            if (consent == null || consentModel == null) {
-                if (privacyPolicyUrl != null) PrivacyPolicyLink(privacyPolicyUrl, uriHandler)
-            } else {
-                HorizontalDivider(color = FireflyColors.line)
+            // 동의를 묻지 않으면 하위 화면 없이 처리방침 링크만 둔다.
+            policyLink = { if (consent == null && privacyPolicyUrl != null) PrivacyPolicyLink(privacyPolicyUrl, uriHandler) },
+            aiInfo = if (consent == null || consentModel == null) null else ({
                 AIInfoSection(
                     granted = granted,
                     hasLocalData = state.goals.isNotEmpty() || state.goalInput != GoalInput(),
@@ -596,6 +629,7 @@ internal fun CoreFlowScreen(
                         flow.deleteAllGoals(confirmed = true)
                         draftInputs.clear()
                         inputGeneration += 1
+                        smallerHint?.reset()
                         storageFailed = false
                         goalInputProblem = null
                         consentDeclined = false
@@ -603,8 +637,8 @@ internal fun CoreFlowScreen(
                     model = consentModel,
                     account = account,
                 )
-            }
-        }
+            }),
+        )
     }
     consentRequest?.let { request ->
         AIConsentSheet(
@@ -636,9 +670,10 @@ internal fun CoreFlowScreen(
 }
 
 /**
- * `목표` 시트다. 목표 목록과 선택한 목표 보기를 하나로 합쳤다.
- * 위에서부터 목표 고르기·`새 목표`, 선택한 목표의 문구 보기·수정, 완료 조건, `나중에 할 행동`과 `다시 시작`, `중단`, 삭제, [aiInfo](처리방침, AI 전송 동의 철회, 기록과 계정 삭제)다.
- * 모든 기록과 계정을 지우는 동안([deleting])에는 결과를 볼 때까지 시트를 닫지 않는다.
+ * `목표` 시트다. 목표 목록과 선택한 목표 보기를 하나로 합쳤다. 머리줄은 `닫기`, `목표`, `새 목표`다.
+ * 그 아래로 선택한 목표(문구 보기·수정, 완료 수, 완료 조건, `중단`·`삭제`), `나중에 할 행동`과 `다시 시작`, `다른 목표`, `AI와 내 정보`가 온다.
+ * `AI와 내 정보`는 시트 안의 하위 화면([aiInfo])을 연다. 하위 화면이 없으면 [policyLink]만 보인다. 뒤로 가기는 하위 화면에서 목록으로 돌아온다.
+ * 모든 기록과 계정을 지우는 동안([deleting])에는 결과를 볼 때까지 돌아가거나 시트를 닫지 않는다.
  * 삭제는 확인 대화상자를 거친다. 시스템 뒤로 가기는 대화상자를 먼저, 그다음 시트를 닫고 진행 상태를 바꾸지 않는다.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -655,70 +690,87 @@ private fun GoalSheet(
     select: (Long) -> Unit,
     startNew: () -> Unit,
     deleting: Boolean,
-    aiInfo: @Composable () -> Unit,
+    policyLink: @Composable () -> Unit,
+    aiInfo: (@Composable () -> Unit)?,
 ) {
     val goal = state.goal
     // 보여 주는 목표가 바뀌면 문구 수정·삭제 확인 상태는 처음으로 돌아간다. 이전 목표의 확인이 다른 목표에 남지 않는다.
     var editing by rememberSaveable(goal?.id) { mutableStateOf(false) }
     var confirmingDeletion by rememberSaveable(goal?.id) { mutableStateOf(false) }
+    var openedInfo by rememberSaveable { mutableStateOf(false) }
+    val showingInfo = openedInfo && aiInfo != null
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetGesturesEnabled = !deleting,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !deleting, shouldDismissOnClickOutside = !deleting),
     ) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(start = FireflySpacing.screenX, end = FireflySpacing.screenX, bottom = FireflySpacing.sectionGap),
-            Arrangement.spacedBy(FireflySpacing.contentGap),
-        ) {
-            Heading(R.string.goal_heading, FireflyType.sheetTitle)
-            CommandButton(R.string.new_goal, enabled = !deleting, onClick = startNew)
-            if (state.goals.isEmpty()) Text(stringResource(R.string.no_saved_goals), style = MaterialTheme.typography.bodyLarge)
-            for (summary in state.goals) GoalRow(summary, selected = summary.id == goal?.id) { select(summary.id) }
-            if (goal != null) {
-                HorizontalDivider(color = FireflyColors.line)
-                Heading(R.string.goal_statement_label, MaterialTheme.typography.titleMedium)
-                if (editing) {
-                    val statement = rememberTextFieldState(goal.statement)
-                    LabeledField(stringResource(R.string.goal_statement_label), statement)
-                    Text(stringResource(R.string.goal_statement_edit_guide), style = MaterialTheme.typography.bodyMedium)
-                    CommandButton(R.string.save_statement, enabled = statement.text.isNotBlank(), prominent = false) {
-                        val text = statement.text.toString()
-                        run {
-                            flow.editGoalStatement(text, goal.id)
-                            editing = false
-                        }
-                    }
+        // 시트의 뒤로 가기보다 늦게 등록돼 먼저 받는다.
+        BackHandler(showingInfo && !deleting) { openedInfo = false }
+        GoalSheetBar(showingInfo, enabled = !deleting, back = { openedInfo = false }, close = onDismiss, startNew = startNew)
+        // 목록과 하위 화면은 스크롤 위치를 따로 둔다.
+        key(showingInfo) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(start = FireflySpacing.screenX, end = FireflySpacing.screenX, bottom = FireflySpacing.sectionGap),
+                Arrangement.spacedBy(FireflySpacing.contentGap),
+            ) {
+                if (showingInfo) {
+                    aiInfo()
                 } else {
-                    Text(goal.statement)
-                    TextButton({ editing = true }, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(stringResource(R.string.edit_statement)) }
-                }
-                Heading(R.string.completion_criteria, MaterialTheme.typography.titleMedium)
-                Text(goal.completionCriteria ?: stringResource(R.string.completion_criteria_missing))
-                if (goal.deferredActions.isNotEmpty() && (screen is ProgressScreen.CurrentAction || screen is ProgressScreen.OnHold)) {
-                    Heading(R.string.deferred_actions, MaterialTheme.typography.titleMedium)
-                    if (screen is ProgressScreen.CurrentAction) {
-                        Text(
-                            stringResource(R.string.resume_moves_current),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    for (action in goal.deferredActions) DeferredAction(action) { resume(action.id) }
-                }
-                if (screen !is ProgressScreen.StoppedGoal) {
-                    CommandButton(R.string.stop_goal, prominent = false, label = stringResource(R.string.stop_goal_label)) {
-                        goalCommand {
-                            flow.stopGoal(goal.id)
-                            onDismiss()
+                    if (goal != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.compact)) {
+                            if (editing) {
+                                val statement = rememberTextFieldState(goal.statement)
+                                LabeledField(stringResource(R.string.goal_statement_label), statement, placeholder = stringResource(R.string.goal_statement_example))
+                                CommandButton(R.string.save_statement, enabled = statement.text.isNotBlank(), prominent = false) {
+                                    val text = statement.text.toString()
+                                    run {
+                                        flow.editGoalStatement(text, goal.id)
+                                        editing = false
+                                    }
+                                }
+                            } else {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(goal.statement, Modifier.weight(1f).semantics { heading() }, style = FireflyType.sheetTitle)
+                                    IconButton({ editing = true }, Modifier.size(FireflySpacing.touchMin)) {
+                                        Icon(painterResource(R.drawable.ic_pencil), stringResource(R.string.edit_statement), Modifier.size(20.dp), FireflyColors.ink)
+                                    }
+                                }
+                            }
+                            state.goals.firstOrNull { it.id == goal.id }?.let { CompletedCount(it) }
+                            goal.completionCriteria?.let { MetaRow(stringResource(R.string.done_when_label), it) { DecorativeIcon(R.drawable.ic_flag) } }
+                        }
+                        val delete = @Composable { DestructiveButton(R.string.delete, label = stringResource(R.string.delete_goal)) { confirmingDeletion = true } }
+                        if (screen is ProgressScreen.StoppedGoal) {
+                            delete()
+                        } else {
+                            TwoColumns({
+                                CommandButton(R.string.stop_goal, prominent = false, label = stringResource(R.string.stop_goal_label)) {
+                                    goalCommand {
+                                        flow.stopGoal(goal.id)
+                                        onDismiss()
+                                    }
+                                }
+                            }, delete)
+                        }
+                        if (goal.deferredActions.isNotEmpty() && (screen is ProgressScreen.CurrentAction || screen is ProgressScreen.OnHold)) {
+                            SectionLabel(R.string.deferred_actions)
+                            for (action in goal.deferredActions) DeferredAction(action) { resume(action.id) }
                         }
                     }
+                    if (state.goals.isEmpty()) Text(stringResource(R.string.no_saved_goals), style = MaterialTheme.typography.bodyLarge)
+                    val others = state.goals.filter { it.id != goal?.id }
+                    if (others.isNotEmpty()) {
+                        SectionLabel(R.string.other_goals)
+                        for (summary in others) GoalRow(summary) { select(summary.id) }
+                    }
+                    policyLink()
+                    if (aiInfo != null) {
+                        HorizontalDivider(color = FireflyColors.line)
+                        SheetRow(stringResource(R.string.ai_info_heading), stringResource(R.string.ai_info_summary)) { openedInfo = true }
+                    }
                 }
-                DestructiveButton(R.string.delete_goal) { confirmingDeletion = true }
+                if (storageFailed) StorageFailure()
             }
-            aiInfo()
-            if (storageFailed) StorageFailure()
-            // iOS 시트의 '닫기'와 같다. 뒤로 가기·바깥 탭과 달리 화면에 보여 눈에 띈다.
-            CommandButton(R.string.close, enabled = !deleting, prominent = false, onClick = onDismiss)
         }
         if (confirmingDeletion && goal != null) {
             AlertDialog(
@@ -745,31 +797,115 @@ private fun GoalSheet(
     }
 }
 
-/** 목표 하나다. 문구·진행 중이거나 중단한 상태·완료한 행동 수·선택 표시가 한 번에 읽힌다. */
+/**
+ * `목표` 시트의 머리줄이다. 스크롤해도 남는다. 목록에서는 `닫기`·`목표`·`새 목표`, 하위 화면에서는 뒤로 가기·`AI와 내 정보`·`닫기`다.
+ * 목록과 하위 화면을 오가면 누른 버튼이 사라지므로 초점을 제목으로 옮긴다.
+ */
 @Composable
-private fun GoalRow(goal: GoalSummary, selected: Boolean, onClick: () -> Unit) {
-    // 목표 목록은 글로만 보인다. 카드나 테두리를 두지 않는다.
-    Box(Modifier.fillMaxWidth().heightIn(min = FireflySpacing.touchMin).selectable(selected, onClick = onClick, role = Role.Button)) {
-        Column(Modifier.padding(vertical = FireflySpacing.compact), Arrangement.spacedBy(FireflySpacing.compact)) {
-            Text(goal.statement, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-            Text(
-                stringResource(if (goal.isStopped) R.string.goal_status_stopped else R.string.goal_in_progress),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                stringResource(R.string.completed_actions, goal.completedActionCount),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (selected) {
-                Row(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.compact)) {
-                    // 표시만 하는 그림 글자다. 읽히지 않게 하고 '선택한 목표'와 선택 상태로 읽는다.
-                    Text("✓", Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.primary)
-                    Text(stringResource(R.string.selected_goal), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+private fun GoalSheetBar(showingInfo: Boolean, enabled: Boolean, back: () -> Unit, close: () -> Unit, startNew: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    var shown by remember { mutableStateOf(showingInfo) }
+    LaunchedEffect(showingInfo) {
+        if (shown != showingInfo) {
+            withFrameNanos {}
+            focus.requestFocus()
+        }
+        shown = showingInfo
+    }
+    Row(
+        Modifier.padding(start = FireflySpacing.screenX, end = FireflySpacing.screenX, bottom = FireflySpacing.compact),
+        Arrangement.spacedBy(FireflySpacing.compact),
+        Alignment.CenterVertically,
+    ) {
+        if (showingInfo) {
+            IconButton(back, Modifier.size(FireflySpacing.touchMin), enabled) {
+                Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back), Modifier.size(24.dp))
+            }
+        } else {
+            EdgeTextButton(R.string.close, enabled, FireflyColors.ink, close)
+        }
+        Heading(
+            if (showingInfo) R.string.ai_info_heading else R.string.goal_heading,
+            MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.Center),
+            Modifier.weight(1f).focusRequester(focus).focusable(),
+        )
+        if (showingInfo) EdgeTextButton(R.string.close, enabled, onClick = close) else EdgeTextButton(R.string.new_goal, enabled, onClick = startNew)
+    }
+}
+
+/** 화면 가장자리에 글자를 맞추는 글자 버튼이다. */
+@Composable
+internal fun EdgeTextButton(@StringRes title: Int, enabled: Boolean = true, color: Color = FireflyColors.firefly, onClick: () -> Unit) {
+    TextButton(
+        onClick,
+        Modifier.heightIn(min = FireflySpacing.touchMin),
+        enabled,
+        colors = ButtonDefaults.textButtonColors(contentColor = color),
+        contentPadding = PaddingValues(0.dp),
+    ) { Text(stringResource(title)) }
+}
+
+@Composable
+private fun SectionLabel(@StringRes title: Int) {
+    Text(stringResource(title), Modifier.semantics { heading() }, style = FireflyType.fieldLabel, color = FireflyColors.inkSecondary)
+}
+
+/** 선택한 목표의 완료 수다. 빛 점은 다섯 개까지만 그리는 장식이고, 수는 `완료한 행동 N개`로 읽힌다. */
+@Composable
+private fun CompletedCount(goal: GoalSummary) {
+    val count = goal.completedActionCount
+    val label = stringResource(R.string.completed_actions, count)
+    val description = if (goal.isStopped) "${stringResource(R.string.goal_status_stopped)}, $label" else label
+    Row(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.compact), verticalAlignment = Alignment.CenterVertically) {
+        val dots = minOf(count, 5)
+        if (dots > 0) {
+            Canvas(Modifier.size(width = 14.dp * dots, height = 14.dp).clearAndSetSemantics {}) {
+                repeat(dots) { index ->
+                    val center = Offset(size.height * (index + .5f), size.height / 2)
+                    fireflyGlow(center, size.height / 2, .35)
+                    fireflyDot(center, 1.8f * density, FireflyColors.fireflyCore, .8)
                 }
             }
         }
+        Text(
+            stringResource(if (goal.isStopped) R.string.stopped_completed_count else R.string.completed_count, count),
+            Modifier.semantics { contentDescription = description },
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+/** 다른 목표 하나다. 문구·중단 여부·완료한 행동 수가 한 번에 읽힌다. 중단한 목표는 흐리게 보인다. */
+@Composable
+private fun GoalRow(goal: GoalSummary, onClick: () -> Unit) {
+    val description = listOfNotNull(
+        goal.statement,
+        if (goal.isStopped) stringResource(R.string.goal_status_stopped) else null,
+        stringResource(R.string.completed_actions, goal.completedActionCount),
+    ).joinToString(", ")
+    SheetRow(
+        goal.statement,
+        stringResource(if (goal.isStopped) R.string.stopped_completed_count else R.string.completed_count, goal.completedActionCount),
+        Modifier.semantics { contentDescription = description },
+        titleColor = if (goal.isStopped) FireflyColors.inkSecondary else FireflyColors.ink,
+        onClick = onClick,
+    )
+}
+
+/** 누르면 다른 곳으로 가는 시트의 한 줄이다. 글로만 보인다. 카드나 테두리를 두지 않는다. */
+@Composable
+private fun SheetRow(title: String, detail: String, modifier: Modifier = Modifier, titleColor: Color = FireflyColors.ink, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = FireflySpacing.touchMin).clickable(role = Role.Button, onClick = onClick).then(modifier),
+        Arrangement.spacedBy(FireflySpacing.compact),
+        Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = FireflyColors.inkSecondary)
+        }
+        DecorativeIcon(R.drawable.ic_chevron)
     }
 }
 
@@ -825,9 +961,9 @@ internal fun SmallerSection(
  * 정보 부족 안내다. 실패나 목표 중단이 아니라 정상으로 끝난 요청의 결과다. 나타나면 초점이 제목으로 옮겨져 제목·이유·'돌아가기'가 차례로 읽힌다.
  * '돌아가기'는 더 작게 요청이면 현재 행동으로, 그 밖에는 목표 목록으로 간다. 안내는 보존한다.
  *
- * 사용자는 '새 정보 추가'로 이 목표에 보탤 내용을 쓰고 '확인하고 저장'으로 확인한다(#357). 저장만으로는 AI에 보내지 않는다.
- * '새 정보로 다시 제안'은 확인해 저장한 내용만 보내 원래 요청 종류를 한 번 이어간다. 편집 중인 초안은 보내지 않는다.
- * 편집 중인지와 결과 문구는 회전해도 남는다. 저장한 초안이 있으면 다시 열어도 편집 중이다.
+ * 사용자는 이 목표에 보탤 내용을 쓰고 '저장'으로 확인한다(#357). 저장만으로는 AI에 보내지 않는다.
+ * 저장하면 '저장' 자리에 '저장됨'과 '이 정보로 다시 제안'이 온다. 이 버튼은 확인해 저장한 내용만 보내 원래 요청 종류를 한 번 이어간다.
+ * 다시 고치면 '저장'으로 돌아온다. 편집 중인 초안은 보내지 않는다. 결과 문구는 회전해도 남는다.
  */
 @Composable
 private fun InsufficientInfoContent(
@@ -845,9 +981,13 @@ private fun InsufficientInfoContent(
     val supplemental = state.supplemental
     val resources = LocalResources.current
     val focus = remember { FocusRequester() }
-    var editing by rememberSaveable(goalId) { mutableStateOf(supplemental?.draftText != null) }
+    val fieldFocus = remember { FocusRequester() }
+    val confirmed = supplemental?.confirmedText.orEmpty()
+    val stored = supplemental?.draftText ?: confirmed
     // 목표가 바뀌면 입력 상태도 새로 만든다. 전환 중 사라지는 화면이 다른 목표의 글자를 이 목표의 초안으로 저장하지 않게 한다.
-    val text = key(goalId) { rememberTextFieldState(supplemental?.draftText ?: supplemental?.confirmedText.orEmpty()) }
+    val text = key(goalId) { rememberTextFieldState(stored) }
+    // 방금 '저장'을 눌러 나타난 '저장됨'이면 초점을 그리로 옮긴다. 저장해 둔 안내를 다시 연 것은 옮기지 않는다.
+    var justSaved by remember(goalId) { mutableStateOf(false) }
     // 0은 결과 문구가 없다는 뜻이다. 같은 문구가 이어져도 초점을 다시 옮기도록 번호를 함께 올린다.
     var feedback by rememberSaveable(goalId) { mutableStateOf(0) }
     var feedbackSerial by rememberSaveable(goalId) { mutableStateOf(0) }
@@ -868,50 +1008,45 @@ private fun InsufficientInfoContent(
             feedbackFocus.requestFocus()
         }
     }
-    // 편집 중인 보충 입력은 목표를 옮기기 전에도 저장한다.
-    ReportDrafts { it.copy(supplementalText = if (editing) text.text.toString() else null, supplementalGoalId = goalId) }
+    // 아직 저장하지 못한 보충 입력은 목표를 옮기기 전에도 저장한다. 고치지 않은 확인값을 초안으로 다시 저장하지 않는다.
+    ReportDrafts { it.copy(supplementalText = text.text.toString().takeIf { input -> input != stored }, supplementalGoalId = goalId) }
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
         Text(
             stringResource(R.string.insufficient_info_title),
             Modifier.focusRequester(focus).focusable().semantics { heading() },
             style = MaterialTheme.typography.titleLarge,
         )
-        // 보충 입력을 편집 중이면 초점은 입력란에 있다. 제목으로 빼앗지 않는다.
-        LaunchedEffect(notice.requestId) { if (!editing) focus.requestFocus() }
-        Text(notice.reason, style = MaterialTheme.typography.bodyLarge)
-        if (supplemental?.hasChangesSinceNotice == true) {
-            Text(stringResource(R.string.supplemental_changed_since_notice), style = MaterialTheme.typography.bodyLarge)
-        } else if (screen.isPrevious) {
-            Text(stringResource(R.string.insufficient_info_previous), style = MaterialTheme.typography.bodyLarge)
+        // 쓰던 초안이 있으면 이어 쓰도록 입력란으로, 없으면 제목으로 초점을 옮긴다.
+        LaunchedEffect(notice.requestId) {
+            withFrameNanos {}
+            (if (supplemental?.draftText == null) focus else fieldFocus).requestFocus()
         }
+        Text(notice.reason, style = MaterialTheme.typography.bodyLarge)
+        if (screen.isPrevious && supplemental?.hasChangesSinceNotice != true) Text(stringResource(R.string.insufficient_info_previous), style = MaterialTheme.typography.bodyLarge)
         if (goalId != null) {
-            if (editing) {
-                SupplementalEditor(
-                    goalId,
-                    text,
-                    saved = supplemental?.draftText ?: supplemental?.confirmedText.orEmpty(),
-                    flow = flow,
-                    onFeedback = showFeedback,
-                    onConfirm = clearProblem,
-                    onSaved = {
-                        editing = false
-                        showFeedback(R.string.supplemental_saved, true)
-                    },
-                )
-            } else {
-                CommandButton(R.string.supplemental_add, prominent = false, clickLabel = stringResource(R.string.supplemental_add_hint)) {
-                    text.setTextAndPlaceCursorAtEnd(supplemental?.draftText ?: supplemental?.confirmedText.orEmpty())
+            val saved = state.canRequestWithNewInformation && text.text.toString() == confirmed
+            SupplementalEditor(
+                goalId,
+                text,
+                saved = stored,
+                confirmed = confirmed,
+                focus = fieldFocus,
+                flow = flow,
+                onFeedback = showFeedback,
+                onConfirm = clearProblem,
+                onSaved = {
                     showFeedback(0, false)
-                    editing = true
-                }
-            }
-            if (state.canRequestWithNewInformation) {
-                SuggestionButton(R.string.supplemental_request, clickLabel = stringResource(R.string.supplemental_request_hint)) {
-                    showFeedback(0, false)
-                    run { flow.retrySuggestion(expectedGoalId = goalId, expectedNoticeId = notice.requestId) }
-                }
-                Text(stringResource(R.string.supplemental_request_note), style = MaterialTheme.typography.bodyMedium)
-            }
+                    // 비운 내용이나 이미 보낸 내용을 저장하면 다시 제안할 것이 없다. 저장했다는 것만 알린다.
+                    if (flow.state.value.canRequestWithNewInformation) justSaved = true else announce(resources.getString(R.string.supplemental_saved))
+                },
+                whenSaved = if (!saved) null else ({
+                    SavedNotSent(takeFocus = justSaved) { justSaved = false }
+                    SuggestionButton(R.string.supplemental_request, clickLabel = stringResource(R.string.supplemental_request_hint)) {
+                        showFeedback(0, false)
+                        run { flow.retrySuggestion(expectedGoalId = goalId, expectedNoticeId = notice.requestId) }
+                    }
+                }),
+            )
         }
         if (feedback != 0) Text(stringResource(feedback), Modifier.focusRequester(feedbackFocus).focusable(), style = MaterialTheme.typography.bodyLarge)
         CommandButton(
@@ -924,7 +1059,28 @@ private fun InsufficientInfoContent(
     }
 }
 
-/** 확정한 목표의 행동 요청이 돌려준 미답 질문이다. 질문에 답하면 원래 요청 종류로 한 번 이어간다. */
+/** 확인해 저장했지만 아직 AI에 보내지 않았다는 표시다. 저장과 보내기가 다른 단계임을 알린다. */
+@Composable
+private fun SavedNotSent(takeFocus: Boolean, onFocused: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(takeFocus) {
+        if (!takeFocus) return@LaunchedEffect
+        withFrameNanos {}
+        focus.requestFocus()
+        onFocused()
+    }
+    Row(
+        Modifier.focusRequester(focus).focusable().semantics(mergeDescendants = true) {},
+        Arrangement.spacedBy(FireflySpacing.compact),
+        Alignment.CenterVertically,
+    ) {
+        DecorativeIcon(R.drawable.ic_check, tint = FireflyColors.firefly)
+        Text(stringResource(R.string.supplemental_saved), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.supplemental_not_sent), style = MaterialTheme.typography.bodyMedium, color = FireflyColors.inkSecondary)
+    }
+}
+
+/** 확정한 목표의 행동 요청이 돌려준 미답 질문이다. 질문이 화면 제목이다. 질문에 답하면 원래 요청 종류로 한 번 이어간다. */
 @Composable
 private fun ActionQuestionContent(
     screen: ProgressScreen.ActionQuestion,
@@ -935,20 +1091,22 @@ private fun ActionQuestionContent(
     openGoals: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
-        QuestionAnswer(screen.question, R.string.goal_question_prompt, input, flow, run, save)
+        QuestionAnswer(screen.question, R.string.goal_question_prompt, R.string.goal_question_answer_example, input, flow, run, save, isTitle = true)
         CommandButton(R.string.go_back, prominent = false, clickLabel = stringResource(R.string.go_back_to_goals_answer_hint), onClick = openGoals)
     }
 }
 
-/** 행동 요청의 확인 질문 하나다. 나타나면 초점을 질문으로 옮긴다. 더 작게의 답은 막힘 원인으로 저장된다. */
+/** 행동 요청의 확인 질문 하나다. 나타나면 초점을 질문으로 옮긴다. 더 작게의 답은 막힘 원인으로 저장된다. [isTitle]이면 질문이 화면 제목이고 입력란 이름은 읽히기만 한다. */
 @Composable
 internal fun QuestionAnswer(
     question: String,
     @StringRes prompt: Int,
+    @StringRes example: Int,
     input: SuggestionInput?,
     flow: ProgressFlow,
     run: (suspend () -> Unit) -> Unit,
     save: (suspend () -> Unit) -> Unit,
+    isTitle: Boolean = false,
 ) {
     val focus = remember { FocusRequester() }
     val visible = remember { BringIntoViewRequester() }
@@ -956,7 +1114,7 @@ internal fun QuestionAnswer(
         Text(
             question,
             Modifier.focusRequester(focus).focusable().semantics { heading() },
-            style = MaterialTheme.typography.titleMedium,
+            style = if (isTitle) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
         )
         LaunchedEffect(question) {
             // 고정 막대가 본문으로 옮겨져 배치된 다음에 스크롤한다. 질문과 답 입력란이 함께 보이게 한다.
@@ -973,7 +1131,7 @@ internal fun QuestionAnswer(
             }
             // 이동·답 보내기 전에 이 답을 저장하도록 보고한다. 질문의 요청 ID를 함께 보고해 다른 질문의 답으로 저장하지 않는다.
             if (input != null) ReportDrafts { it.copy(answer = answer.text.toString(), requestId = input.requestId) }
-            LabeledField(stringResource(prompt), answer)
+            LabeledField(stringResource(prompt), answer, placeholder = stringResource(example), labelShown = !isTitle)
             SuggestionButton(R.string.answer, enabled = answer.text.isNotBlank()) {
                 val text = answer.text.toString()
                 // 누른 순간 보던 질문의 요청 ID를 넘긴다. 그사이 다음 질문이 적용됐으면 이 답은 저장하지 않는다(#424).
@@ -1044,9 +1202,9 @@ private fun Header(completed: Int?, onShowGoals: () -> Unit) {
 
 /** TalkBack 상태 안내다. 초점을 옮기지 않고 라이브 영역으로 읽힌다. 스크롤과 관계없이 화면 안에 둔다. */
 @Composable
-internal fun Announcement(message: String, modifier: Modifier = Modifier) {
+internal fun Announcement(message: String, modifier: Modifier = Modifier, tag: String = ANNOUNCEMENT) {
     Box(
-        modifier.size(1.dp).testTag(ANNOUNCEMENT).semantics {
+        modifier.size(1.dp).testTag(tag).semantics {
             if (message.isNotEmpty()) {
                 liveRegion = LiveRegionMode.Polite
                 contentDescription = message
@@ -1085,7 +1243,10 @@ private val GoalContextField.problem: Int
         GoalContextField.AVAILABLE_MINUTES -> R.string.goal_available_minutes_problem
     }
 
-/** 입력은 바뀔 때마다 [save]로 초안에 저장한다. 선택 입력은 펼쳤을 때만 보인다. */
+/** 입력란이 화면에 보이는 순서다. 오류 안내와 초점이 이 순서를 따른다. */
+private val shownFieldOrder = listOf(GoalContextField.AVAILABLE_MINUTES, GoalContextField.MATERIAL_LINKS)
+
+/** 입력은 바뀔 때마다 [save]로 초안에 저장한다. 선택 입력은 펼쳤을 때만 보인다. 예시는 목표 입력란이 비어 있을 때만 보인다. */
 @Composable
 private fun GoalInputContent(saved: GoalInput, problems: GoalFieldProblems, save: (GoalInput) -> Unit, prepare: (GoalInput) -> Unit) {
     // 보이는 글자가 기준이다. 제출과 자동 저장 모두 입력란 상태를 바로 읽는다.
@@ -1125,36 +1286,77 @@ private fun GoalInputContent(saved: GoalInput, problems: GoalFieldProblems, save
         withFrameNanos {}
         focus.getValue(first).requestFocus()
     }
-    val checkedField = @Composable { label: Int, field: GoalContextField, options: KeyboardOptions ->
+    val checkedField = @Composable { label: Int, example: Int, field: GoalContextField, options: KeyboardOptions ->
         LabeledField(
             stringResource(label),
             checked.getValue(field),
             Modifier.focusRequester(focus.getValue(field)),
+            placeholder = stringResource(example),
             keyboardOptions = options,
             problem = if (field in problems.fields) stringResource(field.problem) else null,
         )
     }
+    val titleFocus = remember { FocusRequester() }
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
-        Heading(R.string.goal_input_title, MaterialTheme.typography.titleLarge)
-        GoalField(R.string.goal_input_label, statement)
+        Heading(R.string.goal_input_title, MaterialTheme.typography.titleLarge, Modifier.focusRequester(titleFocus).focusable())
+        LabeledField(
+            stringResource(R.string.goal_input_label),
+            statement,
+            placeholder = stringResource(R.string.goal_statement_example),
+            labelShown = false,
+            minLines = if (expanded) 1 else 3,
+        )
+        if (statement.text.isEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.compact), verticalArrangement = Arrangement.spacedBy(FireflySpacing.compact)) {
+                for (example in stringArrayResource(R.array.goal_chips)) {
+                    Chip(example) {
+                        // 직접 입력한 것과 같이 저장된다. 누른 예시는 사라지므로 키보드를 띄우지 않고 제목으로 초점을 옮긴다.
+                        statement.setTextAndPlaceCursorAtEnd(example)
+                        titleFocus.requestFocus()
+                    }
+                }
+            }
+        }
         TextButton(
             { expanded = !expanded },
             Modifier.fillMaxWidth().heightIn(min = FireflySpacing.touchMin).semantics {
                 if (expanded) collapse { expanded = false; true } else expand { expanded = true; true }
             },
+            contentPadding = PaddingValues(0.dp),
         ) {
-            Text(stringResource(R.string.goal_context_toggle), Modifier.weight(1f))
+            if (!expanded) DecorativeIcon(R.drawable.ic_plus, Modifier.padding(end = FireflySpacing.compact), tint = FireflyColors.firefly)
+            Text(stringResource(R.string.goal_context_toggle), color = FireflyColors.ink)
+            if (expanded) {
+                Text(
+                    stringResource(R.string.goal_context_optional),
+                    Modifier.padding(start = FireflySpacing.compact),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FireflyColors.inkSecondary,
+                )
+            }
+            Spacer(Modifier.weight(1f))
         }
         if (expanded) {
-            GoalField(R.string.goal_deadline_label, deadline)
-            GoalField(R.string.goal_current_state_label, currentState)
-            GoalField(R.string.goal_blocker_label, blocker)
+            TwoColumns(
+                { GoalField(R.string.goal_deadline_label, R.string.goal_deadline_example, deadline) },
+                {
+                    // 분은 숫자 하나라 Enter 대신 키보드를 닫는 완료 키를 둔다.
+                    checkedField(
+                        R.string.goal_available_minutes_label, R.string.goal_available_minutes_example, GoalContextField.AVAILABLE_MINUTES,
+                        KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    )
+                },
+            )
+            GoalField(R.string.goal_current_state_label, R.string.goal_current_state_example, currentState)
+            GoalField(R.string.goal_blocker_label, R.string.goal_blocker_example, blocker)
+            Heading(R.string.goal_material_heading, MaterialTheme.typography.titleMedium)
             // 링크는 한 줄에 하나라 Enter는 줄바꿈으로 둔다.
-            checkedField(R.string.goal_material_links_label, GoalContextField.MATERIAL_LINKS, KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
-            GoalField(R.string.goal_material_excerpt_label, materialExcerpt)
-            // 분은 숫자 하나라 Enter 대신 키보드를 닫는 완료 키를 둔다.
-            checkedField(R.string.goal_available_minutes_label, GoalContextField.AVAILABLE_MINUTES, KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done))
-            Text(stringResource(R.string.goal_material_notice), style = MaterialTheme.typography.bodySmall)
+            checkedField(
+                R.string.goal_material_links_label, R.string.goal_material_links_example, GoalContextField.MATERIAL_LINKS,
+                KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+            )
+            GoalField(R.string.goal_material_excerpt_label, R.string.goal_material_excerpt_example, materialExcerpt)
+            IconText(stringResource(R.string.goal_material_notice)) { DecorativeIcon(R.drawable.ic_link) }
         }
         SuggestionButton(R.string.prepare_goal, enabled = statement.text.isNotBlank(), agree = R.string.ai_consent_agree_first) { prepare(read()) }
     }
@@ -1207,11 +1409,12 @@ internal fun <T> AutosaveChanges(stored: T, read: () -> T, save: (T) -> Unit) {
 }
 
 @Composable
-private fun GoalField(@StringRes label: Int, state: TextFieldState) = LabeledField(stringResource(label), state)
+private fun GoalField(@StringRes label: Int, @StringRes example: Int, state: TextFieldState) = LabeledField(stringResource(label), state, placeholder = stringResource(example))
 
 /**
  * 레이블을 입력란 위에 둔다(iOS `goalField`). 떠 있는 레이블은 큰 글꼴에서 테두리와 겹친다.
  * 레이블 위치는 `TextFieldState` 입력란만 정할 수 있다. 레이블은 입력란의 이름으로 읽히고 입력한 글자는 그대로 읽힌다.
+ * 화면 제목이 이름을 대신하면 [labelShown]을 꺼 이름을 읽히기만 한다. [placeholder]는 예시라 이름으로 읽히지 않게 접근성 트리에서 뺀다.
  * [problem]은 입력란 바로 아래에 보이고, TalkBack은 이 입력란의 오류로 읽는다.
  */
 @Composable
@@ -1222,18 +1425,92 @@ internal fun LabeledField(
     placeholder: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     problem: String? = null,
+    labelShown: Boolean = true,
+    minLines: Int = 1,
+    trailingIcon: (@Composable () -> Unit)? = null,
 ) {
     OutlinedTextField(
         state,
-        Modifier.fillMaxWidth().then(modifier).semantics { if (problem != null) error(problem) },
+        Modifier.fillMaxWidth().then(modifier).then(if (labelShown) Modifier else Modifier.fieldName(label)).semantics { if (problem != null) error(problem) },
         labelPosition = TextFieldLabelPosition.Above(),
-        label = { Text(label) },
-        placeholder = placeholder?.let { { Text(it) } },
+        label = if (labelShown) ({ Text(label, style = FireflyType.fieldLabel, color = if (problem == null) FireflyColors.inkSecondary else Color.Unspecified) }) else null,
+        placeholder = placeholder?.let { { Text(it, Modifier.clearAndSetSemantics {}) } },
+        trailingIcon = trailingIcon,
         // 같은 문장은 입력란의 오류로 읽힌다. 두 번 읽히지 않게 보이는 글자는 접근성 트리에서 뺀다.
         supportingText = problem?.let { { Text(it, Modifier.clearAndSetSemantics {}) } },
         isError = problem != null,
         keyboardOptions = keyboardOptions,
+        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = minLines),
     )
+}
+
+/** 레이블이 보이지 않는 입력란의 이름이다. contentDescription은 TalkBack이 입력한 글 대신 읽을 수 있어 힌트로 둔다. */
+internal fun Modifier.fieldName(name: String) = semantics {
+    hintText = name
+    text = AnnotatedString(name)
+}
+
+@Composable
+internal fun isLargeText() = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
+
+/** 둘을 반씩 나란히 둔다. 큰 글꼴에서는 위아래로 쌓는다. */
+@Composable
+private fun TwoColumns(first: @Composable () -> Unit, second: @Composable () -> Unit) {
+    if (isLargeText()) {
+        Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.commandGap)) {
+            first()
+            second()
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.commandGap)) {
+            Box(Modifier.weight(1f)) { first() }
+            Box(Modifier.weight(1f)) { second() }
+        }
+    }
+}
+
+/** 뜻은 옆 글이 전하는 장식 아이콘이다. 읽지 않는다. */
+@Composable
+internal fun DecorativeIcon(@DrawableRes icon: Int, modifier: Modifier = Modifier, size: Dp = 20.dp, tint: Color = FireflyColors.inkSecondary) {
+    Icon(painterResource(icon), contentDescription = null, modifier.size(size), tint)
+}
+
+/** 아이콘과 이름([label])·값([value]) 한 줄이다. 한 문장으로 읽힌다. [strong]이면 값을 밝고 굵게 보인다. */
+@Composable
+internal fun MetaRow(label: String, value: String, strong: Boolean = true, icon: @Composable () -> Unit) = IconText(
+    buildAnnotatedString {
+        append("$label ")
+        withStyle(if (strong) SpanStyle(FireflyColors.ink, fontWeight = FontWeight.SemiBold) else SpanStyle()) { append(value) }
+    },
+    icon,
+)
+
+@Composable
+private fun IconText(text: String, icon: @Composable () -> Unit) = IconText(AnnotatedString(text), icon)
+
+/** 여러 줄이면 아이콘은 첫 줄에 맞춘다. */
+@Composable
+private fun IconText(text: AnnotatedString, icon: @Composable () -> Unit) {
+    val style = MaterialTheme.typography.bodyMedium
+    Row(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.compact)) {
+        Box(Modifier.width(20.dp).heightIn(min = with(LocalDensity.current) { style.lineHeight.toDp() }), Alignment.Center) { icon() }
+        Text(text, style = style, color = FireflyColors.inkSecondary)
+    }
+}
+
+/** 누를 수 있는 칩이다. [label]을 주면 TalkBack은 보이는 글자 대신 [label]을 읽는다. */
+@Composable
+internal fun Chip(text: String, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null, label: String? = null, onClick: () -> Unit) {
+    Button(
+        onClick,
+        modifier.heightIn(min = FireflySpacing.touchMin).then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
+        shape = FireflyShapes.chip,
+        colors = ButtonDefaults.buttonColors(containerColor = FireflyColors.chip, contentColor = FireflyColors.ink),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = FireflySpacing.compact),
+    ) {
+        if (icon != null) DecorativeIcon(icon, Modifier.padding(end = FireflySpacing.compact), tint = FireflyColors.firefly)
+        Text(text, if (icon != null) Modifier.weight(1f) else Modifier)
+    }
 }
 
 @Composable
@@ -1249,21 +1526,20 @@ private fun PreparingGoalContent(
     // 이전 요청의 초안은 받지 않는다. 진행 흐름도 요청 ID로 늦은 입력을 거부한다.
     val autosave = { text: String -> input?.let { save { flow.updateSuggestionInput(text, it.requestId) } } }
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
-        Heading(R.string.goal_review_title, MaterialTheme.typography.titleLarge)
-        Text(goal?.statement.orEmpty())
+        IconText(goal?.statement.orEmpty()) { DecorativeIcon(R.drawable.ic_flag) }
         val question = screen.question
         val criteria = screen.completionCriteria
         when {
             screen.problem == null && question != null -> {
                 // 새로 나타난 질문으로 입력 초점을 옮긴다. TalkBack 초점이 따라오는지는 실제 TalkBack으로 아직 확인하지 않았다. 초점을 받으면 질문이 보이도록 스크롤된다.
                 val focus = remember { FocusRequester() }
-                Text(question, Modifier.focusRequester(focus).focusable().semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                Text(question, Modifier.focusRequester(focus).focusable().semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                 LaunchedEffect(question) { focus.requestFocus() }
                 key(input?.requestId) {
                     val answer = rememberTextFieldState(input?.text.orEmpty())
                     AutosaveChanges(input?.text.orEmpty(), { answer.text.toString() }) { autosave(it) }
                     if (input != null) ReportDrafts { it.copy(answer = answer.text.toString(), requestId = input.requestId) }
-                    LabeledField(stringResource(R.string.goal_question_answer_label), answer, placeholder = stringResource(R.string.goal_question_prompt))
+                    LabeledField(stringResource(R.string.goal_question_answer_label), answer, placeholder = stringResource(R.string.goal_question_answer_example), labelShown = false)
                     SuggestionButton(R.string.goal_question_send, enabled = answer.text.isNotBlank()) {
                         val text = answer.text.toString()
                         run { flow.answerGoalQuestion(text) }
@@ -1271,29 +1547,32 @@ private fun PreparingGoalContent(
                 }
             }
             screen.problem == null && criteria != null -> {
-                var edited by rememberSaveable(input?.requestId) { mutableStateOf(input?.text ?: criteria) }
-                if (input != null) ReportDrafts { it.copy(completionCriteria = edited, requestId = input.requestId) }
-                Heading(R.string.completion_criteria, MaterialTheme.typography.titleMedium)
-                OutlinedTextField(
-                    edited,
-                    {
-                        edited = it
-                        autosave(it)
-                    },
-                    Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.completion_criteria_prompt)) },
-                )
-                Heading(R.string.current_state, MaterialTheme.typography.titleMedium)
-                Text(goal?.context?.currentState ?: stringResource(R.string.current_state_missing))
-                Text(stringResource(R.string.goal_review_guide))
-                SuggestionButton(R.string.confirm_goal, enabled = edited.isNotBlank()) {
-                    run { flow.confirmGoal(edited) }
+                Heading(R.string.goal_review_title, MaterialTheme.typography.titleLarge)
+                key(input?.requestId) {
+                    val stored = input?.text ?: criteria
+                    val edited = rememberTextFieldState(stored)
+                    AutosaveChanges(stored, { edited.text.toString() }) { autosave(it) }
+                    if (input != null) ReportDrafts { it.copy(completionCriteria = edited.text.toString(), requestId = input.requestId) }
+                    LabeledField(
+                        stringResource(R.string.completion_criteria),
+                        edited,
+                        placeholder = stringResource(R.string.completion_criteria_example),
+                        labelShown = false,
+                        trailingIcon = { DecorativeIcon(R.drawable.ic_pencil) },
+                    )
+                    goal?.context?.currentState?.takeIf { it.isNotBlank() }?.let { current ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            SectionLabel(R.string.goal_current_state_label)
+                            Text(current, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                    SuggestionButton(R.string.confirm_goal, enabled = edited.text.isNotBlank()) {
+                        val text = edited.text.toString()
+                        run { flow.confirmGoal(text) }
+                    }
                 }
             }
-            else -> {
-                if (screen.problem == null) WaitingFirefly(reduceMotion, Modifier.fillMaxWidth().height(96.dp).testTag(WAITING_FIREFLY))
-                SuggestionStatus(R.string.preparing_goal, screen.problem, flow, run)
-            }
+            else -> WaitingStatus(screen.problem, reduceMotion, flow, run, preparingGoal = true)
         }
     }
 }
@@ -1302,49 +1581,39 @@ private fun PreparingGoalContent(
 internal fun ResultSection(@StringRes title: Int, results: List<ActionResult>) {
     if (results.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.compact)) {
-        Text(stringResource(title), Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        results.forEach { Text(it.body, style = MaterialTheme.typography.bodyLarge) }
-    }
-}
-
-/** 목표 정리 단계의 상태다. 기다리는 중이면 진행 표시와 '취소'를, 문제가 있으면 목표 정리를 말하는 짧은 이유와 '다시 시도'를 보여준다. */
-@Composable
-private fun SuggestionStatus(@StringRes waiting: Int, problem: SuggestionProblem?, flow: ProgressFlow, run: (suspend () -> Unit) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
-        if (problem != null) {
-            val consentMissing = LocalConsentGate.current.missing
-            Text(stringResource(problem.goalReason(consentMissing)), style = MaterialTheme.typography.bodyLarge)
-            Text(stringResource(problem.hint(consentMissing)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SuggestionButton(if (problem.isBudgetLimit) R.string.request_goal_preparation else R.string.retry) { run(flow::retrySuggestion) }
-        } else {
-            val message = stringResource(waiting)
-            // iOS처럼 진행 표시에도 대기 문장을 이름으로 붙인다.
-            CircularProgressIndicator(Modifier.semantics { contentDescription = message })
-            Text(message, style = MaterialTheme.typography.bodyLarge)
-            CommandButton(R.string.cancel, prominent = false) { run(flow::cancelSuggestion) }
+        SectionLabel(title)
+        for (result in results) {
+            Row(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.compact)) {
+                DecorativeIcon(R.drawable.ic_check, Modifier.padding(top = 2.dp), tint = FireflyColors.firefly)
+                Text(result.body, style = MaterialTheme.typography.bodyLarge)
+            }
         }
     }
 }
 
 /**
- * 행동을 기다리는 화면의 제목과 상태다. 기다리면 제목 `다음 행동을 찾고 있어요.`와 헤매는 반딧불이, 이름이 붙은 진행 표시, `취소`가 보인다.
- * 제안 실패·연결 문제가 있으면 대기 제목 대신 원인을 짧은 제목으로 두고, 다음 행동은 그 아래 본문으로 둔다. 그 아래에 `다시 시도`가 온다.
+ * 기다리는 화면의 제목과 상태다. 기다리면 제목 `다음 행동을 찾고 있어요`와 헤매는 반딧불이, 이름이 붙은 진행 표시, `취소`가 보인다.
+ * 제안 실패·연결 문제가 있으면 대기 제목 대신 원인을 짧은 제목으로 둔다. 버튼이 말하지 않는 것이 있을 때만 그 아래에 본문을 두고, 그 아래에 `다시 시도`가 온다.
+ * [preparingGoal]이면 행동이 아니라 목표 정리라고 말한다.
  */
 @Composable
-private fun WaitingStatus(problem: SuggestionProblem?, reduceMotion: Boolean, flow: ProgressFlow, run: (suspend () -> Unit) -> Unit) {
+private fun WaitingStatus(problem: SuggestionProblem?, reduceMotion: Boolean, flow: ProgressFlow, run: (suspend () -> Unit) -> Unit, preparingGoal: Boolean = false) {
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
         if (problem != null) {
             val consentMissing = LocalConsentGate.current.missing
-            Text(
-                stringResource(problem.reason(consentMissing)),
-                Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
-            )
-            Text(stringResource(problem.hint(consentMissing)), style = MaterialTheme.typography.bodyLarge)
-            SuggestionButton(problem.requestLabel) { run(flow::retrySuggestion) }
+            if (problem is SuggestionProblem.Failure && problem.failure == SuggestionFailure.CONNECTION_LOST) DecorativeIcon(R.drawable.ic_wifi_off, size = 40.dp)
+            Heading(if (preparingGoal) problem.goalReason(consentMissing) else problem.reason(consentMissing), MaterialTheme.typography.titleLarge)
+            problem.hint(consentMissing)?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyLarge) }
+            val label = when {
+                !problem.isBudgetLimit -> R.string.retry
+                preparingGoal -> R.string.request_goal_preparation
+                else -> R.string.request_suggestion
+            }
+            SuggestionButton(label) { run(flow::retrySuggestion) }
         } else {
-            val message = stringResource(R.string.next_action_title)
-            Heading(R.string.next_action_title, MaterialTheme.typography.titleLarge)
+            val title = if (preparingGoal) R.string.preparing_goal else R.string.next_action_title
+            val message = stringResource(title)
+            Heading(title, MaterialTheme.typography.titleLarge)
             WaitingFirefly(reduceMotion, Modifier.fillMaxWidth().height(96.dp).testTag(WAITING_FIREFLY))
             // 진행 표시만으로 상태를 알리지 않는다. 제목과 같은 문장을 진행 표시의 이름으로도 붙인다.
             CircularProgressIndicator(Modifier.semantics { contentDescription = message })
@@ -1359,13 +1628,17 @@ private fun waitingTitle(resources: Resources, problem: SuggestionProblem?, cons
 /** 사용 한도는 바로 다시 해도 풀리지 않는다. 이때만 `다시 시도` 대신 한도가 다시 채워지는 때와 요청 버튼을 보인다. */
 private val SuggestionProblem.isBudgetLimit get() = this is SuggestionProblem.Failure && failure == SuggestionFailure.BUDGET_LIMIT
 
-/** 오류 낭독 문장이다. 원인([reason]) 뒤에 다음 행동을 붙인다. */
+/** 오류 낭독 문장이다. 화면처럼 원인([reason]) 뒤에, 있으면 다음 행동을 붙인다. */
 private fun problemTitle(
     resources: Resources,
     problem: SuggestionProblem,
     consentMissing: Boolean,
     @StringRes reason: Int = problem.reason(consentMissing),
-): String = resources.getString(R.string.problem_announcement, resources.getString(reason), resources.getString(problem.hint(consentMissing)))
+): String {
+    val title = resources.getString(reason)
+    val hint = problem.hint(consentMissing) ?: return title
+    return resources.getString(R.string.problem_announcement, title, resources.getString(hint))
+}
 
 /** 동의가 없어 막힌 요청인지다. 저장 형식은 바꾸지 않고 화면 문구만 고른다. */
 private fun SuggestionProblem.blockedByConsent(consentMissing: Boolean) =
@@ -1378,28 +1651,23 @@ private fun SuggestionProblem.reason(consentMissing: Boolean): Int = if (blocked
 private fun SuggestionProblem.goalReason(consentMissing: Boolean): Int = if (blockedByConsent(consentMissing)) R.string.failure_consent_missing else goalReason
 
 @StringRes
-private fun SuggestionProblem.hint(consentMissing: Boolean): Int = if (blockedByConsent(consentMissing)) R.string.problem_hint_consent_missing else hint
+private fun SuggestionProblem.hint(consentMissing: Boolean): Int? = if (blockedByConsent(consentMissing)) R.string.problem_hint_consent_missing else hint
 
 /**
- * 오류 다음에 할 일이다. 사용 한도는 바로 다시 해도 풀리지 않아 다시 채워지는 때를, 직접 취소는 다시 하라고 시키지 않는 문장을 쓴다.
- * `UNAVAILABLE`은 설정 없음 말고도 서버가 바쁜 때 같은 일시적인 원인을 함께 묶어 `다시 시도`를 남긴다.
+ * 오류 다음에 할 일이다. `다시 시도` 버튼이 이미 말하는 것은 쓰지 않아 대부분 null이다. 사용 한도는 바로 다시 해도 풀리지 않아 다시 채워지는 때를 쓴다.
+ * `UNAVAILABLE`은 설정 없음 말고도 서버가 바쁜 때 같은 일시적인 원인을 함께 묶어 잠시 뒤 다시 하라고 알린다.
  */
 @get:StringRes
-internal val SuggestionProblem.hint: Int
+internal val SuggestionProblem.hint: Int?
     get() = when {
         isBudgetLimit -> R.string.problem_hint_budget_limit
-        this == SuggestionProblem.Cancelled -> R.string.problem_hint_cancelled
-        this is SuggestionProblem.Failure && failure == SuggestionFailure.CONNECTION_LOST -> R.string.problem_hint_connection_lost
         this is SuggestionProblem.Failure && failure == SuggestionFailure.UNAVAILABLE -> R.string.problem_hint_unavailable
-        else -> R.string.problem_hint_retry
+        else -> null
     }
 
 /** `더 작게` 줄처럼 한 줄로 보이는 짧은 오류 문장이다. 사용 한도만 다시 채워지는 때를 함께 알린다. */
 internal fun problemDetail(resources: Resources, problem: SuggestionProblem, consentMissing: Boolean = false): String =
     if (problem.isBudgetLimit) problemTitle(resources, problem, consentMissing) else resources.getString(problem.reason(consentMissing))
-
-@get:StringRes
-private val SuggestionProblem.requestLabel: Int get() = if (isBudgetLimit) R.string.request_suggestion else R.string.retry
 
 @Composable
 internal fun Heading(@StringRes text: Int, style: androidx.compose.ui.text.TextStyle, modifier: Modifier = Modifier) {
@@ -1460,35 +1728,54 @@ private fun StoppedGoalContent(card: ActionCard?) {
 private fun OnHoldContent(screen: ProgressScreen.OnHold, reduceMotion: Boolean, flow: ProgressFlow, run: (suspend () -> Unit) -> Unit, resume: (Long) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
         when (val status = screen.status) {
-            HoldStatus.NoAction -> {
-                Heading(R.string.on_hold_title, MaterialTheme.typography.titleLarge)
-                Text(stringResource(R.string.on_hold_no_action), style = MaterialTheme.typography.bodyLarge)
-                SuggestionButton(R.string.find_another_action, prominent = false) { run(flow::retrySuggestion) }
-            }
+            HoldStatus.NoAction -> Heading(R.string.on_hold_title, MaterialTheme.typography.titleLarge)
             HoldStatus.Waiting -> WaitingStatus(null, reduceMotion, flow, run)
             is HoldStatus.Problem -> WaitingStatus(status.problem, reduceMotion, flow, run)
         }
-        // 다른 행동이 없으면 제목 `나중에 할 행동` 하나로 합친다. 대기·오류 화면에는 소제목으로 남긴다.
+        // 다른 행동이 없으면 화면 제목이 목록의 제목을 겸한다. 대기·오류 화면에는 소제목으로 남긴다.
         if (screen.status != HoldStatus.NoAction) Heading(R.string.deferred_actions, MaterialTheme.typography.titleMedium)
         // 화면은 평평하다. 카드 대신 선으로 나눈다.
         for ((index, action) in screen.deferred.withIndex()) {
             if (index > 0) HorizontalDivider(color = FireflyColors.line)
             DeferredAction(action) { resume(action.id) }
         }
+        if (screen.status == HoldStatus.NoAction) SuggestionButton(R.string.find_another_action, prominent = false) { run(flow::retrySuggestion) }
     }
 }
 
-/** 나중에 할 행동 하나와 '다시 시작'이다. '다시 시작'은 할 일과 함께 읽힌다. */
+/** 나중에 할 행동 하나와 '다시 시작'이다. '다시 시작'은 할 일과 함께, 조건은 `끝나면`과 함께 읽힌다. 큰 글꼴에서는 버튼을 아래에 쌓는다. */
 @Composable
 private fun DeferredAction(action: ActionCard, resume: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.compact)) {
-        Text(action.task, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
-        Text(
-            stringResource(R.string.deferred_done_when, action.doneWhen),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        CommandButton(R.string.resume, prominent = false, label = stringResource(R.string.resume_label, action.task), onClick = resume)
+    val doneWhen = stringResource(R.string.done_when, action.doneWhen)
+    val text = @Composable { modifier: Modifier ->
+        Column(modifier) {
+            Text(action.task, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                action.doneWhen,
+                Modifier.semantics { contentDescription = doneWhen },
+                style = MaterialTheme.typography.bodyMedium,
+                color = FireflyColors.inkSecondary,
+            )
+        }
+    }
+    val label = stringResource(R.string.resume_label, action.task)
+    val button = @Composable {
+        TextButton(
+            resume,
+            Modifier.heightIn(min = FireflySpacing.touchMin).semantics { contentDescription = label },
+            contentPadding = PaddingValues(0.dp),
+        ) { Text(stringResource(R.string.resume), Modifier.clearAndSetSemantics {}) }
+    }
+    if (isLargeText()) {
+        Column {
+            text(Modifier)
+            button()
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap), verticalAlignment = Alignment.CenterVertically) {
+            text(Modifier.weight(1f))
+            button()
+        }
     }
 }
 
@@ -1509,7 +1796,7 @@ internal val SuggestionProblem.reason: Int
         }
     }
 
-/** 목표 정리 단계의 원인 문장이다. 이 단계의 요청과 결과는 목표 정리라고 말한다. 사용 한도·사용 불가는 기능 전체의 상태라 [reason]과 같다. */
+/** 목표 정리 단계의 원인 문장이다. 이 단계의 요청과 결과는 목표 정리라고 말한다. 연결 문제·사용 한도·사용 불가는 기능 전체의 상태라 [reason]과 같다. */
 @get:StringRes
 internal val SuggestionProblem.goalReason: Int
     get() = when (this) {
@@ -1517,12 +1804,11 @@ internal val SuggestionProblem.goalReason: Int
         SuggestionProblem.Interrupted -> R.string.goal_problem_interrupted
         SuggestionProblem.Cancelled -> R.string.goal_problem_cancelled
         is SuggestionProblem.Failure -> when (failure) {
-            SuggestionFailure.CONNECTION_LOST -> R.string.goal_failure_connection_lost
             SuggestionFailure.REJECTED -> R.string.goal_failure_rejected
             SuggestionFailure.UNDECIDABLE -> R.string.goal_failure_undecidable
             SuggestionFailure.FAILED -> R.string.goal_failure_failed
             SuggestionFailure.TIMED_OUT -> R.string.goal_failure_timed_out
-            SuggestionFailure.BUDGET_LIMIT, SuggestionFailure.UNAVAILABLE -> reason
+            SuggestionFailure.CONNECTION_LOST, SuggestionFailure.BUDGET_LIMIT, SuggestionFailure.UNAVAILABLE -> reason
         }
     }
 
@@ -1568,7 +1854,7 @@ internal fun announcement(
                     when (val status = new.status) {
                         HoldStatus.Waiting -> waitingTitle(resources, null, consentMissing)
                         is HoldStatus.Problem -> waitingTitle(resources, status.problem, consentMissing)
-                        HoldStatus.NoAction -> resources.getString(R.string.announce_on_hold)
+                        HoldStatus.NoAction -> resources.getString(R.string.on_hold_title)
                     },
                 )
             }
@@ -1579,7 +1865,7 @@ internal fun announcement(
             is ProgressScreen.PreparingGoal -> if (new.problem != null || new.question == null) add(
                 // 오류는 화면처럼 원인 뒤에 다음 행동을 붙여 읽는다.
                 new.problem?.let { problemTitle(resources, it, consentMissing, it.goalReason(consentMissing)) }
-                    ?: resources.getString(if (new.completionCriteria == null) R.string.preparing_goal else R.string.check_completion_criteria),
+                    ?: resources.getString(if (new.completionCriteria == null) R.string.preparing_goal else R.string.goal_review_title),
             )
             // iOS와 같이 중단한 목표가 보이는 화면으로 바뀔 때마다 안내한다.
             is ProgressScreen.StoppedGoal -> add(resources.getString(R.string.announce_goal_stopped))

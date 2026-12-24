@@ -25,7 +25,7 @@ data class InformationNotice(
 
 /**
  * 목표별 보충 입력이다. iOS `SupplementalContext`와 같다. 확인해 저장한 값과 아직 확인하지 않은 초안은 따로 보관한다.
- * 저장만으로는 AI에 보내지 않는다. 전송은 '새 정보로 다시 제안'에서만 확인값을 보낸다.
+ * 저장만으로는 AI에 보내지 않는다. 전송은 '이 정보로 다시 제안'에서만 확인값을 보낸다.
  * 저장 레코드가 없는 목표는 이 값 자체가 null이다. 빈 초안(`draftText == ""`)과 구분한다.
  */
 data class SupplementalContext(
@@ -58,7 +58,7 @@ internal data class StoredSupplementalContext(
     @SerializedName("draft_text") val draftText: String? = null,
     @SerializedName("last_notice") val lastNotice: StoredNotice? = null,
     @SerializedName("confirmed_revision") val confirmedRevision: Int? = null,
-    /** 확인값을 담아 보낸 '새 정보로 다시 제안' 요청과 그 수동 재시도 중 가장 마지막 요청의 ID다. */
+    /** 확인값을 담아 보낸 '이 정보로 다시 제안' 요청과 그 수동 재시도 중 가장 마지막 요청의 ID다. */
     @SerializedName("reproposal_request_id") val reproposalRequestId: Long? = null,
 ) {
     fun toPublic() = SupplementalContext(confirmedText, draftText, lastNotice?.toNotice(), confirmedRevision)

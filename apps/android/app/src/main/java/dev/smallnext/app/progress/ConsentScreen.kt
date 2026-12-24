@@ -48,6 +48,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -195,8 +197,11 @@ private fun ConsentRow(@StringRes label: Int, @StringRes value: Int) {
     }
 }
 
+/** 시트는 별도 창이라 화면의 [ANNOUNCEMENT]와 함께 떠 있다. 둘을 구분한다. */
+internal const val AI_INFO_ANNOUNCEMENT = "aiInfoAnnouncement"
+
 /**
- * `목표` 시트의 `AI와 내 정보`다(iOS `AIInfoSection`). 동의 여부와 관계없이 기록과 익명 계정을 지울 수 있다.
+ * `목표` 시트의 하위 화면 `AI와 내 정보`의 내용이다(iOS `AIInfoSection`). 제목은 시트의 머리줄이 보인다. 동의 여부와 관계없이 기록과 익명 계정을 지울 수 있다.
  * [account]에 서버 익명 계정의 세션이 있으면 삭제 버튼이 '목표·기록과 익명 계정 삭제'가 된다(#360). 기기 기록을 먼저 지우고
  * 서버가 204로 답한 뒤에야 기기 세션이 지워진다. 계정 삭제가 실패하면 버튼이 남아 다시 시도할 수 있다.
  * 삭제 진행 상태와 결과 문구는 화면이 아니라 [model]이 갖는다. 서버 응답을 기다리는 동안 화면이 다시 만들어져도 삭제는 끝까지 가고,
@@ -247,9 +252,8 @@ internal fun AIInfoSection(
         if (deleting) withFrameNanos {}
         announcement = if (deleting) deletingText else ""
     }
-    Announcement(announcement)
+    Announcement(announcement, tag = AI_INFO_ANNOUNCEMENT)
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
-        Heading(R.string.ai_info_heading, MaterialTheme.typography.titleMedium)
         Text(
             stringResource(if (granted) R.string.ai_info_consented else R.string.ai_info_not_consented),
             Modifier.focusRequester(statusFocus).focusable(),
@@ -328,20 +332,22 @@ internal fun PrivacyPolicyLink(url: String, uriHandler: UriHandler) {
     ) { Text(stringResource(R.string.privacy_policy), textDecoration = TextDecoration.Underline) }
 }
 
-/** 지우거나 철회하는 버튼이다. [clickLabel]은 TalkBack이 누를 때 일어날 일로 읽는 동작 레이블이다(iOS 접근성 힌트). */
+/** 지우거나 철회하는 버튼이다. [label]을 주면 TalkBack은 보이는 글자 대신 [label]을 읽는다. [clickLabel]은 TalkBack이 누를 때 일어날 일로 읽는 동작 레이블이다(iOS 접근성 힌트). */
 @Composable
 internal fun DestructiveButton(
     @StringRes title: Int,
     enabled: Boolean = true,
+    label: String? = null,
     clickLabel: String? = null,
     onClick: () -> Unit,
 ) {
     OutlinedButton(
         onClick,
         Modifier.fillMaxWidth().heightIn(min = FireflySpacing.touchMin)
+            .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
             .then(if (clickLabel != null) Modifier.semantics { this.onClick(label = clickLabel, action = null) } else Modifier),
         enabled,
         shape = FireflyShapes.button,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-    ) { Text(stringResource(title), textAlign = TextAlign.Center) }
+    ) { Text(stringResource(title), if (label != null) Modifier.clearAndSetSemantics {} else Modifier, textAlign = TextAlign.Center) }
 }

@@ -12,6 +12,7 @@ import dev.smallnext.app.progress.ProgressFlow
 import dev.smallnext.app.progress.ServerAI
 import dev.smallnext.app.progress.ServerAISettings
 import dev.smallnext.app.progress.SharedPreferencesConsentStore
+import dev.smallnext.app.progress.SmallerHint
 import dev.smallnext.app.progress.defaultSuggestionProvider
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +26,8 @@ class SmallnextApplication : Application() {
 
     /** AI 전송 동의다. 동의 시트와 서버 공급자가 같은 값을 쓴다. */
     val consent: AIConsent by lazy { AIConsent(SharedPreferencesConsentStore(this)) }
+
+    val smallerHint: SmallerHint by lazy { SmallerHint(this) }
 
     /**
      * 서버 익명 계정이다. `android_server_ai`가 켜져 있고 설정이 유효해 공급자가 만들어졌을 때만 있다.
