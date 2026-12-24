@@ -387,10 +387,30 @@ Turnstile widget은 도메인을 정한 뒤 [베타 계정 준비 wizard](#베�
 익명 가입 제한은 IP당 시간당 30회다. 부하 근거 없이 연결 수와 제한 값을 조정하지 않는다.
 관리자 MFA는 앱 사용자의 MFA와 별도다. 관리자 인증 앱을 등록하고 접근 수단을 안전하게 보관한다.
 
-## 개인정보 처리방침·지원 페이지
+## 개인정보 처리방침·지원·계정 삭제 요청 페이지
 
-Caddy는 `/privacy/`와 `/support/`에서 정적 페이지를 제공한다. 원본은 `infra/production/site/`다.
+Caddy는 `/privacy/`, `/support/`, `/delete-account/`에서 정적 페이지를 제공한다. 원본은 `infra/production/site/`다.
 문안은 [#240](https://github.com/minjunkim-labs/smallnext/issues/240)의 초안이다. #238·#239가 반영된 뒤 사람이 `[확정 필요]` 항목을 채워 확정한다.
+
+`/delete-account/`는 Google Play의 [계정 삭제 요구사항](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en)(2026-12-24 확인)에 맞춘 페이지다. Play Console 데이터 보안 양식의 계정 삭제 URL에 이 주소를 넣는다.
+배포 전에 요청받을 이메일 주소를 두 곳에 넣는다: 버튼의 `mailto:` 바로 뒤, `받는 주소`의 `[확정 필요]`. 주소가 없으면 버튼이 받는 사람 없는 메일을 연다.
+
+### 이메일로 받은 삭제 요청을 처리한다
+
+받은 날부터 10일 안에 결과를 답장한다. 익명 계정에는 이름과 이메일이 없으므로 요청에 적힌 날짜와 휴대폰 종류로 찾는다.
+
+1. Supabase SQL Editor에서 날짜 범위를 바꿔 후보를 찾는다. 시각은 UTC다. `user_agent`는 휴대폰 종류를 가늠하는 참고값이다.
+
+   ```sql
+   SELECT u.id, u.created_at, max(s.refreshed_at) AS last_refreshed, array_agg(DISTINCT s.user_agent) AS agents
+   FROM auth.users u LEFT JOIN auth.sessions s ON s.user_id = u.id
+   WHERE u.is_anonymous IS TRUE
+     AND u.created_at >= '2026-01-01' AND u.created_at < '2026-01-08'
+   GROUP BY u.id, u.created_at ORDER BY u.created_at;
+   ```
+
+2. 후보가 정확히 하나일 때만 `SELECT smallnext_delete_anonymous_user('<id>');`를 실행하고 `true`를 확인한다. 세션도 함께 지워진다. 그 계정의 일일 사용 횟수는 최대 31일 뒤 자동으로 지워진다.
+3. 후보가 없거나 둘 이상이면 지우지 않는다. 날짜를 한 번 더 묻고, 그래도 좁혀지지 않으면 찾지 못했다고 답장한다.
 
 ## 7. 직전 이미지로 되돌린다
 

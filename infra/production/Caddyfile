@@ -10,7 +10,7 @@
 		}
 		file_server
 	}
-	@site path /privacy /privacy/* /support /support/* /style.css
+	@site path /privacy /privacy/* /support /support/* /delete-account /delete-account/* /style.css
 	handle @site {
 		root * /srv/smallnext-site
 		header {

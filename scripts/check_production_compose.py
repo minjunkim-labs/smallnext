@@ -172,10 +172,10 @@ def check(image, check_purge, check_deploy=False):
                 if status(f"http://{address}{path}", method) != expected:
                     raise RuntimeError(f"AI OFF response mismatch: {path}")
             print("PASS production Caddy to AI OFF API: health=200 ready=200 suggestions=404")
-            for path in ("/privacy/", "/support/", "/style.css"):
+            for path in ("/privacy/", "/support/", "/delete-account/", "/style.css"):
                 if status(f"http://{address}{path}") != 200:
                     raise RuntimeError(f"static page missing: {path}")
-            print("PASS production Caddy static pages: privacy=200 support=200 style=200")
+            print("PASS production Caddy static pages: privacy=200 support=200 delete-account=200 style=200")
             volumes = configured["services"]["api"].get("volumes", [])
             if (len(volumes) != 1 or volumes[0].get("target") != "/etc/smallnext/tls"
                     or not volumes[0].get("read_only") or actual.get("API_AUTO_MIGRATE") != "0"):
