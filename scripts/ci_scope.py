@@ -22,7 +22,6 @@ SCOPED_FILES = {
     "scripts/ci_scope.py": PROJECTS,
     "scripts/test_ci_scope.py": PROJECTS,
     "scripts/check_repository.py": (),
-    "scripts/review_context.py": (),
     "scripts/review_failure.py": (),
     "scripts/review_report.py": (),
     "scripts/check_api_spec.py": ("api",),
@@ -43,7 +42,7 @@ SCOPED_FILES = {
     **dict.fromkeys((
         "scripts/check_production_compose.py", "scripts/check_production_purge.py",
         "scripts/deploy_production.py", "scripts/prepare_production.py", "scripts/backup_ai_budget.py",
-        "scripts/draft_release.py", "scripts/trusted_ci.py",
+        "scripts/draft_release.py", "scripts/trusted_ci.py", "scripts/review_context.py",
     ), ("container",)),
     # No project job reads these: automation with its own trigger, and tools a person runs.
     **dict.fromkeys((

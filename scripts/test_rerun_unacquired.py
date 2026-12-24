@@ -1,12 +1,14 @@
 """Exercise the automatic re-run decision with GitHub REST responses."""
 
 from copy import deepcopy
+import io
 import json
 import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
 
 from rerun_unacquired import MAX_ATTEMPTS, WAIT_SECONDS, main, rerun
 
@@ -191,19 +193,45 @@ class RerunTests(unittest.TestCase):
         self.during_wait = moved
         self.assert_left("no longer the head of main")
 
-    def test_api_error_is_reported_and_never_posts(self):
+    def run_main(self, get, urlopen):
+        """Run main() with faked reads; a re-run goes through the real api_post into urlopen."""
         with tempfile.TemporaryDirectory() as directory:
             event, summary = Path(directory) / "event.json", Path(directory) / "summary.md"
             event.write_text(json.dumps({"repository": {"full_name": REPO, "default_branch": "main"},
                                          "workflow_run": self.run_data}))
             env = {"GITHUB_EVENT_NAME": "workflow_run", "GITHUB_REPOSITORY": REPO,
-                   "GITHUB_EVENT_PATH": str(event), "GITHUB_STEP_SUMMARY": str(summary)}
-            with patch.dict(os.environ, env), patch("builtins.print"), \
-                 patch("rerun_unacquired.api_get", side_effect=OSError("API unavailable")), \
-                 patch("rerun_unacquired.api_post") as post:
-                self.assertEqual(main(), 1)
-            post.assert_not_called()
-            self.assertIn("API unavailable", summary.read_text())
+                   "GITHUB_EVENT_PATH": str(event), "GITHUB_STEP_SUMMARY": str(summary), "GH_TOKEN": "test-token"}
+            with patch.dict(os.environ, env), patch("builtins.print"), patch("rerun_unacquired.WAIT_SECONDS", 0), \
+                 patch("rerun_unacquired.api_get", side_effect=get), patch("rerun_unacquired.urlopen", urlopen):
+                return main(), summary.read_text()
+
+    def test_api_error_is_reported_and_never_posts(self):
+        urlopen = MagicMock()
+        code, summary = self.run_main(OSError("API unavailable"), urlopen)
+        self.assertEqual(code, 1)
+        urlopen.assert_not_called()
+        self.assertIn("API unavailable", summary)
+
+    def test_rerun_is_posted_to_the_run_with_the_token(self):
+        urlopen = MagicMock()
+        code, summary = self.run_main(lambda repo, endpoint: self.get(endpoint), urlopen)
+        self.assertEqual(code, 0)
+        self.assertIn("Re-run requested", summary)
+        urlopen.assert_called_once()
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(request.full_url, f"https://api.github.com/repos/{REPO}/actions/runs/10/rerun")
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
+
+    def test_rejected_rerun_is_reported_as_a_failure(self):
+        error = HTTPError("rerun", 403, "Forbidden", {}, io.BytesIO())
+        self.addCleanup(error.close)
+        urlopen = MagicMock(side_effect=error)
+        code, summary = self.run_main(lambda repo, endpoint: self.get(endpoint), urlopen)
+        urlopen.assert_called_once()
+        self.assertEqual(code, 1)
+        self.assertIn("HTTP Error 403", summary)
+        self.assertNotIn("Re-run requested", summary)
 
 
 class WorkflowTests(unittest.TestCase):

@@ -117,7 +117,7 @@ GitHub가 러너를 배정하지 못한 job은 단계를 하나도 실행하지 
 
 - 대상은 같은 저장소 PR과 main push의 `Project checks`입니다. 머지 큐(`merge_group`)는 대상이 아닙니다. 큐에서 빠진 PR은 재실행해도 큐로 돌아가지 않습니다.
 - 성공·생략이 아닌 job이 모두 러너를 받지 못한 job이거나, 그 결과로 실패한 `Project checks`·`ci`일 때만 다시 실행합니다. 다른 실패나 취소가 하나라도 있거나 job 목록이 불완전하거나 API 오류가 나면 실행하지 않습니다.
-- 10분 기다린 뒤 같은 attempt인지, head가 아직 열린 PR(또는 main)의 head인지 다시 확인합니다. 옛 head를 다시 실행하면 concurrency가 새 실행을 취소하기 때문입니다.
+- 10분 기다린 뒤 같은 attempt인지, head가 아직 열린 PR(또는 main)의 head인지 다시 확인합니다. 옛 head는 다시 실행하지 않습니다. PR의 옛 head를 다시 실행하면 concurrency가 새 실행을 취소합니다. main push 실행은 실행 ID별 그룹이라 취소하지 않지만, 옛 commit을 다시 실행해도 쓸 데가 없습니다.
 - 집계가 부분 재실행을 거부하므로 전체를 다시 실행합니다. 수동 재실행을 포함해 6번째 attempt까지만 합니다.
 - 판정과 이유는 그 실행의 Summary에 남습니다.
 
