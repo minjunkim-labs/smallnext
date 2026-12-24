@@ -65,9 +65,12 @@ impl DailyReports {
     }
 
     /// A report that was not stored does not use up the day.
-    fn give_back(&self, uid: &str) {
+    fn give_back(&self, uid: &str, day: u64) {
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(count) = state.1.get_mut(uid) {
+        // After midnight the counts belong to the new day.
+        if state.0 == day
+            && let Some(count) = state.1.get_mut(uid)
+        {
             *count = count.saturating_sub(1);
         }
     }
@@ -125,20 +128,21 @@ pub(crate) async fn report_suggestion(
     {
         return StatusCode::BAD_REQUEST;
     }
-    if !server.reports.take(&uid, utc_day()) {
+    let day = utc_day();
+    if !server.reports.take(&uid, day) {
         tracing::warn!("suggestion report rejected: user limit");
         return StatusCode::TOO_MANY_REQUESTS;
     }
     match insert(&server.database, &report).await {
         Ok(true) => StatusCode::NO_CONTENT,
         Ok(false) => {
-            server.reports.give_back(&uid);
+            server.reports.give_back(&uid, day);
             tracing::warn!("suggestion report rejected: daily limit");
             StatusCode::TOO_MANY_REQUESTS
         }
         Err(_) => {
             // Database errors can quote the row.
-            server.reports.give_back(&uid);
+            server.reports.give_back(&uid, day);
             tracing::warn!("suggestion report was not stored");
             StatusCode::SERVICE_UNAVAILABLE
         }
@@ -184,4 +188,22 @@ pub async fn list(pool: &PgPool) -> Result<String, sqlx::Error> {
     )
     .fetch_one(pool)
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_report_refused_after_midnight_does_not_free_the_new_day() {
+        let reports = DailyReports::default();
+        assert!(reports.take("user", 1));
+        for _ in 0..USER_LIMIT {
+            assert!(reports.take("user", 2));
+        }
+        reports.give_back("user", 1);
+        assert!(!reports.take("user", 2));
+        reports.give_back("user", 2);
+        assert!(reports.take("user", 2));
+    }
 }
