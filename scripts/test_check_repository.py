@@ -215,6 +215,13 @@ object FireflyType { val bigTitle = bold.copy(fontSize = 30.sp, lineHeight = 40.
             with self.subTest(old=old):
                 self.assertTrue(self.drift(DESIGN, old, new))
 
+    def test_typography_token_without_a_readable_size_is_reported(self):
+        second = '  small-title:\n    fontSize: "30px"\n'
+        for size in ['\n    fontsize: "31px"', ' {fontSize: "31px"}']:
+            with self.subTest(size=size):
+                errors = self.drift(DESIGN, '  big-title:\n    fontSize: "30px"\n', f"  big-title:{size}\n{second}")
+                self.assertIn("typography.big-title has no fontSize", errors[0])
+
 
 if __name__ == "__main__":
     unittest.main()

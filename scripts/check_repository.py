@@ -36,6 +36,8 @@ THEME_TYPES = {
 }
 # App icon colors live in the icon assets, not in the theme files.
 TOKENS_OUTSIDE_THEMES = {"icon-ground", "icon-firefly"}
+# These typography tokens use the system size, so they may have no fontSize to compare.
+SYSTEM_SIZE_TYPOGRAPHY = {"body", "label"}
 NUMBER = r"(\d+(?:\.\d+)?)"
 
 
@@ -135,8 +137,11 @@ def design_tokens(text):
             tokens[section][token] = None if section == "typography" else value
         elif section == "typography" and key == "fontSize":
             tokens[section][token] = value or ""
-    # body and label use the system size, so they have no fontSize to compare.
-    tokens["typography"] = {name: size for name, size in tokens["typography"].items() if size is not None}
+    for name, size in list(tokens["typography"].items()):
+        if size is None:
+            if name not in SYSTEM_SIZE_TYPOGRAPHY:
+                raise ValueError(f"typography.{name} has no fontSize line")
+            del tokens["typography"][name]
     for section, values in tokens.items():
         if not values:
             raise ValueError(f"no {section} tokens in frontmatter")
