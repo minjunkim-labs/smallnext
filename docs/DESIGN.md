@@ -48,7 +48,6 @@ typography:
     fontWeight: 600
   meta:
     fontFamily: "system sans (SF Pro / Apple SD Gothic Neo, Roboto / Noto Sans CJK)"
-    fontSize: "15px"
 rounded:
   chip: "8px"
   button: "14px"
