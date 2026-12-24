@@ -71,7 +71,7 @@ public struct SupplementalContext: Codable, Equatable, Sendable {
     public fileprivate(set) var draftText: String?
     public fileprivate(set) var lastNotice: InformationNotice?
     fileprivate var confirmedRevision: Int?
-    /// 확인값을 담아 보낸 '새 정보로 다시 제안' 요청과 그 수동 재시도 중 가장 마지막 요청의 ID다.
+    /// 확인값을 담아 보낸 '이 정보로 다시 제안' 요청과 그 수동 재시도 중 가장 마지막 요청의 ID다.
     fileprivate var reproposalRequestID: Int64?
 
     /// 마지막 안내를 받은 뒤 새 정보를 확인해 저장했는지다. 안내를 받은 요청에 담은 값과 지금 확인값이 다를 때만 true다.
@@ -174,7 +174,13 @@ public enum ProgressScreen: Equatable, Sendable {
     case stoppedGoal(ActionCard?)
 }
 
-public enum ProgressFlowError: Error {
+/// 목표 입력에서 형식을 검사하는 선택 입력이다.
+public enum GoalContextField: Sendable {
+    case materialLinks
+    case availableMinutes
+}
+
+public enum ProgressFlowError: Error, Equatable {
     case emptyGoal
     case goalNotFound
     case emptyAnswer
@@ -184,11 +190,16 @@ public enum ProgressFlowError: Error {
     case actionNotCurrent
     case emptyResult
     case goalInputNotActive
-    case invalidGoalContext
+    /// 형식이 맞지 않는 입력을 담는다. 보이는 순서는 화면이 정한다.
+    case invalidGoalContext([GoalContextField])
     case goalNotReady
     case deletionNotConfirmed
     case supplementalContextTooLarge
     case supplementalRequestTooLarge
+    /// 막힌 점이 요청의 막힘 상한을 넘는다. 목표를 만들지 않고 입력 초안은 그대로다.
+    case goalBlockerTooLong
+    /// 목표 입력 전체가 `goalInputBodyLimit`를 넘는다. 목표를 만들지 않고 입력 초안은 그대로다.
+    case goalInputTooLong
 }
 
 /// 화면이 호출하는 진행 흐름의 유일한 진입점이다.
@@ -456,7 +467,11 @@ public final class ProgressFlow {
                            deferredActions: try deferredCards(db, goalID: goalID))
     }
 
-    /// 선택 입력을 검사해 저장한다. 확인용 요약만 요청한다.
+    /// 목표 입력에서 받는 목표 준비 요청 본문의 상한이다. 요청 상한 32 KiB보다 작다.
+    /// 저장한 목표의 맥락은 고칠 수 없으므로, 뒤 요청에 더해질 완료 조건·답·기록의 자리를 남긴다.
+    private nonisolated static let goalInputBodyLimit = 24 * 1024
+
+    /// 선택 입력을 검사해 저장한다. 확인용 요약만 요청한다. 너무 길면 목표를 만들지 않는다.
     public func prepareGoal() throws {
         guard screen == .goalInput else { throw ProgressFlowError.goalInputNotActive }
         let input = goalInput
@@ -466,9 +481,15 @@ public final class ProgressFlow {
         let urls = links.compactMap(URL.init(string:))
         let minutesText = input.availableMinutes.trimmingCharacters(in: .whitespacesAndNewlines)
         let minutes = Int(minutesText)
-        guard urls.count == links.count,
-              urls.allSatisfy({ ["https", "http"].contains($0.scheme?.lowercased() ?? "") && !($0.host ?? "").isEmpty }),
-              minutesText.isEmpty || (minutes ?? 0) > 0 else { throw ProgressFlowError.invalidGoalContext }
+        var invalid: [GoalContextField] = []
+        if urls.count != links.count
+            || !urls.allSatisfy({ ["https", "http"].contains($0.scheme?.lowercased() ?? "") && !($0.host ?? "").isEmpty }) {
+            invalid.append(.materialLinks)
+        }
+        if !minutesText.isEmpty, (minutes ?? 0) <= 0 { invalid.append(.availableMinutes) }
+        guard invalid.isEmpty else { throw ProgressFlowError.invalidGoalContext(invalid) }
+        let blocker = Self.nonempty(input.blocker)
+        guard (blocker?.utf8.count ?? 0) <= HTTPActionSuggestionProvider.blockerLimit else { throw ProgressFlowError.goalBlockerTooLong }
         try perform { db in
             if let previous = try Self.selectedGoalID(db) {
                 try Self.endPendingRequests(db, goalID: previous, status: "interrupted")
@@ -480,14 +501,19 @@ public final class ProgressFlow {
                                   is_confirmed, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
                 """,
-                arguments: [statement, Self.nonempty(input.deadline), Self.nonempty(input.currentState), Self.nonempty(input.blocker),
+                arguments: [statement, Self.nonempty(input.deadline), Self.nonempty(input.currentState), blocker,
                             String(decoding: try JSONEncoder().encode(urls), as: UTF8.self), Self.nonempty(input.materialExcerpt), minutes, now, now]
             )
             let goalID = db.lastInsertedRowID
             try db.execute(sql: "UPDATE app_metadata SET key = ? WHERE key = 'goal_input'", arguments: ["goal_input:\(goalID)"])
             try db.execute(sql: "INSERT INTO app_metadata (key, value) VALUES ('selected_goal_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                            arguments: [String(goalID)])
-            return try Self.insertRequest(db, goalID: goalID, kind: .goalPreparation)
+            let pending = try Self.insertRequest(db, goalID: goalID, kind: .goalPreparation)
+            // 실제 송신할 본문으로 잰다. 넘으면 예외로 트랜잭션을 되돌려 목표를 남기지 않는다.
+            guard let body = try? HTTPActionSuggestionProvider.requestBody(pending.request), body.count <= Self.goalInputBodyLimit else {
+                throw ProgressFlowError.goalInputTooLong
+            }
+            return pending
         }
     }
 
@@ -777,7 +803,7 @@ public final class ProgressFlow {
         let candidate = try makeRequest(db, goal: goal, kind: kind, supplementalText: confirmed)
         if (try? HTTPActionSuggestionProvider.requestBody(candidate)) == nil {
             // 목표 문구를 늘려 확인값을 더는 보낼 수 없다. 실패 화면에는 확인값을 줄일 곳이 없으므로 재제안 요청을 거두고
-            // 정보 부족 안내로 돌아가 '새 정보 추가'에서 줄이게 한다. 완료 기록과 확인값·초안은 그대로다.
+            // 정보 부족 안내로 돌아가 입력란에서 줄이게 한다. 완료 기록과 확인값·초안은 그대로다.
             // 안내 뒤에 정상으로 끝난 요청(질문 등)이 끼어 있으면 돌아갈 안내가 없다. 그때는 막다른 길을 피해 확인값 없이 다시 보낸다.
             guard let noticeID = context?.lastNotice?.requestID, try withdrawReproposal(db, goalID: goalID, noticeID: noticeID) else {
                 return try insertRequest(db, goalID: goalID, kind: kind)

@@ -3,28 +3,38 @@ package dev.smallnext.app.progress
 import androidx.annotation.StringRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,44 +44,177 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import dev.smallnext.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * AI 전송 동의 화면이다(iOS `AIConsentView`). 동의하기 전에는 이 화면만 나오고 AI로 아무것도 보내지 않는다.
- * 기기에 목표나 작성 중인 입력이 있으면 동의 없이도 모두 지울 수 있다. 진행 규칙은 [ProgressFlow]에 있다.
- */
-@Composable
-internal fun AIConsentScreen(flow: ProgressFlow, consent: AIConsent, privacyPolicyUrl: String?, model: ConsentModel, account: AccountDeletion? = null) {
-    val state by flow.state.collectAsState()
-    AIConsentContent(
-        hasLocalData = state.goals.isNotEmpty() || state.goalInput != GoalInput(),
-        privacyPolicyUrl = privacyPolicyUrl,
-        agree = consent::grant,
-        deleteLocalData = { flow.deleteAllGoals(confirmed = true) },
-        model = model,
-        account = account,
-    )
+/** 동의가 필요한 명령이다. 누른 명령은 동의한 뒤에만 실행한다. [agree]는 시트의 주 버튼 이름이다. */
+internal class ConsentRequest(@param:StringRes val agree: Int, val command: () -> Unit) {
+    /** 동의를 저장하지 못한 횟수다. 시트에 남아 알리고 아무것도 보내지 않는다. */
+    var storageFailures by mutableIntStateOf(0)
 }
 
 /**
- * [agree]는 동의를 저장하지 못하면 false를 돌려준다. 그때는 동의 화면에 남고 저장 실패를 알린다.
+ * AI에 보내는 버튼이 보는 동의 상태다. [missing]은 동의가 없다는 뜻이고 [declined]는 방금 보내지 않고 시트를 닫았다는 뜻이다.
+ * [ask]는 동의가 있으면 명령을 바로 실행하고, 없으면 실행하지 않고 [AIConsentSheet]를 연다.
+ */
+internal class ConsentGate(
+    val missing: Boolean = false,
+    val declined: Boolean = false,
+    val ask: (agree: Int, command: () -> Unit) -> Unit = { _, command -> command() },
+)
+
+internal val LocalConsentGate = compositionLocalOf { ConsentGate() }
+
+/** AI에 보내는 명령의 버튼이다. 보내지 않고 돌아왔으면 버튼 아래에 알린다. */
+@Composable
+internal fun SuggestionButton(
+    @StringRes title: Int,
+    enabled: Boolean = true,
+    prominent: Boolean = true,
+    minHeight: Dp = FireflySpacing.touchMin,
+    clickLabel: String? = null,
+    @StringRes agree: Int = R.string.ai_consent_agree,
+    paused: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val gate = LocalConsentGate.current
+    CommandButton(title, enabled, prominent, minHeight, clickLabel = clickLabel, paused = paused) { gate.ask(agree, onClick) }
+    if (gate.declined) ConsentDeclined()
+}
+
+@Composable
+internal fun ConsentDeclined() {
+    Text(stringResource(R.string.ai_consent_declined), style = MaterialTheme.typography.bodyLarge)
+}
+
+/**
+ * 처음 AI에 보내려 할 때 묻는 시트다(iOS `AIConsentSheet`). 동의와 `나중에`는 크기가 같다. 뒤로 가기·바깥 탭·끌어내리기는 동의가 아니다.
+ * [compactHeight](가로 화면)에서는 두 버튼을 나란히 고정해 스크롤하지 않아도 함께 보인다.
+ * [largeText]에서는 고정한 버튼이 내용을 가려서 본문과 함께 스크롤한다.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AIConsentSheet(
+    request: ConsentRequest,
+    largeText: Boolean,
+    compactHeight: Boolean,
+    privacyPolicyUrl: String?,
+    uriHandler: UriHandler,
+    agree: () -> Unit,
+    decline: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = decline,
+        sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
+        shape = FireflyShapes.sheet,
+        containerColor = FireflyColors.sheet,
+    ) {
+        val buttons = @Composable {
+            Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.commandGap)) {
+                if (request.storageFailures > 0) {
+                    // 시트는 별도 창이라 뒤 화면의 안내가 읽히지 않을 수 있다. 다시 실패하면 너비 없는 공백으로 글을 바꿔 다시 읽힌다.
+                    Text(
+                        stringResource(R.string.storage_failed) + if (request.storageFailures % 2 == 0) "\u200B" else "",
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+                val height = FireflySpacing.barButton
+                val agreeButton = @Composable {
+                    CommandButton(request.agree, minHeight = height, clickLabel = stringResource(R.string.ai_consent_agree_hint), onClick = agree)
+                }
+                val laterButton = @Composable {
+                    CommandButton(R.string.defer, prominent = false, minHeight = height, clickLabel = stringResource(R.string.ai_consent_later_hint), onClick = decline)
+                }
+                // 한쪽 이름이 두 줄이 돼도 높이가 같다.
+                if (compactHeight && !largeText) {
+                    Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(FireflySpacing.commandGap)) {
+                        Box(Modifier.weight(1f).fillMaxHeight(), propagateMinConstraints = true) { agreeButton() }
+                        Box(Modifier.weight(1f).fillMaxHeight(), propagateMinConstraints = true) { laterButton() }
+                    }
+                } else {
+                    Column(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(FireflySpacing.commandGap)) {
+                        Box(Modifier.weight(1f), propagateMinConstraints = true) { agreeButton() }
+                        Box(Modifier.weight(1f), propagateMinConstraints = true) { laterButton() }
+                    }
+                }
+            }
+        }
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = FireflySpacing.screenX),
+            Arrangement.spacedBy(FireflySpacing.contentGap),
+        ) {
+            Heading(R.string.ai_consent_title, FireflyType.sheetTitle)
+            ConsentRow(R.string.ai_consent_what_label, R.string.ai_consent_what)
+            ConsentRow(R.string.ai_consent_who_label, R.string.ai_consent_who)
+            ConsentRow(R.string.ai_consent_why_label, R.string.ai_consent_why)
+            Text(
+                stringResource(R.string.ai_consent_note),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (privacyPolicyUrl != null) PrivacyPolicyLink(privacyPolicyUrl, uriHandler)
+            if (largeText) Box(Modifier.padding(bottom = FireflySpacing.sectionGap)) { buttons() }
+        }
+        if (!largeText) {
+            Box(Modifier.padding(horizontal = FireflySpacing.screenX, vertical = FireflySpacing.commandGap)) { buttons() }
+        }
+    }
+}
+
+/** 이름과 내용이 한 번에 읽힌다. 큰 글꼴에서는 위아래로 쌓는다. */
+@Composable
+private fun ConsentRow(@StringRes label: Int, @StringRes value: Int) {
+    val stacked = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
+    val name = @Composable { modifier: Modifier ->
+        Text(stringResource(label), modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    val content = @Composable { modifier: Modifier -> Text(stringResource(value), modifier, style = MaterialTheme.typography.bodyLarge) }
+    if (stacked) {
+        Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+            name(Modifier)
+            content(Modifier)
+        }
+    } else {
+        Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(FireflySpacing.commandGap)) {
+            // 세 줄의 내용이 같은 자리에서 시작하게 이름 자리를 맞춘다.
+            name(Modifier.widthIn(min = with(LocalDensity.current) { 64.sp.toDp() }).alignByBaseline())
+            content(Modifier.weight(1f).alignByBaseline())
+        }
+    }
+}
+
+/** 시트는 별도 창이라 화면의 [ANNOUNCEMENT]와 함께 떠 있다. 둘을 구분한다. */
+internal const val AI_INFO_ANNOUNCEMENT = "aiInfoAnnouncement"
+
+/**
+ * `목표` 시트의 하위 화면 `AI와 내 정보`의 내용이다(iOS `AIInfoSection`). 제목은 시트의 머리줄이 보인다. 동의 여부와 관계없이 기록과 익명 계정을 지울 수 있다.
  * [account]에 서버 익명 계정의 세션이 있으면 삭제 버튼이 '목표·기록과 익명 계정 삭제'가 된다(#360). 기기 기록을 먼저 지우고
  * 서버가 204로 답한 뒤에야 기기 세션이 지워진다. 계정 삭제가 실패하면 버튼이 남아 다시 시도할 수 있다.
  * 삭제 진행 상태와 결과 문구는 화면이 아니라 [model]이 갖는다. 서버 응답을 기다리는 동안 화면이 다시 만들어져도 삭제는 끝까지 가고,
- * 새 화면이 '삭제하는 중'과 결과 문구를 이어서 보여 주며 그동안 동의·삭제 버튼은 눌리지 않는다.
+ * 새 화면이 '삭제하는 중'과 결과 문구를 이어서 보여 주며 그동안 철회·삭제 버튼은 눌리지 않는다.
  */
 @Composable
-internal fun AIConsentContent(
+internal fun AIInfoSection(
+    granted: Boolean,
     hasLocalData: Boolean,
     privacyPolicyUrl: String?,
-    agree: () -> Boolean,
+    uriHandler: UriHandler,
+    withdraw: () -> Unit,
     deleteLocalData: suspend () -> Unit,
     model: ConsentModel,
     account: AccountDeletion? = null,
@@ -93,20 +236,39 @@ internal fun AIConsentContent(
             messageFocus.requestFocus()
         }
     }
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(FireflySpacing.screenX),
-        Arrangement.spacedBy(FireflySpacing.contentGap),
-    ) {
-        Heading(R.string.ai_consent_title, MaterialTheme.typography.titleLarge)
-        Text(stringResource(R.string.ai_consent_sending), style = MaterialTheme.typography.bodyLarge)
-        Text(stringResource(R.string.ai_consent_anonymous), style = MaterialTheme.typography.bodyLarge)
-        Text(stringResource(R.string.ai_consent_required), style = MaterialTheme.typography.bodyLarge)
-        if (privacyPolicyUrl != null) PrivacyPolicyLink(privacyPolicyUrl)
-        CommandButton(
-            R.string.ai_consent_agree,
-            enabled = !deleting,
-            clickLabel = stringResource(R.string.ai_consent_agree_hint),
-        ) { if (!agree()) model.show(ConsentMessage.STORAGE_FAILED) }
+    // 철회하면 누른 버튼이 사라지므로 바뀐 상태 문장으로 초점을 옮긴다.
+    val statusFocus = remember { FocusRequester() }
+    var shownGranted by remember { mutableStateOf(granted) }
+    LaunchedEffect(granted) {
+        if (shownGranted && !granted) {
+            withFrameNanos {}
+            statusFocus.requestFocus()
+        }
+        shownGranted = granted
+    }
+    var announcement by remember { mutableStateOf("") }
+    val deletingText = stringResource(R.string.deleting)
+    LaunchedEffect(deleting) {
+        // 삭제를 시작하면 초점을 옮기지 않고 알린다. 결과 문구처럼 알림이 사라진 뒤 한 프레임을 기다린다.
+        if (deleting) withFrameNanos {}
+        announcement = if (deleting) deletingText else ""
+    }
+    Announcement(announcement, tag = AI_INFO_ANNOUNCEMENT)
+    Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
+        Text(
+            stringResource(if (granted) R.string.ai_info_consented else R.string.ai_info_not_consented),
+            Modifier.focusRequester(statusFocus).focusable(),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        if (privacyPolicyUrl != null) PrivacyPolicyLink(privacyPolicyUrl, uriHandler)
+        if (granted) {
+            DestructiveButton(
+                R.string.ai_consent_withdraw,
+                enabled = !deleting && !consentState.withdrawing,
+                clickLabel = stringResource(R.string.ai_consent_withdraw_hint),
+                onClick = withdraw,
+            )
+        }
         if (hasLocalData || hasAccount) {
             DestructiveButton(
                 if (hasAccount) R.string.delete_account_data else R.string.delete_device_data,
@@ -116,7 +278,7 @@ internal fun AIConsentContent(
         if (deleting) {
             Row(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.commandGap), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(FireflySpacing.progressSize))
-                Text(stringResource(R.string.deleting), style = MaterialTheme.typography.bodyLarge)
+                Text(deletingText, style = MaterialTheme.typography.bodyLarge)
             }
         }
         if (message != null) {
@@ -141,6 +303,7 @@ internal fun AIConsentContent(
                         model.delete(withAccount = hasAccount, account = account, deleteLocalData = deleteLocalData)
                     },
                     Modifier.heightIn(min = FireflySpacing.touchMin),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 ) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = { TextButton({ confirming = false }, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(stringResource(R.string.cancel)) } },
@@ -150,7 +313,6 @@ internal fun AIConsentContent(
 
 @StringRes
 private fun ConsentMessage.resource() = when (this) {
-    ConsentMessage.STORAGE_FAILED -> R.string.storage_failed
     ConsentMessage.DEVICE_DATA_DELETED -> R.string.device_data_deleted
     ConsentMessage.ACCOUNT_DELETED -> R.string.account_deleted
     ConsentMessage.DELETION_FAILED -> R.string.deletion_failed
@@ -162,27 +324,32 @@ private fun ConsentMessage.resource() = when (this) {
  * 시트·대화상자는 별도 창이라 창마다 기본 [UriHandler]를 다시 제공하므로, 창 안에서는 바깥에서 얻은 [uriHandler]를 넘긴다.
  */
 @Composable
-internal fun PrivacyPolicyLink(url: String, uriHandler: UriHandler = LocalUriHandler.current) {
+internal fun PrivacyPolicyLink(url: String, uriHandler: UriHandler) {
     TextButton(
         { runCatching { uriHandler.openUri(url) } },
         Modifier.heightIn(min = FireflySpacing.touchMin),
-    ) { Text(stringResource(R.string.privacy_policy)) }
+        // 본문 글과 왼쪽을 맞춘다.
+        contentPadding = PaddingValues(vertical = FireflySpacing.compact),
+    ) { Text(stringResource(R.string.privacy_policy), textDecoration = TextDecoration.Underline) }
 }
 
-/** 지우거나 철회하는 버튼이다. [clickLabel]은 TalkBack이 누를 때 일어날 일로 읽는 동작 레이블이다(iOS 접근성 힌트). */
+/** 지우거나 철회하는 버튼이다. [label]을 주면 TalkBack은 보이는 글자 대신 [label]을 읽는다. [clickLabel]은 TalkBack이 누를 때 일어날 일로 읽는 동작 레이블이다(iOS 접근성 힌트). */
 @Composable
 internal fun DestructiveButton(
     @StringRes title: Int,
     enabled: Boolean = true,
+    label: String? = null,
     clickLabel: String? = null,
     onClick: () -> Unit,
 ) {
     OutlinedButton(
         onClick,
         Modifier.fillMaxWidth().heightIn(min = FireflySpacing.touchMin)
+            .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
             .then(if (clickLabel != null) Modifier.semantics { this.onClick(label = clickLabel, action = null) } else Modifier),
         enabled,
         shape = FireflyShapes.button,
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-    ) { Text(stringResource(title)) }
+        colors = outlineButtonColors(MaterialTheme.colorScheme.error),
+        border = outlineButtonBorder,
+    ) { Text(stringResource(title), if (label != null) Modifier.clearAndSetSemantics {} else Modifier, textAlign = TextAlign.Center) }
 }

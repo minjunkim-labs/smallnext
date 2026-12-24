@@ -38,6 +38,7 @@ class KoreanLineBreakTest {
                     "actionQuiet" to FireflyType.actionQuiet,
                     "completion" to FireflyType.completion,
                     "sheetTitle" to FireflyType.sheetTitle,
+                    "fieldLabel" to FireflyType.fieldLabel,
                     "titleLarge" to type.titleLarge,
                     "titleMedium" to type.titleMedium,
                     "bodyLarge" to type.bodyLarge,
@@ -54,7 +55,7 @@ class KoreanLineBreakTest {
             }
         }
         compose.waitForIdle()
-        assertEquals(10, layouts.size)
+        assertEquals(11, layouts.size)
         for ((name, layout) in layouts) {
             assertTrue("$name: 여러 줄이어야 한다", layout.lineCount > 1)
             for (line in 0 until layout.lineCount - 1) {

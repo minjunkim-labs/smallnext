@@ -28,7 +28,7 @@ enum UserServerAI {
               key.range(of: #"^sb_publishable_[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil,
               HTTPActionSuggestionProvider.endpoint(url, schemes: ["https"]),
               HTTPActionSuggestionProvider.endpoint(projectURL, schemes: ["https"]),
-              // The consent screen must be able to open the privacy policy before anything is sent.
+              // The consent sheet must be able to open the privacy policy before anything is sent.
               AIConsent.privacyPolicyURL(info: bundle.infoDictionary ?? [:]) != nil
         else { return (UnavailableSuggestionProvider(), nil) }
         // Validate both endpoints before initializing an Auth client or reading its Keychain.
@@ -41,7 +41,7 @@ enum UserServerAI {
     }
 }
 
-/// 동의를 철회한 뒤에도 서버의 익명 계정을 지울 수 있게 한다(App Review 5.1.1(v)).
+/// 동의 여부와 관계없이 서버의 익명 계정을 지울 수 있게 한다(App Review 5.1.1(v)).
 @MainActor
 struct AnonymousAccount {
     let baseURL: URL

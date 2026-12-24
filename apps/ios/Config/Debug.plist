@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>$(DEVELOPMENT_LANGUAGE)</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>ko</string>
+    </array>
     <key>FirebaseCrashlyticsCollectionEnabled</key>
     <false/>
     <key>FirebaseDataCollectionDefaultEnabled</key>
@@ -34,7 +40,7 @@
         <true/>
     </dict>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>개발자 Mac에서 행동 제안을 받습니다.</string>
+    <string>개발자 Mac에서 행동 제안을 받아요.</string>
     <key>UILaunchScreen</key>
     <dict>
         <key>UIColorName</key>

@@ -14,7 +14,7 @@ enum AIConsent {
     }
 }
 
-/// 동의가 없으면 서버로 보내지 않는다. 화면 게이트와 별개로 요청마다 다시 확인한다.
+/// 동의가 없으면 서버로 보내지 않는다. 동의 시트와 별개로 요청마다 다시 확인한다.
 struct ConsentGatedProvider: ActionSuggestionProvider {
     let base: any ActionSuggestionProvider
 
@@ -24,56 +24,194 @@ struct ConsentGatedProvider: ActionSuggestionProvider {
     }
 }
 
-struct AIConsentView: View {
+/// AI에 보내는 명령을 누른 뒤 동의를 묻는 동안의 상태다. 동의하기 전에는 누른 명령을 들고만 있고 실행하지 않는다.
+struct ConsentPrompt {
+    var isPresented = false
+    private(set) var agreeTitle = ""
+    /// 동의하고 시트가 닫히는 중이다.
+    private(set) var agreed = false
+    /// 보내지 않고 닫았다. 다음 명령이나 입력에서 지운다.
+    private(set) var declined = false
+    private var command: (@MainActor () throws -> Void)?
+
+    mutating func ask(agreeTitle: String, command: @escaping @MainActor () throws -> Void) {
+        self.agreeTitle = agreeTitle
+        self.command = command
+        agreed = false
+        declined = false
+        isPresented = true
+    }
+
+    mutating func agree() {
+        agreed = true
+        isPresented = false
+    }
+
+    /// 시트가 닫힌 뒤 부른다. `동의`로 닫았을 때만 누른 명령을 한 번 돌려준다. 끌어내리기를 포함한 나머지는 동의가 아니다.
+    mutating func close() -> (@MainActor () throws -> Void)? {
+        defer {
+            command = nil
+            agreed = false
+        }
+        guard agreed else {
+            declined = true
+            return nil
+        }
+        return command
+    }
+
+    mutating func clearNotice() { declined = false }
+}
+
+/// 처음 AI에 보내려 할 때 묻는 시트다. 동의와 `나중에`는 크기가 같다.
+struct AIConsentSheet: View {
+    let agreeTitle: String
     let agree: () -> Void
+    let later: () -> Void
+    @ScaledMetric(relativeTo: .subheadline) private var labelWidth: CGFloat = 64
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: FireflySpacing.content) {
+                koreanText("목표를 AI에 보내도 될까요?")
+                    .fireflyFont(.sheetTitle)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                row("보내는 것", "목표와 완료 조건, 답, 행동 기록, 보탠 정보(기한·현재 상태·막힌 점·시간·자료·새 정보)")
+                row("받는 곳", "Anthropic의 AI(Claude). Smallnext 서버를 거쳐요.")
+                row("쓰는 곳", "지금 할 작은 행동을 제안할 때")
+                koreanText("이름과 연락처 대신 익명 계정을 써요. 동의는 ‘목표’에서 언제든 철회할 수 있어요.")
+                    .fireflyFont(.secondary)
+                    .foregroundStyle(FireflyColor.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                PrivacyPolicyLink()
+                if !pinsButtons { buttons }
+            }
+            .padding(FireflySpacing.screenX)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if pinsButtons {
+                buttons
+                    .padding(.horizontal, FireflySpacing.screenX)
+                    .padding(.vertical, FireflySpacing.command)
+                    .background(FireflyColor.sheet)
+            }
+        }
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
+                             ? [.large] : [.fraction(0.65), .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    /// 접근성 글자 크기에서는 고정한 버튼이 내용을 가려서 본문과 함께 스크롤한다.
+    private var pinsButtons: Bool { !dynamicTypeSize.isAccessibilitySize }
+
+    /// 가로 화면에서는 두 버튼을 나란히 두어 스크롤하지 않아도 함께 보인다.
+    private var buttons: some View {
+        let layout = pinsButtons && verticalSizeClass == .compact
+            ? AnyLayout(HStackLayout(spacing: FireflySpacing.command))
+            : AnyLayout(VStackLayout(spacing: FireflySpacing.command))
+        return layout {
+            Button(action: agree) { koreanText(agreeTitle) }
+                .buttonStyle(FireflyButtonStyle(kind: .primary, height: FireflySpacing.barButton))
+                .accessibilityHint("목표와 자료를 Anthropic으로 보내는 데 동의해요.")
+            Button(action: later) {
+                // 동의 버튼의 이름이 두 줄이 돼도 높이가 같게 그 이름만큼 자리를 잡는다.
+                koreanText(agreeTitle).hidden().overlay { koreanText("나중에") }
+            }
+            .accessibilityLabel("나중에")
+            .buttonStyle(FireflyButtonStyle(kind: .outline, height: FireflySpacing.barButton))
+            .accessibilityHint("보내지 않고 돌아가요.")
+        }
+    }
+
+    private func row(_ label: String, _ value: String) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: FireflySpacing.command))
+        return layout {
+            koreanText(label)
+                .fireflyFont(.secondary)
+                .foregroundStyle(FireflyColor.inkSecondary)
+                .frame(minWidth: labelWidth, alignment: .leading)
+            koreanText(value)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 처리방침 주소가 없으면 아무것도 보이지 않는다.
+struct PrivacyPolicyLink: View {
+    var body: some View {
+        if let url = AIConsent.privacyPolicyURL() {
+            Link(destination: url) {
+                koreanText("개인정보 처리방침")
+                    .underline()
+                    .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+        }
+    }
+}
+
+/// `목표` 시트에서 여는 `AI와 내 정보` 화면의 내용이다. 제목은 화면이 보인다. 동의 여부와 관계없이 기록과 익명 계정을 지울 수 있다.
+struct AIInfoSection: View {
+    let consented: Bool
+    let withdraw: () -> Void
     /// 동의 없이도 기기의 목표와 기록을 지울 수 있게 한다.
     let deleteLocalData: () throws -> Void
     /// 서버에 익명 계정이 남아 있을 때만 있다.
     let deleteAccount: (() async throws -> Void)?
     let hasLocalData: Bool
+    /// 지우는 동안 시트를 닫지 않게 부모도 안다.
+    @Binding var deleting: Bool
     @State private var confirmingDeletion = false
-    @State private var deleting = false
     @State private var accountDeleted = false
     @State private var deletionMessage: String?
+    @AccessibilityFocusState private var statusFocused: Bool
     @AccessibilityFocusState private var deletionMessageFocused: Bool
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: FireflySpacing.content) {
-                Text("AI 제안 전송 동의").fireflyFont(.screenTitle).accessibilityAddTraits(.isHeader)
-                Text("작은 행동을 제안하려면 입력한 목표, 완료 조건, 자료 링크·발췌, 행동 기록과 답을 Smallnext 서버를 거쳐 Anthropic(Claude)으로 보냅니다.")
-                Text("요청에는 익명 계정이 함께 쓰입니다. 이름이나 연락처는 묻지 않습니다.")
-                Text("모든 행동 제안에 AI를 쓰므로 동의해야 시작할 수 있습니다. 동의 전에는 AI로 아무것도 보내지 않습니다. ‘목표’에서 언제든 동의를 철회할 수 있습니다.")
-                if let url = AIConsent.privacyPolicyURL() {
-                    Link(destination: url) {
-                        Text("개인정보 처리방침").frame(minHeight: FireflySpacing.touchMin).contentShape(Rectangle())
-                    }
-                }
-                Button("동의하고 계속", action: agree)
-                    .disabled(deleting)
-                    .buttonStyle(.fireflyPrimary)
-                    .accessibilityHint("목표와 자료를 Anthropic으로 보내는 데 동의합니다.")
-                if hasLocalData || hasAccount {
-                    Button(hasAccount ? "목표·기록과 익명 계정 삭제" : "이 기기의 목표와 기록 삭제", role: .destructive) {
-                        confirmingDeletion = true
-                    }
-                    .disabled(deleting)
-                    .buttonStyle(.fireflyDestructive)
-                }
-                if deleting { ProgressView("삭제하는 중") }
-                if let deletionMessage {
-                    Text(deletionMessage)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityFocused($deletionMessageFocused)
-                }
+        VStack(alignment: .leading, spacing: FireflySpacing.content) {
+            koreanText(consented
+                 ? "목표를 AI에 보내는 데 동의했어요"
+                 : "목표를 AI에 보내는 데 동의하지 않았어요")
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityFocused($statusFocused)
+            PrivacyPolicyLink()
+            if consented {
+                Button(role: .destructive) {
+                    withdraw()
+                    // 누른 버튼이 사라지므로 바뀐 상태 문장으로 초점을 옮긴다.
+                    DispatchQueue.main.async { statusFocused = true }
+                } label: { koreanText("AI 전송 동의 철회") }
+                .disabled(deleting)
+                .buttonStyle(.fireflyDestructive)
+                .accessibilityHint("이후 목표와 자료를 AI로 보내지 않아요. 적어 둔 목표와 기록은 그대로 있어요.")
             }
-            .padding(FireflySpacing.screenX)
-            .frame(maxWidth: FireflySpacing.contentMaxWidth, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            if hasLocalData || hasAccount {
+                Button(role: .destructive) {
+                    confirmingDeletion = true
+                } label: { koreanText(hasAccount ? "목표·기록과 익명 계정 삭제" : "이 기기의 목표와 기록 삭제") }
+                .disabled(deleting)
+                .buttonStyle(.fireflyDestructive)
+            }
+            if deleting { ProgressView("삭제하는 중") }
+            if let deletionMessage {
+                koreanText(deletionMessage)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityFocused($deletionMessageFocused)
+            }
         }
-        .background(FireflyColor.night)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            Color.clear.frame(height: 0).background(FireflyColor.night)
+        .task(id: deleting) {
+            // 삭제를 시작하면 초점을 옮기지 않고 알린다. 알림이 닫히는 동안의 안내는 VoiceOver가 놓칠 수 있어 닫힌 뒤에 읽는다.
+            // 그 전에 삭제가 끝나면 취소돼 결과 문구만 읽힌다.
+            guard deleting, (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+            AccessibilityNotification.Announcement("삭제하는 중").post()
         }
         .alert(hasAccount ? "목표·기록과 익명 계정을 삭제할까요?" : "이 기기의 목표와 기록을 삭제할까요?",
                isPresented: $confirmingDeletion) {

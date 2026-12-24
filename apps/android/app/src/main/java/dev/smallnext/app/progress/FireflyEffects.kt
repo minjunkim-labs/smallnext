@@ -32,10 +32,11 @@ import kotlin.math.sin
 /** 불티 층의 testTag다. 층은 터치를 받지 않고 접근성 트리에서 빠진다. */
 internal const val EMBERS = "embers"
 
-/** 불티가 출발하는 행동 글 자리와 도착하는 병 자리다. 화면 뿌리 기준 좌표다. */
+/** 불티가 출발하는 행동 글 자리와 도착하는 병 자리(화면 뿌리 기준 좌표), 실행 화면과 완료 연출의 병이 함께 쓰는 움직임 시계다. */
 internal class EffectAnchors {
     var text by mutableStateOf<Rect?>(null)
     var jar by mutableStateOf<Rect?>(null)
+    val jarMotion = JarMotion()
 }
 
 /**
@@ -159,9 +160,9 @@ internal fun WaitingFirefly(reduceMotion: Boolean, modifier: Modifier = Modifier
         LaunchedEffect(Unit) {
             var start = -1L
             // 화면 테스트는 무한 애니메이션 프레임을 멈춰 이 움직임을 기다리지 않는다.
-            while (seconds < WAIT_LIMIT_SECONDS) withInfiniteAnimationFrameNanos { frame ->
+            while (seconds < MOTION_LIMIT_SECONDS) withInfiniteAnimationFrameNanos { frame ->
                 if (start < 0) start = frame
-                seconds = min(WAIT_LIMIT_SECONDS, (frame - start) / 1e9)
+                seconds = min(MOTION_LIMIT_SECONDS, (frame - start) / 1e9)
             }
         }
     }
@@ -179,8 +180,8 @@ internal fun WaitingFirefly(reduceMotion: Boolean, modifier: Modifier = Modifier
 /** 모션 줄이기에서 `하나 끝났어요.`를 보이는 시간이다(DESIGN '약 1초 뒤 다음 행동'). */
 internal const val REDUCED_COMPLETION_MILLIS = 1000L
 
-/** AI 대기의 헤매는 움직임이 멈추는 때다(WCAG 2.2.2의 5초). */
-internal const val WAIT_LIMIT_SECONDS = 5.0
+/** AI 대기의 헤매는 움직임과 병 안 움직임이 멈추는 때다(WCAG 2.2.2의 5초). */
+internal const val MOTION_LIMIT_SECONDS = 5.0
 
 /**
  * 햅틱이다. 완료는 CONFIRM, 더 작게와 다음 행동 도착은 가벼운 CLOCK_TICK이다(DESIGN 햅틱 표).

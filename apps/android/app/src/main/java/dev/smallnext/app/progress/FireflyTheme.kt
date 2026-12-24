@@ -47,7 +47,9 @@ object FireflyColors {
 object FireflyShapes {
     val chip = RoundedCornerShape(8.dp)
     val button = RoundedCornerShape(14.dp)
-    val sheet = RoundedCornerShape(22.dp)
+    /** 하단 시트는 위쪽 모서리만 둥글다. */
+    val sheet = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+    val dialog = RoundedCornerShape(22.dp)
 }
 
 object FireflySpacing {
@@ -93,11 +95,13 @@ object FireflyType {
     private val bold = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold).koreanWords()
     // 행동 글은 줄 길이도 고르게 맞춘다.
     private val heading = LineBreak.Heading.copy(wordBreak = LineBreak.WordBreak.Phrase)
-    val action = bold.copy(fontSize = 28.sp, lineHeight = 38.sp, lineBreak = heading)
-    val actionQuiet = bold.copy(fontSize = 24.sp, lineHeight = 33.sp, lineBreak = heading)
+    val action = bold.copy(fontSize = 32.sp, lineHeight = 42.sp, lineBreak = heading)
+    val actionQuiet = bold.copy(fontSize = 28.sp, lineHeight = 38.sp, lineBreak = heading)
     val completion = bold.copy(fontSize = 26.sp, lineHeight = 36.sp)
-    val screenTitle = bold.copy(fontSize = 23.sp, lineHeight = 31.sp)
-    val sheetTitle = bold.copy(fontSize = 21.sp, lineHeight = 28.sp)
+    val screenTitle = bold.copy(fontSize = 28.sp, lineHeight = 37.sp)
+    val sheetTitle = bold.copy(fontSize = 24.sp, lineHeight = 32.sp)
+    /** 입력란·구역의 이름이다. */
+    val fieldLabel = bold.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
 }
 
 /**
@@ -141,7 +145,7 @@ private val fireflyTypography = Typography().let { base ->
     )
 }
 
-private val fireflyMaterialShapes = Shapes(small = FireflyShapes.chip, extraLarge = FireflyShapes.sheet)
+private val fireflyMaterialShapes = Shapes(small = FireflyShapes.chip, extraLarge = FireflyShapes.dialog)
 
 /** 밤 바탕이다. 입력란이 없는 화면에만 깐다. 가운데 위(약 38%)의 night-glow에서 가장자리 night-deep으로 퍼진다. */
 val nightGradient = object : ShaderBrush() {

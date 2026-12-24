@@ -72,10 +72,37 @@ extension GraphicsContext {
     }
 }
 
+/// 병 안 움직임의 시계다. 한 번에 5초만 흐르고 그 자리에 멈춘다. 다시 시작하면 멈춘 자리에서 이어져 반딧불이가 튀지 않는다(Android `JarMotion`과 같음).
+/// 실행 화면과 완료 연출의 병이 시계 하나를 함께 써서, 병이 바뀌어도 반딧불이가 보이던 자리에 있다.
+struct JarMotion {
+    static let limitSeconds = 5.0
+    private var elapsed = 0.0
+    private(set) var startedAt: Date?
+
+    func seconds(at date: Date) -> Double {
+        guard let startedAt else { return elapsed }
+        return elapsed + min(Self.limitSeconds, max(0, date.timeIntervalSince(startedAt)))
+    }
+
+    mutating func start(at date: Date) {
+        elapsed = seconds(at: date)
+        startedAt = date
+    }
+
+    /// `start`에 시작한 움직임을 끝낸다. 그사이 다른 병이 다시 시작했으면 그대로 둔다.
+    mutating func stop(startedAt start: Date) {
+        guard startedAt == start else { return }
+        elapsed += Self.limitSeconds
+        startedAt = nil
+    }
+}
+
 /// 선택한 목표의 완료 기록을 반딧불이로 담는 병이다. 장식이라 터치를 받지 않고 스크린리더가 건너뛴다.
-/// 보이는 수는 `jarCap`까지이고 병의 밝기는 완료 수와 관계없이 같다(가득 참 없음). 모션 줄이기면 움직이지 않는 점이다.
+/// 보이는 수는 `jarCap`까지이고 병의 밝기는 완료 수와 관계없이 같다(가득 참 없음).
+/// 반딧불이는 병이 새로 나타나거나 완료 수가 바뀐 뒤 5초 동안만 움직이고 그 자리에 멈춘다(WCAG 2.2.2). 모션 줄이기면 처음부터 움직이지 않는 점이다.
 struct FireflyJar: View {
     let completed: Int
+    @Binding var motion: JarMotion
     /// 새 목표의 빈 병이 어둠에서 떠오를지다. 완료 연출 화면의 병은 이미 보이던 병이라 떠오르지 않는다.
     var rise = true
     /// 상한을 넘긴 완료에서 병 안의 무리가 한 번 함께 반짝인다.
@@ -86,8 +113,10 @@ struct FireflyJar: View {
 
     var body: some View {
         let visible = min(max(completed, 0), FireflyMotion.jarCap)
-        TimelineView(.animation(paused: reduceMotion || visible == 0)) { timeline in
-            let seconds = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
+        // 상한을 넘긴 완료도 움직임을 다시 시작하도록 보이는 수가 아니라 완료 수로 본다. 움직이지 않는 병이면 nil이다.
+        let movingCount: Int? = reduceMotion || visible == 0 ? nil : completed
+        TimelineView(.animation(paused: movingCount == nil || motion.startedAt == nil)) { timeline in
+            let seconds = reduceMotion ? 0 : motion.seconds(at: timeline.date)
             Canvas { context, size in
                 let jar = CGRect(x: 0, y: 2, width: size.width, height: size.height - 2)
                 // 빛 번짐이 Canvas 밖으로 나가면 잘려서 네모 경계가 보인다.
@@ -108,6 +137,14 @@ struct FireflyJar: View {
         .onAppear {
             guard !appeared else { return }
             withAnimation(.easeOut(duration: FireflyMotion.emptyJarFade)) { appeared = true }
+        }
+        .task(id: movingCount) {
+            guard movingCount != nil else { return }
+            let start = Date()
+            motion.start(at: start)
+            // 병이 사라지거나 완료 수가 바뀌어 취소되면 새로 시작한 쪽이 이어받는다.
+            guard (try? await Task.sleep(for: .seconds(JarMotion.limitSeconds))) != nil else { return }
+            motion.stop(startedAt: start)
         }
         .task(id: sparkle) {
             guard sparkle, !reduceMotion else { return }
@@ -152,6 +189,46 @@ struct JarAboveLayout: Layout {
         } else {
             subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY), proposal: .zero)
             subviews[1].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: rest.height))
+        }
+    }
+}
+
+/// 예시 칩 줄이다. 폭이 모자라면 다음 줄로 넘긴다.
+struct WrapLayout: Layout {
+    var spacing = FireflySpacing.compact
+
+    /// 각 뷰의 자리(왼쪽 위 기준)와 전체 크기다.
+    static func frames(_ sizes: [CGSize], width: CGFloat, spacing: CGFloat) -> (frames: [CGRect], size: CGSize) {
+        var frames: [CGRect] = []
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, used: CGFloat = 0
+        for size in sizes {
+            // 놓을 때 받는 폭은 화면 배율로 반올림될 수 있어 반 포인트까지는 같은 줄로 본다.
+            if x > 0, x + size.width > width + 0.5 {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+            used = max(used, x + size.width)
+            rowHeight = max(rowHeight, size.height)
+            x += size.width + spacing
+        }
+        return (frames, CGSize(width: used, height: y + rowHeight))
+    }
+
+    private func frames(_ width: CGFloat, _ subviews: Subviews) -> (frames: [CGRect], size: CGSize) {
+        // 한 칩이 줄보다 넓으면 줄 폭에 맞춰 글을 접는다.
+        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width.isFinite ? width : nil, height: nil)) }
+        return Self.frames(sizes, width: width, spacing: spacing)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        frames(proposal.width ?? .infinity, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(bounds.width, subviews).frames) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
         }
     }
 }

@@ -506,16 +506,74 @@ final class ProgressFlowTests: XCTestCase {
     func testInvalidOptionalInputStaysInDraftWithoutRequestingProvider() async throws {
         let provider = ScriptedProvider([.goalSummary("정리를 마쳤다")])
         let flow = try makeFlow(provider, preparing: false)
-        for input in [GoalInput(statement: "정리", materialLinks: "file:///private/tmp/file"),
-                      GoalInput(statement: "정리", availableMinutes: "-3"),
-                      GoalInput(statement: "정리", availableMinutes: "abc")] {
+        let cases: [(GoalInput, [GoalContextField])] = [
+            (GoalInput(statement: "정리", materialLinks: "file:///private/tmp/file"), [.materialLinks]),
+            (GoalInput(statement: "정리", availableMinutes: "-3"), [.availableMinutes]),
+            (GoalInput(statement: "정리", materialLinks: "https://example.com", availableMinutes: "abc"), [.availableMinutes]),
+            (GoalInput(statement: "정리", materialLinks: "file:///private/tmp/file", availableMinutes: "0"), [.materialLinks, .availableMinutes]),
+        ]
+        for (input, invalid) in cases {
             try flow.updateGoalInput(input)
-            XCTAssertThrowsError(try flow.prepareGoal())
+            XCTAssertThrowsError(try flow.prepareGoal()) { error in
+                guard case ProgressFlowError.invalidGoalContext(let fields) = error else { return XCTFail("\(error)") }
+                XCTAssertEqual(fields, invalid)
+            }
             XCTAssertEqual(flow.goalInput, input)
             XCTAssertEqual(flow.screen, .goalInput)
         }
         let requests = await provider.requests
         XCTAssertTrue(requests.isEmpty)
+    }
+
+    // 저장한 목표의 맥락은 고칠 수 없다. 보낼 수 없는 길이는 목표로 저장하기 전에 막는다.
+    func testOversizedBlockerStaysInDraftWithoutStoringGoal() async throws {
+        let provider = ScriptedProvider([.goalSummary("정리를 마쳤다")])
+        let flow = try makeFlow(provider, preparing: false)
+        let limit = String(repeating: "가", count: 682) + "xx"
+        try await assertGoalInputRejected(GoalInput(statement: "정리", blocker: limit + "x"), .goalBlockerTooLong, flow, provider)
+
+        try flow.updateGoalInput(GoalInput(statement: "정리", blocker: " \(limit)\n"))
+        try flow.prepareGoal()
+        await flow.waitForSuggestion()
+        let requests = await provider.requests
+        XCTAssertEqual(requests.map(\.blocker), [limit])
+        XCTAssertEqual(flow.screen, .preparingGoal(question: nil, completionCriteria: "정리를 마쳤다", problem: nil))
+    }
+
+    func testOversizedGoalInputStaysInDraftWithoutStoringGoal() async throws {
+        let provider = ScriptedProvider([.goalSummary("정리를 마쳤다")])
+        let flow = try makeFlow(provider, preparing: false)
+        // 첫 목표의 준비 요청과 같은 본문에서 발췌만 늘려 24 KiB 경계를 만든다.
+        let base = SuggestionRequest(kind: .goalPreparation, goal: "정리", currentAction: nil, completedTasks: [],
+                                     context: GoalContext(materialExcerpt: "x"), stateKey: "1:0")
+        let room = 24 * 1024 - (try HTTPActionSuggestionProvider.requestBody(base).count) + 1
+        let limit = String(repeating: "x", count: room)
+        try await assertGoalInputRejected(GoalInput(statement: "정리", materialExcerpt: limit + "x"), .goalInputTooLong, flow, provider)
+        // 요청 본문 상한 32 KiB까지 넘는 붙여넣기도 같은 안내다.
+        try await assertGoalInputRejected(GoalInput(statement: "정리", materialExcerpt: String(repeating: "가", count: 12_000)), .goalInputTooLong, flow, provider)
+
+        try flow.updateGoalInput(GoalInput(statement: "정리", materialExcerpt: limit))
+        try flow.prepareGoal()
+        await flow.waitForSuggestion()
+        let requests = await provider.requests
+        XCTAssertEqual(try requests.map { try HTTPActionSuggestionProvider.requestBody($0).count }, [24 * 1024])
+        XCTAssertEqual(flow.screen, .preparingGoal(question: nil, completionCriteria: "정리를 마쳤다", problem: nil))
+    }
+
+    private func assertGoalInputRejected(
+        _ input: GoalInput, _ expected: ProgressFlowError, _ flow: ProgressFlow, _ provider: ScriptedProvider, line: UInt = #line
+    ) async throws {
+        try flow.updateGoalInput(input)
+        XCTAssertThrowsError(try flow.prepareGoal(), line: line) { XCTAssertEqual($0 as? ProgressFlowError, expected, line: line) }
+        XCTAssertEqual(flow.screen, .goalInput, line: line)
+        let reopened = try makeFlow(UnavailableSuggestionProvider(), preparing: false)
+        XCTAssertEqual(reopened.goalInput, input, line: line)
+        XCTAssertEqual(reopened.screen, .goalInput, line: line)
+        XCTAssertTrue(reopened.goals.isEmpty, line: line)
+        let stored = try await AppDatabase(path: path).writer.read { try Int.fetchOne($0, sql: "SELECT (SELECT COUNT(*) FROM goal) + (SELECT COUNT(*) FROM suggestion_request)") }
+        XCTAssertEqual(stored, 0, line: line)
+        let requests = await provider.requests
+        XCTAssertTrue(requests.isEmpty, line: line)
     }
 
     func testWhitespaceOnlyOptionalLinkIsTreatedAsEmpty() async throws {
