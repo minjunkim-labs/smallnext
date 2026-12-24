@@ -88,10 +88,11 @@ internal fun SuggestionButton(
     minHeight: Dp = FireflySpacing.touchMin,
     clickLabel: String? = null,
     @StringRes agree: Int = R.string.ai_consent_agree,
+    paused: Boolean = false,
     onClick: () -> Unit,
 ) {
     val gate = LocalConsentGate.current
-    CommandButton(title, enabled, prominent, minHeight, clickLabel = clickLabel) { gate.ask(agree, onClick) }
+    CommandButton(title, enabled, prominent, minHeight, clickLabel = clickLabel, paused = paused) { gate.ask(agree, onClick) }
     if (gate.declined) ConsentDeclined()
 }
 
@@ -348,6 +349,7 @@ internal fun DestructiveButton(
             .then(if (clickLabel != null) Modifier.semantics { this.onClick(label = clickLabel, action = null) } else Modifier),
         enabled,
         shape = FireflyShapes.button,
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        colors = outlineButtonColors(MaterialTheme.colorScheme.error),
+        border = outlineButtonBorder,
     ) { Text(stringResource(title), if (label != null) Modifier.clearAndSetSemantics {} else Modifier, textAlign = TextAlign.Center) }
 }

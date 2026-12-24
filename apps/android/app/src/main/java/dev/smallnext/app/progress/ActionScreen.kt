@@ -4,7 +4,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -152,13 +151,13 @@ internal fun ActionContent(
                 // 더 작게 연출이 도는 동안 본문 명령도 막대처럼 잠시 누를 수 없고 투명도 0.4로 보인다.
                 Column(Modifier.padding(top = 12.dp).alpha(if (commandsEnabled) 1f else .4f), Arrangement.spacedBy(12.dp)) {
                     dismissHint?.let { SmallerHintRow(it) }
-                    CommandButton(R.string.complete, commandsEnabled, colors = pausedButtonColors(), onClick = complete)
+                    CommandButton(R.string.complete, paused = !commandsEnabled, onClick = complete)
                     if (smallerStatus is SmallerStatus.Question) {
                         QuestionAnswer(smallerStatus.question, R.string.smaller_question_prompt, R.string.smaller_question_example, suggestionInput, flow, run, save)
                     } else {
-                        SmallerSection(smallerStatus, smaller, cancel, commandsEnabled)
+                        SmallerSection(smallerStatus, smaller, cancel, paused = !commandsEnabled)
                     }
-                    CommandButton(R.string.defer, commandsEnabled, prominent = false, onClick = defer)
+                    CommandButton(R.string.defer, prominent = false, paused = !commandsEnabled, onClick = defer)
                 }
             }
         }
@@ -357,26 +356,27 @@ internal fun ActionBar(
         if (gate.declined) ConsentDeclined()
         ReservingHeight({ SmallerLine(SmallerStatus.Waiting, {}, enabled = false) }) { if (dismissHint != null) SmallerHintRow(dismissHint) else SmallerLine(smallerStatus, cancel) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(complete, Modifier.weight(1.6f).heightIn(min = FireflySpacing.barButton), enabled, shape = FireflyShapes.button, colors = pausedButtonColors()) {
+            Button(complete, Modifier.weight(1.6f).heightIn(min = FireflySpacing.barButton), enabled, shape = FireflyShapes.button, colors = primaryButtonColors(paused = true)) {
                 Text(stringResource(R.string.complete))
             }
-            BarOutline(R.string.smaller, Modifier.weight(1f), enabled = enabled && smallerStatus != SmallerStatus.Waiting) { gate.ask(R.string.ai_consent_agree, smaller) }
-            BarOutline(R.string.defer, Modifier.weight(1f), enabled = enabled, onClick = defer)
+            BarOutline(R.string.smaller, Modifier.weight(1f), enabled = smallerStatus != SmallerStatus.Waiting, paused = !enabled) { gate.ask(R.string.ai_consent_agree, smaller) }
+            BarOutline(R.string.defer, Modifier.weight(1f), paused = !enabled, onClick = defer)
         }
     }
 }
 
 @Composable
-private fun BarOutline(@StringRes title: Int, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+private fun BarOutline(@StringRes title: Int, modifier: Modifier, enabled: Boolean = true, paused: Boolean = false, onClick: () -> Unit) {
     OutlinedButton(
         onClick,
         modifier.heightIn(min = FireflySpacing.barButton),
-        enabled,
+        enabled && !paused,
         shape = FireflyShapes.button,
-        border = BorderStroke(1.dp, FireflyColors.line),
+        colors = outlineButtonColors(paused = paused),
+        border = outlineButtonBorder,
         // 좁은 화면(320dp)에서도 글자가 잘리지 않게 좌우 여백을 줄인다. 모자라면 줄바꿈하고 버튼이 높아진다.
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-    ) { Text(stringResource(title), color = FireflyColors.ink, textAlign = TextAlign.Center) }
+    ) { Text(stringResource(title), textAlign = TextAlign.Center) }
 }
 
 /** 더 작게를 기다리는 동안의 진행 표시·문구·`취소`, 또는 실패 이유다. 상태가 없으면 비어 있다. */

@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -44,6 +45,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -55,7 +57,6 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -939,24 +940,24 @@ internal fun SmallerSection(
     status: SmallerStatus?,
     smaller: () -> Unit,
     cancel: () -> Unit,
-    enabled: Boolean = true,
+    paused: Boolean = false,
     minHeight: Dp = FireflySpacing.touchMin,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.commandGap)) {
         when (status) {
-            null -> SuggestionButton(R.string.smaller, enabled, prominent = false, minHeight = minHeight, onClick = smaller)
+            null -> SuggestionButton(R.string.smaller, prominent = false, minHeight = minHeight, paused = paused, onClick = smaller)
             SmallerStatus.Waiting -> {
                 val message = stringResource(R.string.preparing_smaller)
                 Row(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(FireflySpacing.commandGap), Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(FireflySpacing.progressSize))
                     Text(message, style = MaterialTheme.typography.bodyLarge)
                 }
-                CommandButton(R.string.cancel, enabled, prominent = false, minHeight = minHeight, onClick = cancel)
+                CommandButton(R.string.cancel, prominent = false, minHeight = minHeight, paused = paused, onClick = cancel)
             }
             is SmallerStatus.Question -> Unit
             is SmallerStatus.Problem -> {
                 Text(problemDetail(LocalResources.current, status.problem, LocalConsentGate.current.missing), style = MaterialTheme.typography.bodyLarge)
-                SuggestionButton(R.string.smaller, enabled, prominent = false, minHeight = minHeight, onClick = smaller)
+                SuggestionButton(R.string.smaller, prominent = false, minHeight = minHeight, paused = paused, onClick = smaller)
             }
         }
     }
@@ -1439,7 +1440,8 @@ internal fun LabeledField(
         state,
         Modifier.fillMaxWidth().then(modifier).then(if (labelShown) Modifier else Modifier.fieldName(label)).semantics { if (problem != null) error(problem) },
         labelPosition = TextFieldLabelPosition.Above(),
-        label = if (labelShown) ({ Text(label, style = FireflyType.fieldLabel, color = if (problem == null) FireflyColors.inkSecondary else Color.Unspecified) }) else null,
+        // Material은 위에 둔 레이블을 4dp 들여 쓴다. 입력란의 왼쪽 끝에 맞춘다.
+        label = if (labelShown) ({ Text(label, Modifier.offset(x = (-4).dp), style = FireflyType.fieldLabel, color = if (problem == null) FireflyColors.inkSecondary else Color.Unspecified) }) else null,
         placeholder = placeholder?.let { { Text(it, Modifier.clearAndSetSemantics {}) } },
         trailingIcon = trailingIcon,
         // 같은 문장은 입력란의 오류로 읽힌다. 두 번 읽히지 않게 보이는 글자는 접근성 트리에서 뺀다.
@@ -1687,17 +1689,25 @@ internal fun StorageFailure() {
     Text(stringResource(R.string.storage_failed), style = MaterialTheme.typography.bodyLarge)
 }
 
-/** 꽉 찬 버튼의 색이다. 누를 수 없으면 투명도 대신 칩 바탕과 보조 글자색으로 보인다(대비 6.8:1). */
+/**
+ * 꽉 찬 버튼의 색이다. 누를 수 없으면 투명도 대신 칩 바탕과 보조 글자색으로 보인다(대비 6.8:1).
+ * 연출 동안 잠시 멈춘 버튼([paused])은 바깥에서 투명도 0.4로 흐리게 하므로 평소 색 그대로 둔다.
+ */
 @Composable
-internal fun primaryButtonColors() =
-    ButtonDefaults.buttonColors(disabledContainerColor = FireflyColors.chip, disabledContentColor = FireflyColors.inkSecondary)
+internal fun primaryButtonColors(paused: Boolean = false) = ButtonDefaults.buttonColors(
+    disabledContainerColor = if (paused) FireflyColors.firefly else FireflyColors.chip,
+    disabledContentColor = if (paused) FireflyColors.onFirefly else FireflyColors.inkSecondary,
+)
 
-/** 연출 동안 잠시 멈춘 `완료`의 색이다. 바깥에서 투명도 0.4로 흐리게 하므로 색은 바꾸지 않는다. */
+/** 윤곽 버튼의 색이다. 누를 수 없으면 투명도 대신 보조 글자색으로 보인다. 테두리는 그대로다. [paused]는 [primaryButtonColors]와 같다. */
 @Composable
-internal fun pausedButtonColors() =
-    ButtonDefaults.buttonColors(disabledContainerColor = FireflyColors.firefly, disabledContentColor = FireflyColors.onFirefly)
+internal fun outlineButtonColors(content: Color = FireflyColors.ink, paused: Boolean = false) =
+    ButtonDefaults.outlinedButtonColors(contentColor = content, disabledContentColor = if (paused) content else FireflyColors.inkSecondary)
 
-/** [label]을 주면 TalkBack은 보이는 글자 대신 [label]을 읽는다. [clickLabel]은 TalkBack이 누를 때 일어날 일로 읽는 동작 레이블이다. */
+/** 윤곽 버튼의 테두리다. 누를 수 없어도 흐려지지 않는다. */
+internal val outlineButtonBorder = BorderStroke(1.dp, FireflyColors.line)
+
+/** [label]을 주면 TalkBack은 보이는 글자 대신 [label]을 읽는다. [clickLabel]은 TalkBack이 누를 때 일어날 일로 읽는 동작 레이블이다. [paused]면 연출 동안 평소 색 그대로 누를 수만 없다. */
 @Composable
 internal fun CommandButton(
     @StringRes title: Int,
@@ -1706,7 +1716,7 @@ internal fun CommandButton(
     minHeight: Dp = FireflySpacing.touchMin,
     label: String? = null,
     clickLabel: String? = null,
-    colors: ButtonColors = primaryButtonColors(),
+    paused: Boolean = false,
     onClick: () -> Unit,
 ) {
     val modifier = Modifier.fillMaxWidth().heightIn(min = minHeight)
@@ -1715,11 +1725,11 @@ internal fun CommandButton(
         .then(if (clickLabel != null) Modifier.semantics { this.onClick(label = clickLabel, action = null) } else Modifier)
     val text = @Composable { Text(stringResource(title), if (label != null) Modifier.clearAndSetSemantics {} else Modifier, textAlign = TextAlign.Center) }
     if (prominent) {
-        Button(onClick, modifier, enabled, shape = FireflyShapes.button, colors = colors) { text() }
+        Button(onClick, modifier, enabled && !paused, shape = FireflyShapes.button, colors = primaryButtonColors(paused)) { text() }
     } else {
         OutlinedButton(
-            onClick, modifier, enabled, shape = FireflyShapes.button,
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+            onClick, modifier, enabled && !paused, shape = FireflyShapes.button,
+            colors = outlineButtonColors(paused = paused), border = outlineButtonBorder,
         ) { text() }
     }
 }
