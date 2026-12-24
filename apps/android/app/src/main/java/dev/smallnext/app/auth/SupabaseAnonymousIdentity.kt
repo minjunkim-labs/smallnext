@@ -9,7 +9,9 @@ import io.github.jan.supabase.auth.SignOutScope
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.exception.AuthErrorCode
 import io.github.jan.supabase.auth.exception.AuthRestException
+import io.github.jan.supabase.auth.exception.AuthSessionMissingException
 import io.github.jan.supabase.auth.exception.NoSessionFoundException
+import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.auth.user.UserSession
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.exceptions.HttpRequestException
@@ -26,8 +28,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 
@@ -43,7 +47,7 @@ interface SessionStore {
 
 /** SDK 기본 저장소 대신 앱이 주입한 [SessionStore]에 세션을 둔다. */
 internal class StoreSessionManager(private val store: SessionStore) : SessionManager {
-    /** 로컬 로그아웃 중에만 true다. */
+    /** 로컬 로그아웃과 없어진 계정의 세션을 버리는 동안에만 true다. */
     @Volatile var deleteAllowed = false
 
     override suspend fun saveSession(session: UserSession) = store.write(encode(session))
@@ -51,8 +55,8 @@ internal class StoreSessionManager(private val store: SessionStore) : SessionMan
     override suspend fun loadSession(): UserSession = store.read()?.let(::decode) ?: throw NoSessionFoundException()
 
     /**
-     * SDK는 갱신 거부(`session_not_found`)에도 세션을 지운다. 그러면 다음 요청이 새 계정을 만든다.
-     * 그래서 로컬 로그아웃이 아닌 삭제는 무시한다. 저장한 세션이 남아 다음 요청도 갱신만 시도한다.
+     * SDK는 어느 요청이든 `session_not_found`로 거절되면 다른 코루틴에서 세션을 지운다. 계정 삭제나 신고 중에도 그렇다.
+     * 언제 지울지는 [SupabaseAnonymousIdentity]만 정한다. 그래서 [deleteAllowed]가 아닌 삭제는 무시한다.
      */
     override suspend fun deleteSession() {
         if (deleteAllowed) store.delete()
@@ -230,14 +234,21 @@ class SupabaseAnonymousIdentity internal constructor(
         if (auth.currentSessionOrNull() == null) {
             // 저장한 값이 있는데 SDK가 읽지 못했으면 다른 계정을 만들지 않는다.
             if (stored != null) throw SuggestionException(SuggestionFailure.UNAVAILABLE)
-            // 가입 응답을 받은 뒤에는 저장 실패를 되돌릴 수 없다. 키를 쓸 수 없으면 가입하지 않는다.
-            store.prepare()
-            // 닫기·실패는 예외로 끝나 가입 요청을 보내지 않는다.
-            auth.signInAnonymously(captchaToken = captchaToken?.invoke())
+            signUp()
         }
         if (auth.currentUserOrNull()?.isAnonymous != true) throw SuggestionException(SuggestionFailure.REJECTED)
         val current = auth.currentSessionOrNull() ?: throw SuggestionException(SuggestionFailure.UNAVAILABLE)
-        if (current.expiresAt - Clock.System.now() < REFRESH_MARGIN) auth.refreshCurrentSession()
+        if (current.expiresAt - Clock.System.now() < REFRESH_MARGIN) {
+            try {
+                auth.refreshCurrentSession()
+            } catch (error: AuthRestException) {
+                // 서버는 180일 동안 쓰지 않은 익명 계정을 지운다. 그 세션은 다시 쓸 수 없으므로 새로 가입한다.
+                // 연결 실패, 5xx, 횟수 제한, 그 밖의 거절에서는 세션을 남기고 가입하지 않는다.
+                if (error.errorCode !in SESSION_GONE) throw error
+                dropGoneSession(error)
+                signUp()
+            }
+        }
         if (auth.currentUserOrNull()?.isAnonymous != true) throw SuggestionException(SuggestionFailure.REJECTED)
         val session = auth.currentSessionOrNull() ?: throw SuggestionException(SuggestionFailure.UNAVAILABLE)
         // 저장에 실패했거나 바뀐 세션의 토큰은 돌려주지 않는다.
@@ -246,8 +257,37 @@ class SupabaseAnonymousIdentity internal constructor(
         return session.accessToken
     }
 
+    private suspend fun signUp() {
+        // 가입 응답을 받은 뒤에는 저장 실패를 되돌릴 수 없다. 키를 쓸 수 없으면 가입하지 않는다.
+        store.prepare()
+        // 닫기·실패는 예외로 끝나 가입 요청을 보내지 않는다.
+        auth.signInAnonymously(captchaToken = captchaToken?.invoke())
+    }
+
+    private suspend fun dropGoneSession(error: AuthRestException) {
+        // SDK는 `session_not_found`에서 메모리의 세션을 따로 지운다. 먼저 기다려 새로 가입한 세션이 지워지지 않게 한다.
+        if (error is AuthSessionMissingException) {
+            withTimeoutOrNull(SDK_CLEAR_TIMEOUT) { auth.sessionStatus.first { it is SessionStatus.NotAuthenticated } }
+        }
+        sessions.deleteAllowed = true
+        try {
+            auth.clearSession()
+        } finally {
+            sessions.deleteAllowed = false
+        }
+        // 지우지 못했으면 가입하지 않는다.
+        if (store.read() != null) throw SuggestionException(SuggestionFailure.UNAVAILABLE)
+    }
+
     companion object {
         private val REFRESH_MARGIN = 60.seconds
+        private val SDK_CLEAR_TIMEOUT = 5.seconds
+
+        /**
+         * 갱신이 이 코드로 거절되면 서버에 그 계정이나 세션이 없다. 계정을 지우면 세션과 refresh token도 함께 지워지므로 Auth는 `refresh_token_not_found`로 답한다.
+         * `session_expired`, `refresh_token_already_used`, `user_banned`는 계정이 남아 있으므로 넣지 않는다.
+         */
+        private val SESSION_GONE = setOf(AuthErrorCode.RefreshTokenNotFound, AuthErrorCode.SessionNotFound, AuthErrorCode.UserNotFound)
 
         /** [projectUrl]과 [publishableKey]는 [dev.smallnext.app.progress.ServerAI]가 검증한 값이다. */
         fun create(
