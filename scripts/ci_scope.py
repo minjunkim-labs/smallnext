@@ -24,16 +24,40 @@ SCOPED_FILES = {
     "scripts/check_repository.py": (),
     "scripts/review_context.py": (),
     "scripts/review_failure.py": (),
-    "scripts/test_review_failure.py": (),
     "scripts/review_report.py": (),
-    "scripts/test_review_report.py": (),
     "scripts/check_api_spec.py": ("api",),
+    # The Rust contract test and this script replay one fixture.
+    "scripts/oauth_quality.py": ("api",),
     "scripts/ios_simulator.py": ("ios",),
+    "scripts/check_ios.sh": ("ios",),
+    "scripts/gradle_retry.sh": ("android",),
+    # The iOS job runs apps/ios/scripts/test-turnstile-page.cjs against this file.
+    "infra/production/captcha/bridge.js": ("container", "ios"),
+    ".mise.toml": (),
+    "mise.lock": (),
     "rust-toolchain.toml": ("api", "container"),
     "Makefile": PROJECTS,
     ".dockerignore": ("container",),
     ".env.example": ("container",),
+    # `make api-image-check` runs or bundles these through check_production_compose.py.
+    **dict.fromkeys((
+        "scripts/check_production_compose.py", "scripts/check_production_purge.py",
+        "scripts/deploy_production.py", "scripts/prepare_production.py", "scripts/backup_ai_budget.py",
+        "scripts/draft_release.py", "scripts/trusted_ci.py",
+    ), ("container",)),
+    # No project job reads these: automation with its own trigger, and tools a person runs.
+    **dict.fromkeys((
+        ".github/workflows/claude-review.yml", ".github/workflows/draft-release.yml",
+        ".github/workflows/enqueue.yml", ".github/workflows/merge-queue-dequeued.yml",
+        ".github/workflows/rerun-unacquired.yml", ".github/workflows/trusted-aggregation.yml",
+        "scripts/app_drive.py", "scripts/human_review.py", "scripts/launch_evaluation.py",
+        "scripts/oauth_bridge.py", "scripts/prepare_beta_accounts.sh", "scripts/rejudge_oauth_quality.py",
+        "scripts/rerun_unacquired.py", "scripts/screen_evaluation.py", "scripts/screen_observer.py",
+        "scripts/supplemental_evaluation.py", "scripts/supplemental_review.py",
+    ), ()),
 }
+# Repository hygiene checks these on every run; no project job reads them. SCOPED_FILES wins.
+HYGIENE_PREFIXES = (".agents/", ".baseline/", ".claude/", ".github/ISSUE_TEMPLATE/", "scripts/test_")
 
 
 # App-hosted simulator tests check the bundle, Info.plist and Firebase setup; SmallnextCore logic runs in swift test.
@@ -96,6 +120,8 @@ def select(paths):
             continue
         if path in SCOPED_FILES:
             projects = SCOPED_FILES[path]
+        elif path.startswith(HYGIENE_PREFIXES):
+            projects = ()
         elif path.startswith((".github/workflows/", ".github/actions/", "scripts/", "contracts/")):
             projects = PROJECTS
         elif path.startswith("services/api/"):

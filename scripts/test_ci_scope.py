@@ -81,8 +81,52 @@ class ScopeTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assert_selected([path])
 
-    def test_unknown_script_still_checks_all_projects(self):
-        self.assertEqual(self.selected(["scripts/new-check.py"]), ALL)
+    def test_unknown_paths_still_check_all_projects(self):
+        for path in ["scripts/new-check.py", "scripts/new_tool.sh", ".github/actions/new/action.yml",
+                     ".new-tool/config.json", "new-root-file", "config/new.json"]:
+            with self.subTest(path=path):
+                self.assertEqual(self.selected([path]), ALL)
+
+    def test_ios_inputs_select_ios(self):
+        for path in ["apps/ios/Smallnext.xcodeproj/project.pbxproj", "apps/ios/scripts/test-turnstile-page.cjs",
+                     "infra/production/captcha/bridge.js", "config/feature-flags.json",
+                     "contracts/fixtures/insufficient-info.json", ".ci/toolchains.json", "Makefile",
+                     "scripts/check_ios.sh", "scripts/environment.py", "scripts/ios_simulator.py",
+                     "scripts/ci_scope.py", "scripts/ci_gate.py", ".github/workflows/project-checks.yml",
+                     ".github/workflows/ios-checks.yml", ".gitattributes"]:
+            with self.subTest(path=path):
+                self.assertTrue(self.selected([path])["ios"])
+
+    def test_codeql_workflow_analyzes_every_language_on_its_own_pr(self):
+        self.assertEqual(self.selected([".github/workflows/codeql.yml"]), ALL)
+
+    def test_api_change_with_account_wizard_does_not_wait_for_ios(self):
+        # File list of #607.
+        self.assert_selected([
+            ".env.example", "THIRD_PARTY_NOTICES.md", "docs/PRODUCTION.md", "docs/SERVER_AI.md",
+            "scripts/prepare_beta_accounts.sh", "services/api/Cargo.lock", "services/api/Cargo.toml",
+            "services/api/src/main.rs", "services/api/src/user_ai/admission.rs",
+            "services/api/src/user_ai/auth.rs", "services/api/src/user_ai/mod.rs",
+            "services/api/src/user_ai/provider.rs", "services/api/src/user_ai/tests.rs",
+            "services/api/tests/user_ai_config.rs",
+        ], api=True, container=True)
+
+    def test_repository_tooling_does_not_build_apps(self):
+        for path in [".baseline/baseline.py", ".claude/settings.json", ".claude/hooks/check.py", "mise.lock",
+                     ".github/workflows/enqueue.yml", ".github/workflows/claude-review.yml",
+                     ".github/workflows/merge-queue-dequeued.yml", "scripts/test_environment.py"]:
+            with self.subTest(path=path):
+                self.assert_selected([path])
+
+    def test_production_scripts_still_run_the_container_check(self):
+        for name in ["check_production_compose", "check_production_purge", "deploy_production",
+                     "prepare_production", "backup_ai_budget", "draft_release", "trusted_ci"]:
+            with self.subTest(name=name):
+                self.assert_selected([f"scripts/{name}.py"], container=True)
+
+    def test_single_project_scripts_select_their_project(self):
+        self.assert_selected(["scripts/oauth_quality.py"], api=True)
+        self.assert_selected(["scripts/gradle_retry.sh"], android=True)
 
     def test_mixed_maintenance_and_app_changes_still_check_the_app(self):
         self.assert_selected(["scripts/review_context.py", "apps/ios/Sources/AppDatabase.swift"], ios=True)
