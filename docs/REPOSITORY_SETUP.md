@@ -64,7 +64,7 @@ Swift는 제품 빌드와 다른 분석 전용 환경에서 분석한다([#142](
 | PR의 회귀·플래그·보안 검토와 댓글 | Claude. 수동 호출만. main 대상 PR에 `ai:review` 라벨 지정 또는 리뷰 댓글 작성. Draft와 fork는 제외 |
 | 코드 리뷰와 보안 리뷰 | `code-review`, 소유자 병합 PR은 새 컨텍스트의 보안 리뷰 추가([POLICY §3](https://github.com/minjunkim-labs/repo-baseline/blob/main/POLICY.md)). Codex는 작성 도구나 리뷰어로 쓰지 않는다 |
 | 제품 결정·계정 연결·기기 확인 | 사람. AI는 검토안을 제시하고 승인된 구현을 수행 |
-| 병합 | [병합 조건](WORKFLOW.md#병합-조건)을 충족하면 사람만. 에이전트·리뷰 봇은 병합하지 않음 |
+| 병합 | [병합 조건](WORKFLOW.md#병합-조건)을 충족하면 소유자 병합 PR은 사람만. 자동 병합 PR은 에이전트가 `enqueue`로 큐에 넣는다. 리뷰 봇은 병합하지 않음 |
 
 Claude 검토는 댓글 첫 줄에 `@claude review` 또는 `@claude security review`를 씁니다. Issue·PR 생성과 push는 Claude를 실행하지 않습니다.
 `ai:review` 라벨을 제거한 후 다시 지정해도 재검토합니다. `ai:skip` 항목은 Claude가 검토하지 않습니다.
