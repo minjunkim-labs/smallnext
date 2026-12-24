@@ -59,11 +59,20 @@ async fn ready(State(state): State<AppState>) -> (StatusCode, Json<HealthRespons
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Smallnext API", version = "0.1.0"),
-    paths(health, ready, user_ai::suggest, user_ai::delete_account),
+    paths(
+        health,
+        ready,
+        user_ai::suggest,
+        user_ai::reports::report_suggestion,
+        user_ai::delete_account
+    ),
     components(schemas(
         HealthResponse,
         user_ai::SuggestionRequest,
         user_ai::SuggestionResponse,
+        user_ai::reports::SuggestionReport,
+        user_ai::reports::ReportKind,
+        user_ai::reports::ReportReason,
         suggestion::AiInput,
         suggestion::Proposal,
         suggestion::ProposalStatus,

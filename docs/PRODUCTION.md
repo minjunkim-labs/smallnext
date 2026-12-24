@@ -133,7 +133,7 @@ docker image rm smallnext-api:ci
 `PREVIOUS_DIGEST_SUFFIX`는 앞에서 확인한 기존 이미지 digest로 바꾼다. 보관 태그가 충돌하면 다른 새 이름을 사용한다.
 `--force`를 사용하지 않는다. 보관을 확인한 뒤 같은 배포 명령을 다시 실행한다.
 
-기동 뒤 `/health` 200, `/ready` 200, `POST /v1/suggestions`·`DELETE /v1/account` 404를 확인한다.
+기동 뒤 `/health` 200, `/ready` 200, `POST /v1/suggestions`·`POST /v1/suggestion-reports`·`DELETE /v1/account` 404를 확인한다.
 성공 출력에는 응답 코드만 남긴다. HTTP 본문·인증 토큰·환경 값은 출력하지 않는다.
 실패하면 서버의 상태를 확인한다. 스크립트는 운영 DB나 데이터를 자동으로 되돌리지 않는다.
 
@@ -174,6 +174,19 @@ docker compose --env-file infra/production/.env.production --env-file infra/prod
 지표를 기록할 때 기간·배포 이미지 source SHA·서버 지역·모델/effort·표본 수를 함께 남긴다.
 인증 실패·예산 차단·동시 요청·처리 용량 초과는 API 컨테이너 로그의 `AI request rejected: <사유>` 고정 문구로 센다. 로그에는 UID·토큰·본문이 없다.
 로그는 10 MB × 5로 회전한다. 대량 요청이 오면 오래된 거부 로그가 밀려나 건수가 줄어든다. 매일 같은 시각에 세어 기록한다.
+
+## 제안 신고를 읽는다
+
+보관 중인 신고를 최근 것부터 JSON 배열로 출력한다. 각 항목은 신고한 UTC 날짜·제안 종류·이유·제안 글이다.
+
+```sh
+docker compose --env-file infra/production/.env.production --env-file infra/production/.env.image \
+  -f infra/production/compose.yaml run --rm --no-deps --pull never -T \
+  api list-suggestion-reports
+```
+
+제안 글에는 사용자의 목표 표현이 들어 있을 수 있다. 출력을 Issue·로그·저장소에 붙이지 않는다. 신고는 90일 뒤 자동으로 지워진다.
+고쳐야 할 문제는 신고 글 대신 유형만 Issue에 적는다.
 
 ## 6. 확인 결과와 미확인 범위를 기록한다
 

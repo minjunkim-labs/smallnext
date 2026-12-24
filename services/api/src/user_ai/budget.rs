@@ -247,5 +247,5 @@ pub async fn purge_expired(pool: &PgPool) -> Result<(), sqlx::Error> {
     )
     .execute(pool)
     .await?;
-    Ok(())
+    super::reports::purge_expired(pool).await
 }

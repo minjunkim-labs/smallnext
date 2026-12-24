@@ -4,6 +4,7 @@ mod auth;
 pub mod budget;
 pub mod metrics;
 pub(crate) mod provider;
+pub mod reports;
 use crate::suggestion::{AiInput, Disposition, Proposal, validate_input};
 use axum::{
     Router,
@@ -70,6 +71,7 @@ pub(crate) struct Server {
     config: Config,
     database: PgPool,
     admission: admission::Admission,
+    reports: reports::DailyReports,
 }
 
 impl Config {
@@ -156,6 +158,7 @@ pub fn router(config: Option<Config>, database: PgPool) -> Router {
     };
     routes(Arc::new(Server {
         admission: admission::Admission::new(config.slot_wait),
+        reports: reports::DailyReports::default(),
         config,
         database,
     }))
@@ -164,6 +167,7 @@ pub fn router(config: Option<Config>, database: PgPool) -> Router {
 fn routes(server: Arc<Server>) -> Router {
     Router::new()
         .route("/v1/suggestions", post(suggest))
+        .route("/v1/suggestion-reports", post(reports::report_suggestion))
         .route("/v1/account", delete(delete_account))
         .layer(DefaultBodyLimit::max(32 * 1024))
         .with_state(server)

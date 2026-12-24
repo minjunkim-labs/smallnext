@@ -15,6 +15,8 @@ use std::sync::{
 };
 use tower::ServiceExt;
 
+mod reports;
+
 #[derive(Default)]
 struct Remote {
     calls: Mutex<Vec<serde_json::Value>>,
@@ -2029,6 +2031,7 @@ async fn full_slots_wait_then_run_or_refuse_and_a_disconnected_waiter_reserves_n
     fixture.config.slot_wait = std::time::Duration::from_secs(30);
     let server = Arc::new(super::Server {
         admission: super::admission::Admission::new(fixture.config.slot_wait),
+        reports: super::reports::DailyReports::default(),
         config: fixture.config.clone(),
         database: fixture.database.clone(),
     });
