@@ -36,8 +36,8 @@ THEME_TYPES = {
 }
 # App icon colors live in the icon assets, not in the theme files.
 TOKENS_OUTSIDE_THEMES = {"icon-ground", "icon-firefly"}
-# These typography tokens use the system size, so they may have no fontSize to compare.
-SYSTEM_SIZE_TYPOGRAPHY = {"body", "label"}
+# These typography tokens use the system size, so they may have no fontSize to compare (meta comes with #611).
+SYSTEM_SIZE_TYPOGRAPHY = {"body", "label", "meta"}
 NUMBER = r"(\d+(?:\.\d+)?)"
 
 
