@@ -20,5 +20,6 @@ async fn purge() -> Result<(), Box<dyn std::error::Error>> {
         .connect(&std::env::var("DATABASE_URL")?)
         .await?;
     smallnext_api::user_ai::budget::purge_expired(&pool).await?;
+    smallnext_api::user_ai::budget::purge_unused_accounts(&pool).await?;
     Ok(())
 }

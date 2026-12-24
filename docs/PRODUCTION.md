@@ -67,12 +67,12 @@ SSH 접근과 파일 전송 권한은 로컬 운영 계정에서만 사용한다
 1. 서버에 `/opt/smallnext/infra/production`을 만든다.
 2. 보호한 파일 전송 경로로 세 환경 파일을 같은 서버 경로에 배치한다. 운영 계정 소유와 권한 `0600`을 유지한다.
 3. 공식 CA를 `tls/supabase-ca.crt`로 배치한다. DB URL에 `sslmode=verify-full&sslrootcert=/etc/smallnext/tls/supabase-ca.crt`를 지정한다. 서버 비밀번호를 앱에 넣지 않는다.
-4. 운영용 LOGIN 역할·마이그레이션 권한·실행 권한을 #164 전에 사람이 검토한다. 관리용 DB 연결의 성공은 이 승인을 대신하지 않는다. 마이그레이션 0007의 owner는 `auth.users` 행 삭제 권한이 필요하다.
+4. 운영용 LOGIN 역할·마이그레이션 권한·실행 권한을 #164 전에 사람이 검토한다. 관리용 DB 연결의 성공은 이 승인을 대신하지 않는다. 마이그레이션 0007과 0010의 owner는 `auth.users` 행 삭제 권한이 필요하다. 0010의 owner는 `auth.users`·`auth.sessions` 조회 권한과 RLS 우회(`BYPASSRLS`)도 필요하다.
 5. DNS A/AAAA가 이 서버를 가리키는지 확인한다. Caddy가 80/443으로 인증서를 발급할 수 있게 한다.
 
 마이그레이션 0004는 앱 테이블의 RLS를 켜고 client 역할의 테이블 접근과 인증 함수 실행을 차단한다.
 마이그레이션 0005는 `smallnext_api`와 `smallnext_backup` NOLOGIN capability를 만든다.
-runtime은 예산·사용 횟수·익명 운영 지표 CRUD와 `smallnext_session_active`·`smallnext_delete_anonymous_user` 실행만 허용한다. 뒤의 함수는 owner 권한으로 익명 Auth 계정을 지운다. backup은 예산의 명시한 네 열만 읽는다.
+runtime은 예산·사용 횟수·익명 운영 지표 CRUD와 `smallnext_session_active`·`smallnext_delete_anonymous_user`·`smallnext_purge_unused_anonymous_users` 실행만 허용한다. 뒤의 두 함수는 owner 권한으로 익명 Auth 계정을 지운다. backup은 예산의 명시한 네 열만 읽는다.
 별도 LOGIN에는 해당 capability만 부여한다. owner·BYPASSRLS·앱 schema CREATE 권한을 부여하지 않는다.
 API는 `API_AUTO_MIGRATE=0`으로 실행한다. 배포 스크립트가 별도 migrate 서비스로 먼저 마이그레이션한다.
 Firebase 서비스 계정과 credential JSON mount는 사용하지 않는다.
@@ -154,9 +154,9 @@ sudo journalctl -u smallnext-purge-ai-budget.service --no-pager -n 20
 
 정의 파일은 승인한 저장소 checkout에서 가져온다. 실제 등록과 수동 실행 결과는 사람이 #164에 기록한다.
 timer는 매월 1일 `00:01 UTC`에 실행한다. `Persistent=true`가 중단 중 놓친 실행을 다음 활성화 때 처리한다.
-서비스는 기존 Compose `api`를 일회 실행한다. API 프로세스가 정지해 있어도 DB에 연결해 지난 UTC 월의 합계만 삭제한다.
+서비스는 기존 Compose `api`를 일회 실행한다. API 프로세스가 정지해 있어도 DB에 연결해 지난 UTC 월의 합계, 기한이 지난 운영 기록, 180일 동안 쓰지 않은 익명 계정을 삭제한다.
 성공·실패는 호스트 journal의 고정 문구로 확인한다. 인증·제공사 호출은 없다.
-API의 시작·매분 삭제도 유지한다. 일정 등록만으로 실제 삭제 성공을 판정하지 않는다.
+API의 시작·매분 삭제와 익명 계정의 1시간 간격 삭제도 유지한다. 일정 등록만으로 실제 삭제 성공을 판정하지 않는다.
 
 ## 운영 지표를 조회한다
 
@@ -410,7 +410,7 @@ Caddy는 `/privacy/`, `/support/`, `/delete-account/`에서 정적 페이지를 
    ```
 
 2. 후보가 정확히 하나일 때만 `SELECT smallnext_delete_anonymous_user('<id>');`를 실행하고 `true`를 확인한다. 세션도 함께 지워진다. 그 계정의 일일 사용 횟수는 최대 31일 뒤 자동으로 지워진다.
-3. 후보가 없거나 둘 이상이면 지우지 않는다. 날짜를 한 번 더 묻고, 그래도 좁혀지지 않으면 찾지 못했다고 답장한다.
+3. 후보가 없거나 둘 이상이면 지우지 않는다. 날짜를 한 번 더 묻고, 그래도 좁혀지지 않으면 찾지 못했다고 답장한다. 찾지 못한 계정도 마지막 사용 뒤 180일이 지나면 자동으로 지워진다고 함께 알린다.
 
 ## 7. 직전 이미지로 되돌린다
 
@@ -427,7 +427,9 @@ Caddy는 `/privacy/`, `/support/`, `/delete-account/`에서 정적 페이지를 
 | 마이그레이션 0008을 포함한 이미지부터 | 모르는 마이그레이션을 건너뛰고 배포를 이어 간다. 아는 마이그레이션의 내용이 다르거나 적용이 중간에 끊겼으면 실패한다 |
 | 그 이전 이미지 | DB에 0008 이상이 적용됐으면 migrate가 실패한다. 배포 스크립트는 컨테이너를 바꾸기 전에 멈추고 실행 중인 이미지를 유지한다. 이 스크립트로는 되돌릴 수 없으므로 고친 새 이미지를 배포한다 |
 
-0009를 포함하지 않은 이미지는 제안 신고를 지우거나 출력하지 못한다. 이 이미지로 되돌린 동안에는 매월 한 번 0009를 포함한 이미지로 지운다.
+0009를 포함하지 않은 이미지는 제안 신고를 지우거나 출력하지 못한다. 0010을 포함하지 않은 이미지는 오래 쓰지 않은 익명 계정을 지우지 못한다. 이런 이미지로 되돌린 동안에는 매월 한 번 0010을 포함한 이미지로 지운다.
+0010을 포함한 이미지는 시작하기 전에 0010을 적용해야 한다. 배포 스크립트는 migrate를 먼저 실행한다. 적용하지 않으면 API는 시작하지만 익명 계정을 지우지 못하고 1시간마다 경고 로그를 남긴다. `purge-ai-budget`은 다른 기록을 지운 뒤 실패로 끝난다.
+0010을 적용하고 새 이미지를 시작하면 이미 180일이 지난 익명 계정을 바로 지운다. 이미지를 되돌려도 지운 계정은 돌아오지 않는다.
 
 ```sh
 SMALLNEXT_API_IMAGE=smallnext-api:release-NEWER_DIGEST \
