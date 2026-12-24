@@ -6,10 +6,12 @@ Project checks는 PR 전체 변경 범위를 기준으로 검사할 프로젝트
 검사 선택기는 PR 기준 SHA, 머지 큐의 `merge_group.base_sha` 또는 main push의 before SHA에서 가져옵니다. PR이 수정한 선택기로 자신의 검사를 생략하지 않습니다.
 기준 선택기가 없거나 수동 실행이면 모든 프로젝트를 검사합니다. 선택기 변경의 새 규칙은 main 반영 뒤 후속 변경부터 사용합니다.
 문서만 바뀌면 Repository hygiene를 실행합니다.
-기존 리뷰·PR 정책 워크플로와 해당 Python 검사만 바뀌어도 앱·API 빌드를 선택하지 않습니다.
+프로젝트 job이 읽지 않는 파일만 바뀌면 앱·API 빌드를 선택하지 않습니다. 리뷰·머지 큐·집계 워크플로, `.baseline/`·`.claude/`, scripts 테스트, 사람이 직접 실행하는 평가·준비 스크립트가 여기에 해당합니다.
+한 프로젝트만 쓰는 스크립트는 그 프로젝트만 선택합니다. 예를 들어 배포·백업 스크립트는 API 이미지 검사만 선택합니다.
 Repository hygiene의 정책·권한 회귀 테스트와 actionlint는 계속 실행합니다.
-예외는 `scripts/ci_scope.py`의 명시된 파일 목록에만 적용합니다.
-새 스크립트·워크플로, 공통 CI 선택기·Makefile 변경은 모든 프로젝트를 검사합니다.
+이 규칙은 `scripts/ci_scope.py`의 `SCOPED_FILES`와 경로 접두어에만 적용합니다. 파일을 더할 때는 그 파일을 읽는 job을 먼저 확인합니다.
+목록에 없는 새 스크립트·워크플로와 공통 CI 선택기·Makefile 변경은 모든 프로젝트를 검사합니다.
+`codeql.yml`도 모든 프로젝트를 선택합니다. CodeQL이 같은 선택기로 언어를 고르므로, 좁히면 CodeQL 변경을 그 PR에서 검사하지 못합니다.
 프로젝트 사이에서 파일을 옮기면 이동 전·후 프로젝트를 모두 검사합니다.
 
 ## 병렬 실행
@@ -108,9 +110,24 @@ job을 지우거나 이름을 바꾸는 PR은 이 규칙의 범위 밖입니다(
 
 PR 본문 Evidence에 거부된 집계 run 링크와 거부 이유를 적고, 이 예외를 쓴다고 밝힙니다. 병합 뒤 다음 PR의 집계가 `accepted`인지 확인합니다.
 
+## 러너를 받지 못한 실행의 자동 재실행
+
+GitHub가 러너를 배정하지 못한 job은 단계를 하나도 실행하지 않고 취소됩니다([#610](https://github.com/minjunkim-labs/smallnext/issues/610)). annotation은 `The job was not acquired by Runner of type hosted even after multiple attempts`입니다.
+`Re-run unacquired jobs`(`.github/workflows/rerun-unacquired.yml`)가 이 경우만 다시 실행합니다. 판정은 `scripts/rerun_unacquired.py`가 합니다.
+
+- 대상은 같은 저장소 PR과 main push의 `Project checks`입니다. 머지 큐(`merge_group`)는 대상이 아닙니다. 큐에서 빠진 PR은 재실행해도 큐로 돌아가지 않습니다.
+- 성공·생략이 아닌 job이 모두 러너를 받지 못한 job이거나, 그 결과로 실패한 `Project checks`·`ci`일 때만 다시 실행합니다. 다른 실패나 취소가 하나라도 있거나 job 목록이 불완전하거나 API 오류가 나면 실행하지 않습니다.
+- 10분 기다린 뒤 같은 attempt인지, head가 아직 열린 PR(또는 main)의 head인지 다시 확인합니다. 옛 head를 다시 실행하면 concurrency가 새 실행을 취소하기 때문입니다.
+- 집계가 부분 재실행을 거부하므로 전체를 다시 실행합니다. 수동 재실행을 포함해 6번째 attempt까지만 합니다.
+- 판정과 이유는 그 실행의 Summary에 남습니다.
+
+`GITHUB_TOKEN`으로 다시 실행한 run도 끝나면 `workflow_run` 이벤트를 냅니다. 다음 재시도와 `Trusted CI aggregation`이 이 이벤트로 시작합니다. GitHub 문서에는 이 동작이 명시돼 있지 않습니다. 2026-12-24에 공개 저장소의 실행 기록으로 확인했습니다([봇이 다시 실행한 run](https://github.com/laurentftech/ntfy-macos/actions/runs/51406319826), [그 완료로 시작한 run](https://github.com/laurentftech/ntfy-macos/actions/runs/51410953975)).
+
 ## 간헐 실패가 났을 때
 
 결정 근거는 [#520](https://github.com/minjunkim-labs/smallnext/issues/520)입니다.
+
+러너를 받지 못한 실패는 먼저 위의 자동 재실행이 처리합니다. 자동 재실행이 대기 중이거나 다시 실행한 run이 도는 동안에는 손으로 재실행하지 않습니다. 이 재실행은 아래 4번의 한 번 제한에 세지 않고 5번의 댓글도 남기지 않습니다. 6번째 attempt까지 러너를 받지 못하면 소유자에게 보고합니다. 머지 큐에서 러너를 받지 못해 빠지면 2번으로 다시 넣고, 이 재진입도 한 번 제한에 세지 않습니다.
 
 1. PR의 `Project checks`가 간헐 실패하면 "Re-run all jobs"로 전체를 다시 돌립니다. 실패한 job만 다시 돌리지 않습니다. 집계는 이전 attempt 결과를 합치지 않으므로(위 집계 절의 부분 재실행 문장), 그렇게 돌린 attempt는 거절됩니다.
 2. 머지 큐에서 간헐 실패로 빠지면 리뷰한 같은 head로 `python3 -I .baseline/baseline.py enqueue <PR> <SHA>`를 다시 실행합니다. head가 같으면 리뷰를 다시 받지 않습니다. 빠진 이유는 `merge-queue-dequeued` 댓글에서 봅니다.

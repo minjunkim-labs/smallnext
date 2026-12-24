@@ -1,0 +1,39 @@
+name: Re-run unacquired jobs
+
+# GitHub cancels a job it cannot find a hosted runner for, and the run fails without testing anything.
+# This re-runs only that case. A re-run made with GITHUB_TOKEN completes with a new workflow_run event,
+# so the next attempt and Trusted CI aggregation both start again (docs/CI.md).
+on:
+  workflow_run:
+    workflows: [Project checks]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  rerun:
+    # Not merge_group: a dequeued PR does not return to the queue when its run is re-run.
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'pull_request' ||
+       (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))
+    runs-on: ubuntu-24.04
+    # The script waits 10 minutes before it re-runs.
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          # workflow_run resolves github.sha to the default branch, never the PR.
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Re-run when every failure is a missing runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/rerun_unacquired.py
