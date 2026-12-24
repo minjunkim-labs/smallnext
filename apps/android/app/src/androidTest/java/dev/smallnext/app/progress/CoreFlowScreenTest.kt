@@ -403,7 +403,7 @@ class CoreFlowScreenTest {
     }
 
     // `더 작게` 힌트는 처음 받은 행동에서 한 번만 보인다. 닫으면 다시 만든 화면에서도 보이지 않고, 버튼은 움직이지 않는다.
-    private val hintText = "버거우면 ‘더 작게’를 눌러요"
+    private val hintText = "버거우면 ‘더\u00A0작게’를 눌러요"
     private val hintPreferences by lazy { context.getSharedPreferences("smallnext-test-hints", 0).also { it.edit().clear().commit() } }
 
     @Test
@@ -680,6 +680,15 @@ class CoreFlowScreenTest {
         resultField.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
         compose.onNodeWithText("앞서 남긴 결과").assertDoesNotExist()
         assertEquals(1L, count("SELECT COUNT(*) FROM action_note WHERE is_draft"))
+    }
+
+    // 설명·메모 시트는 처음부터 펼쳐져, 작은 화면에서도 끌어올리거나 스크롤하지 않고 입력란과 '남기기'가 보인다.
+    @Test
+    fun notesSheetOpensWithTheFieldAndRecordButtonVisible() {
+        show(flowWithCard(first))
+        waitForText(first.task)
+        resultField.assertIsDisplayed()
+        compose.onNodeWithText("남기기").assertIsDisplayed()
     }
 
     // '남기기'를 다시 그리기 전에 두 번 눌러도 결과는 하나만 기록된다.

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +55,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -134,7 +136,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.smallnext.app.R
 import kotlinx.coroutines.CancellationException
@@ -822,27 +826,27 @@ private fun GoalSheetBar(showingInfo: Boolean, enabled: Boolean, back: () -> Uni
                 Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back), Modifier.size(24.dp))
             }
         } else {
-            EdgeTextButton(R.string.close, enabled, FireflyColors.ink, close)
+            EdgeTextButton(R.string.close, enabled, FireflyColors.ink, onClick = close)
         }
         Heading(
             if (showingInfo) R.string.ai_info_heading else R.string.goal_heading,
             MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.Center),
             Modifier.weight(1f).focusRequester(focus).focusable(),
         )
-        if (showingInfo) EdgeTextButton(R.string.close, enabled, onClick = close) else EdgeTextButton(R.string.new_goal, enabled, onClick = startNew)
+        if (showingInfo) EdgeTextButton(R.string.close, enabled, atEnd = true, onClick = close) else EdgeTextButton(R.string.new_goal, enabled, atEnd = true, onClick = startNew)
     }
 }
 
-/** 화면 가장자리에 글자를 맞추는 글자 버튼이다. */
+/** 글자를 화면의 앞쪽(기본)이나 끝쪽([atEnd]) 가장자리에 맞추는 글자 버튼이다. 짧은 글자도 버튼 최소 너비의 가운데로 밀리지 않는다. */
 @Composable
-internal fun EdgeTextButton(@StringRes title: Int, enabled: Boolean = true, color: Color = FireflyColors.firefly, onClick: () -> Unit) {
+internal fun EdgeTextButton(@StringRes title: Int, enabled: Boolean = true, color: Color = FireflyColors.firefly, atEnd: Boolean = false, onClick: () -> Unit) {
     TextButton(
         onClick,
         Modifier.heightIn(min = FireflySpacing.touchMin),
         enabled,
         colors = ButtonDefaults.textButtonColors(contentColor = color),
         contentPadding = PaddingValues(0.dp),
-    ) { Text(stringResource(title)) }
+    ) { Text(stringResource(title), Modifier.widthIn(min = ButtonDefaults.MinWidth), textAlign = if (atEnd) TextAlign.End else TextAlign.Start) }
 }
 
 @Composable
@@ -1165,7 +1169,7 @@ private fun Header(completed: Int?, onShowGoals: () -> Unit) {
     val gap = with(LocalDensity.current) { FireflySpacing.compact.roundToPx() }
     Layout(
         content = {
-            TextButton(onShowGoals, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(stringResource(R.string.goal_heading), color = FireflyColors.ink) }
+            EdgeTextButton(R.string.goal_heading, color = FireflyColors.ink, onClick = onShowGoals)
             if (completed != null) {
                 val label = stringResource(R.string.completed_actions, completed)
                 Text(
@@ -1335,6 +1339,7 @@ private fun GoalInputContent(saved: GoalInput, problems: GoalFieldProblems, save
                 )
             }
             Spacer(Modifier.weight(1f))
+            if (expanded) DecorativeIcon(R.drawable.ic_chevron_up)
         }
         if (expanded) {
             TwoColumns(
@@ -1469,10 +1474,10 @@ private fun TwoColumns(first: @Composable () -> Unit, second: @Composable () -> 
     }
 }
 
-/** 뜻은 옆 글이 전하는 장식 아이콘이다. 읽지 않는다. */
+/** 뜻은 옆 글이 전하는 장식 아이콘이다. 읽지 않는다. 크기는 옆 글처럼 글꼴 배율을 따른다. */
 @Composable
-internal fun DecorativeIcon(@DrawableRes icon: Int, modifier: Modifier = Modifier, size: Dp = 20.dp, tint: Color = FireflyColors.inkSecondary) {
-    Icon(painterResource(icon), contentDescription = null, modifier.size(size), tint)
+internal fun DecorativeIcon(@DrawableRes icon: Int, modifier: Modifier = Modifier, size: TextUnit = 20.sp, tint: Color = FireflyColors.inkSecondary) {
+    Icon(painterResource(icon), contentDescription = null, modifier.size(with(LocalDensity.current) { size.toDp() }), tint)
 }
 
 /** 아이콘과 이름([label])·값([value]) 한 줄이다. 한 문장으로 읽힌다. [strong]이면 값을 밝고 굵게 보인다. */
@@ -1493,7 +1498,9 @@ private fun IconText(text: String, icon: @Composable () -> Unit) = IconText(Anno
 private fun IconText(text: AnnotatedString, icon: @Composable () -> Unit) {
     val style = MaterialTheme.typography.bodyMedium
     Row(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.compact)) {
-        Box(Modifier.width(20.dp).heightIn(min = with(LocalDensity.current) { style.lineHeight.toDp() }), Alignment.Center) { icon() }
+        with(LocalDensity.current) {
+            Box(Modifier.width(20.sp.toDp()).heightIn(min = style.lineHeight.toDp()), Alignment.Center) { icon() }
+        }
         Text(text, style = style, color = FireflyColors.inkSecondary)
     }
 }
@@ -1601,7 +1608,7 @@ private fun WaitingStatus(problem: SuggestionProblem?, reduceMotion: Boolean, fl
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
         if (problem != null) {
             val consentMissing = LocalConsentGate.current.missing
-            if (problem is SuggestionProblem.Failure && problem.failure == SuggestionFailure.CONNECTION_LOST) DecorativeIcon(R.drawable.ic_wifi_off, size = 40.dp)
+            if (problem is SuggestionProblem.Failure && problem.failure == SuggestionFailure.CONNECTION_LOST) DecorativeIcon(R.drawable.ic_wifi_off, size = 40.sp)
             Heading(if (preparingGoal) problem.goalReason(consentMissing) else problem.reason(consentMissing), MaterialTheme.typography.titleLarge)
             problem.hint(consentMissing)?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyLarge) }
             val label = when {
@@ -1679,6 +1686,16 @@ internal fun StorageFailure() {
     Text(stringResource(R.string.storage_failed), style = MaterialTheme.typography.bodyLarge)
 }
 
+/** 꽉 찬 버튼의 색이다. 누를 수 없으면 투명도 대신 칩 바탕과 보조 글자색으로 보인다(대비 6.8:1). */
+@Composable
+internal fun primaryButtonColors() =
+    ButtonDefaults.buttonColors(disabledContainerColor = FireflyColors.chip, disabledContentColor = FireflyColors.inkSecondary)
+
+/** 연출 동안 잠시 멈춘 `완료`의 색이다. 바깥에서 투명도 0.4로 흐리게 하므로 색은 바꾸지 않는다. */
+@Composable
+internal fun pausedButtonColors() =
+    ButtonDefaults.buttonColors(disabledContainerColor = FireflyColors.firefly, disabledContentColor = FireflyColors.onFirefly)
+
 /** [label]을 주면 TalkBack은 보이는 글자 대신 [label]을 읽는다. [clickLabel]은 TalkBack이 누를 때 일어날 일로 읽는 동작 레이블이다. */
 @Composable
 internal fun CommandButton(
@@ -1688,6 +1705,7 @@ internal fun CommandButton(
     minHeight: Dp = FireflySpacing.touchMin,
     label: String? = null,
     clickLabel: String? = null,
+    colors: ButtonColors = primaryButtonColors(),
     onClick: () -> Unit,
 ) {
     val modifier = Modifier.fillMaxWidth().heightIn(min = minHeight)
@@ -1696,7 +1714,7 @@ internal fun CommandButton(
         .then(if (clickLabel != null) Modifier.semantics { this.onClick(label = clickLabel, action = null) } else Modifier)
     val text = @Composable { Text(stringResource(title), if (label != null) Modifier.clearAndSetSemantics {} else Modifier, textAlign = TextAlign.Center) }
     if (prominent) {
-        Button(onClick, modifier, enabled, shape = FireflyShapes.button) { text() }
+        Button(onClick, modifier, enabled, shape = FireflyShapes.button, colors = colors) { text() }
     } else {
         OutlinedButton(
             onClick, modifier, enabled, shape = FireflyShapes.button,
@@ -1734,11 +1752,8 @@ private fun OnHoldContent(screen: ProgressScreen.OnHold, reduceMotion: Boolean, 
         }
         // 다른 행동이 없으면 화면 제목이 목록의 제목을 겸한다. 대기·오류 화면에는 소제목으로 남긴다.
         if (screen.status != HoldStatus.NoAction) Heading(R.string.deferred_actions, MaterialTheme.typography.titleMedium)
-        // 화면은 평평하다. 카드 대신 선으로 나눈다.
-        for ((index, action) in screen.deferred.withIndex()) {
-            if (index > 0) HorizontalDivider(color = FireflyColors.line)
-            DeferredAction(action) { resume(action.id) }
-        }
+        // 화면은 평평하다. 카드나 선 없이 간격으로 나눈다.
+        for (action in screen.deferred) DeferredAction(action) { resume(action.id) }
         if (screen.status == HoldStatus.NoAction) SuggestionButton(R.string.find_another_action, prominent = false) { run(flow::retrySuggestion) }
     }
 }

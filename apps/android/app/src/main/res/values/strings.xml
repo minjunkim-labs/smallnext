@@ -79,7 +79,7 @@
 
     <!-- 더 작게·되돌리기(#353) -->
     <string name="smaller">더 작게</string>
-    <string name="smaller_hint">버거우면 ‘더 작게’를 눌러요</string>
+    <string name="smaller_hint">버거우면 ‘더\u00A0작게’를 눌러요</string>
     <string name="smaller_hint_close">힌트 닫기</string>
     <string name="preparing_smaller">더 쉬운 행동을 준비하고 있어요.</string>
     <string name="smaller_question_prompt">가장 먼저 막히는 지점</string>

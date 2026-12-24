@@ -33,8 +33,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +52,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -65,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import dev.smallnext.app.R
 import kotlinx.coroutines.Job
@@ -148,7 +152,7 @@ internal fun ActionContent(
                 // 더 작게 연출이 도는 동안 본문 명령도 막대처럼 잠시 누를 수 없고 투명도 0.4로 보인다.
                 Column(Modifier.padding(top = 12.dp).alpha(if (commandsEnabled) 1f else .4f), Arrangement.spacedBy(12.dp)) {
                     dismissHint?.let { SmallerHintRow(it) }
-                    CommandButton(R.string.complete, commandsEnabled, onClick = complete)
+                    CommandButton(R.string.complete, commandsEnabled, colors = pausedButtonColors(), onClick = complete)
                     if (smallerStatus is SmallerStatus.Question) {
                         QuestionAnswer(smallerStatus.question, R.string.smaller_question_prompt, R.string.smaller_question_example, suggestionInput, flow, run, save)
                     } else {
@@ -242,7 +246,9 @@ private fun ActionNotesSheet(
 ) {
     // 시트는 별도 창이라 안에서 읽은 처리기는 이 화면의 것과 다를 수 있다. 바깥에서 읽어 넘긴다.
     val uriHandler = LocalUriHandler.current
-    ModalBottomSheet(onDismissRequest = onDismiss, shape = FireflyShapes.sheet, containerColor = FireflyColors.sheet) {
+    // 작은 화면에서도 입력란과 `남기기`가 보이게 처음부터 끝까지 펼친다. 키보드가 올라오면 시트가 그만큼 줄고 본문을 스크롤한다.
+    val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, shape = FireflyShapes.sheet, containerColor = FireflyColors.sheet) {
         NotesBody(card, draftText, onDraftChange, recording, record, storageFailed, saveAgain, uriHandler, onDismiss)
     }
 }
@@ -265,7 +271,7 @@ private fun NotesBody(
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.compact), verticalAlignment = Alignment.CenterVertically) {
             Text(card.targetName ?: stringResource(R.string.notes), Modifier.weight(1f).semantics { heading() }, style = FireflyType.sheetTitle)
-            EdgeTextButton(R.string.close, onClick = onDismiss)
+            EdgeTextButton(R.string.close, atEnd = true, onClick = onDismiss)
         }
         card.targetDescription?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
         // 기기 브라우저로 연다. 열 앱이 없어도 화면을 닫지 않는다.
@@ -351,7 +357,7 @@ internal fun ActionBar(
         if (gate.declined) ConsentDeclined()
         ReservingHeight({ SmallerLine(SmallerStatus.Waiting, {}, enabled = false) }) { if (dismissHint != null) SmallerHintRow(dismissHint) else SmallerLine(smallerStatus, cancel) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(complete, Modifier.weight(1.6f).heightIn(min = FireflySpacing.barButton), enabled, shape = FireflyShapes.button) {
+            Button(complete, Modifier.weight(1.6f).heightIn(min = FireflySpacing.barButton), enabled, shape = FireflyShapes.button, colors = pausedButtonColors()) {
                 Text(stringResource(R.string.complete))
             }
             BarOutline(R.string.smaller, Modifier.weight(1f), enabled = enabled && smallerStatus != SmallerStatus.Waiting) { gate.ask(R.string.ai_consent_agree, smaller) }
@@ -411,9 +417,9 @@ private fun NotesHandle(open: () -> Unit) {
 /** 나눈 행동의 남은 범위를 뜻하는 작은 빛이다. 장식이라 스크린리더가 건너뛰고, 뜻은 옆 글이 전한다. */
 @Composable
 private fun RemainingLight() {
-    Canvas(Modifier.size(14.dp).clearAndSetSemantics {}) {
+    Canvas(Modifier.size(with(LocalDensity.current) { 14.sp.toDp() }).clearAndSetSemantics {}) {
         fireflyGlow(center, size.minDimension / 2, .35)
-        fireflyDot(center, 1.8f * density, FireflyColors.fireflyCore, .8)
+        fireflyDot(center, size.minDimension * 1.8f / 14, FireflyColors.fireflyCore, .8)
     }
 }
 
