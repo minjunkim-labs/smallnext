@@ -339,14 +339,14 @@ elif ! already_done "App Store Connect에 앱 레코드를 이미 만들었습�
 fi
 
 stage "Anthropic Console 결제와 월 지출 한도"
-if ! already_done "결제 수단과 월 40 USD 지출 한도를 이미 설정했습니까?"; then
-  say "#237 결정: Console 지출 한도 40 USD, 서버 월 상한 30 USD."
+if ! already_done "결제 수단과 월 100 USD 지출 한도를 이미 설정했습니까?"; then
+  say "2026-12-23 결정: Console 지출 한도 100 USD, 서버 월 상한 100 USD."
   open_url "https://platform.claude.com/settings/billing"
   step "Settings → Billing에서 결제 수단을 등록합니다."
   step "선불 크레딧이 필요한 계정이면 잔액을 확인합니다. 자동 충전은 조건을 확인한 뒤 직접 결정합니다."
   open_url "https://platform.claude.com/settings/limits"
   step "Settings → Limits의 Spend limits에서 Set spend limit(또는 Change Limit)을 누릅니다."
-  step "월 한도를 40 USD로 저장합니다."
+  step "월 한도를 100 USD로 저장합니다."
   note "메뉴 이름이 다르면 Settings 안에서 Billing과 Limits를 찾으십시오."
   warn "이 wizard는 API 키를 만들지 않습니다."
   note "키는 #242의 유료 smoke 승인 때 만들어 서버에만 넣습니다(docs/PRODUCTION.md)."

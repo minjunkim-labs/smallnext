@@ -17,7 +17,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let development = smallnext_api::development_ai::http::from_environment(address)?;
     let user_ai = smallnext_api::user_ai::Config::from_environment()?;
     let database = PgPoolOptions::new()
-        .max_connections(5)
+        .max_connections(smallnext_api::user_ai::DATABASE_CONNECTIONS)
         .acquire_timeout(Duration::from_secs(5))
         .connect(&database_url)
         .await?;
