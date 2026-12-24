@@ -158,7 +158,7 @@ class SupabaseAnonymousIdentity internal constructor(
 
     /**
      * 서버의 익명 계정을 지운다(iOS `deleteAccount`). 세션이 없으면 계정을 만들지 않고 끝낸다.
-     * [send]가 서버 삭제(204)를 마친 뒤에만 이 기기의 세션을 지운다. 어떤 실패도 [SuggestionFailure.UNAVAILABLE]이고 세션은 남는다.
+     * [send]가 서버 삭제(204)를 마친 뒤에만 이 기기의 세션을 지운다. 어떤 실패도 [SuggestionFailure.UNAVAILABLE]이고 세션은 남는다. 만료된 세션이 서버에 없다는 답일 때만 실패하면서 세션을 버린다.
      * 204를 잃고 다시 시도하면 401이다. 그때는 Auth가 `user_not_found`로 확인할 때만 삭제된 것으로 본다.
      */
     suspend fun deleteAccount(send: suspend (String) -> Unit) = serial.withLock {
