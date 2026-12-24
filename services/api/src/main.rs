@@ -26,20 +26,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     smallnext_api::user_ai::budget::purge_expired(&database).await?;
     let maintenance_database = database.clone();
+    let rejections = user_ai.as_ref().map(|config| config.rejections());
+    let maintenance_rejections = rejections.clone();
+    let stopping = std::sync::Arc::new(tokio::sync::Notify::new());
+    let maintenance_stopping = stopping.clone();
     let maintenance = tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(60));
         loop {
-            interval.tick().await;
+            // Stop only between rounds: an aborted flush would lose its counts.
+            tokio::select! {
+                _ = interval.tick() => {},
+                _ = maintenance_stopping.notified() => break,
+            }
             if smallnext_api::user_ai::budget::purge_expired(&maintenance_database)
                 .await
                 .is_err()
             {
                 tracing::warn!("expired AI budget purge failed");
             }
+            flush(maintenance_rejections.as_ref(), &maintenance_database).await;
         }
     });
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "API listening");
+    let final_database = database.clone();
     let user_ai = smallnext_api::user_ai::router(user_ai, database.clone());
     axum::serve(
         listener,
@@ -49,8 +59,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .with_graceful_shutdown(shutdown())
     .await?;
-    maintenance.abort();
+    stopping.notify_one();
+    // Best effort: a stuck database must not hold the shutdown.
+    let _ = tokio::time::timeout(Duration::from_secs(5), async {
+        let _ = maintenance.await;
+        flush(rejections.as_ref(), &final_database).await;
+    })
+    .await;
     Ok(())
+}
+
+async fn flush(
+    rejections: Option<&smallnext_api::user_ai::metrics::Rejections>,
+    database: &sqlx::PgPool,
+) {
+    if let Some(rejections) = rejections
+        && rejections.flush(database).await.is_err()
+    {
+        tracing::warn!("AI rejection count flush failed");
+    }
 }
 
 async fn shutdown() {

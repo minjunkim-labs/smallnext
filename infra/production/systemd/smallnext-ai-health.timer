@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Smallnext AI metrics every fifteen minutes
+
+[Timer]
+OnCalendar=*:0/15
+AccuracySec=1s
+Unit=smallnext-ai-health.service
+
+[Install]
+WantedBy=timers.target

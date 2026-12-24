@@ -1,4 +1,8 @@
-use super::{client, read_json, required};
+use super::{
+    ReadError, client,
+    metrics::{Failure, Trace},
+    read_json, required,
+};
 use crate::suggestion::{self, AiInput, Disposition, Model, Proposal, Role, compact};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -33,11 +37,11 @@ pub(super) struct Provider {
 #[derive(Clone, Serialize, ToSchema)]
 pub struct Usage {
     role: String,
-    input_tokens: u64,
-    output_tokens: u64,
+    pub(super) input_tokens: u64,
+    pub(super) output_tokens: u64,
     cached_tokens: u64,
     cache_write_tokens: u64,
-    reasoning_tokens: Option<u64>,
+    pub(super) reasoning_tokens: Option<u64>,
     cost_micro_usd: i64,
 }
 
@@ -85,8 +89,32 @@ impl Provider {
         (input * self.input_rate + output * self.output_rate).div_ceil(1_000_000) as i64
     }
 
-    pub(super) async fn evaluate(&self, input: &AiInput) -> Evaluation {
-        let evaluation = suggestion::evaluate(self, input).await;
+    pub(super) async fn evaluate(&self, input: &AiInput, trace: &Trace) -> Evaluation {
+        let evaluation = suggestion::evaluate(
+            &Traced {
+                provider: self,
+                trace,
+            },
+            input,
+        )
+        .await;
+        if let Err(disposition) = &evaluation.result {
+            // Calls that failed already named their cause; what is left failed after a good reply.
+            let role = match evaluation.bills.len() {
+                0 => None,
+                1 => Some(Role::Generate),
+                _ => Some(Role::Check),
+            };
+            trace.fail(
+                role,
+                match disposition {
+                    Disposition::Rejected => Failure::CheckRejected,
+                    Disposition::Uncertain => Failure::CheckUncertain,
+                    _ if role == Some(Role::Check) => Failure::InvalidCheck,
+                    _ => Failure::InvalidProposal,
+                },
+            );
+        }
         Evaluation {
             result: evaluation.result,
             // Missing usage remains charged at the verified model's ceiling.
@@ -112,7 +140,7 @@ impl Provider {
         &self,
         role: Role,
         payload: &Value,
-    ) -> (Result<Value, Disposition>, Option<Usage>, bool) {
+    ) -> (Result<Value, (Disposition, Failure)>, Option<Usage>, bool) {
         let (instructions, schema) = compact::request(role, payload);
         let body = json!({"model":MODEL,"system":instructions,
             "messages":[{"role":"user","content":payload.to_string()}],
@@ -131,9 +159,9 @@ impl Provider {
             Err(error) => {
                 return (
                     Err(if error.is_timeout() {
-                        Disposition::TimedOut
+                        (Disposition::TimedOut, Failure::Timeout)
                     } else {
-                        Disposition::ConnectionLost
+                        (Disposition::ConnectionLost, Failure::Connection)
                     }),
                     None,
                     false,
@@ -142,15 +170,33 @@ impl Provider {
             Ok(response) => response,
         };
         if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            return (Err(Disposition::BudgetLimit), None, false);
+            return (
+                Err((Disposition::BudgetLimit, Failure::RateLimited)),
+                None,
+                false,
+            );
         }
         let value = match read_json(response, 256 * 1024).await {
             Ok(value) => value,
-            Err(()) => return (Err(Disposition::Failed), None, false),
+            Err(error) => {
+                let failure = match error {
+                    ReadError::Status(529) => Failure::Overloaded,
+                    ReadError::Status(500..=599) => Failure::ProviderError,
+                    ReadError::Status(400..=499) => Failure::ProviderRejected,
+                    ReadError::Timeout => Failure::Timeout,
+                    ReadError::Connection => Failure::Connection,
+                    ReadError::Status(_) | ReadError::Invalid => Failure::InvalidResponse,
+                };
+                return (Err((Disposition::Failed, failure)), None, false);
+            }
         };
         if value["model"] != MODEL {
             // An unconfirmed model has no verified price or ceiling. Block this month.
-            return (Err(Disposition::Failed), None, true);
+            return (
+                Err((Disposition::Failed, Failure::ModelMismatch)),
+                None,
+                true,
+            );
         }
         let overrun = input_tokens(&value["usage"]).is_some_and(|n| n > self.context_tokens)
             || [
@@ -181,10 +227,23 @@ impl Provider {
             || value["stop_reason"] != "end_turn"
             || !value["error"].is_null()
         {
-            return (Err(Disposition::Failed), usage, overrun);
+            let failure = if overrun {
+                Failure::UsageOverrun
+            } else {
+                match value["stop_reason"].as_str() {
+                    Some("max_tokens") => Failure::OutputLimit,
+                    Some("refusal") => Failure::Refusal,
+                    _ => Failure::InvalidResponse,
+                }
+            };
+            return (Err((Disposition::Failed, failure)), usage, overrun);
         }
         let Some(content) = value["content"].as_array() else {
-            return (Err(Disposition::Failed), usage, false);
+            return (
+                Err((Disposition::Failed, Failure::InvalidResponse)),
+                usage,
+                false,
+            );
         };
         let texts: Vec<_> = content
             .iter()
@@ -199,10 +258,65 @@ impl Provider {
             })
             || texts.len() != 1
         {
-            return (Err(Disposition::Rejected), usage, false);
+            let failure = if value["stop_details"]["type"] == "refusal" {
+                Failure::Refusal
+            } else {
+                Failure::InvalidResponse
+            };
+            return (Err((Disposition::Rejected, failure)), usage, false);
         }
-        let result = compact::read(role, texts[0]["text"].as_str(), payload);
+        let result =
+            compact::read(role, texts[0]["text"].as_str(), payload).map_err(|disposition| {
+                let failure = match role {
+                    Role::Generate => Failure::InvalidProposal,
+                    Role::Check => Failure::InvalidCheck,
+                };
+                (disposition, failure)
+            });
         (result, usage, false)
+    }
+
+    async fn call(
+        &self,
+        role: Role,
+        payload: &Value,
+    ) -> (Result<Value, (Disposition, Failure)>, Bill) {
+        if input_bound(role, payload) > PRICE_TIER_INPUT_TOKENS {
+            tracing::warn!(role = role.as_str(), "AI call refused: input bound");
+            // Nothing was sent, so this call costs nothing.
+            let usage = Usage {
+                role: role.as_str().into(),
+                input_tokens: 0,
+                output_tokens: 0,
+                cached_tokens: 0,
+                cache_write_tokens: 0,
+                reasoning_tokens: None,
+                cost_micro_usd: 0,
+            };
+            return (
+                Err((Disposition::Failed, Failure::InputTooLarge)),
+                Bill {
+                    usage: Some(usage),
+                    overrun: false,
+                },
+            );
+        }
+        let (result, usage, overrun) = self.send(role, payload).await;
+        if usage
+            .as_ref()
+            .is_some_and(|usage| usage.cost_micro_usd > self.role_ceiling())
+        {
+            // Only unrequested cache writes can do this. The reservation no longer covers the
+            // call: keep the ceiling charged and block the month.
+            return (
+                Err((Disposition::Failed, Failure::UsageOverrun)),
+                Bill {
+                    usage: None,
+                    overrun: true,
+                },
+            );
+        }
+        (result, Bill { usage, overrun })
     }
 
     fn usage(&self, role: Role, value: &Value) -> Option<Usage> {
@@ -258,45 +372,30 @@ impl Provider {
     }
 }
 
-impl Model for Provider {
+/// The provider for one request; it records each call's duration, tokens and failure.
+struct Traced<'a> {
+    provider: &'a Provider,
+    trace: &'a Trace,
+}
+
+impl Model for Traced<'_> {
     type Bill = Bill;
     async fn call(&self, role: Role, payload: &Value) -> (Result<Value, Disposition>, Bill) {
-        if input_bound(role, payload) > PRICE_TIER_INPUT_TOKENS {
-            tracing::warn!(role = role.as_str(), "AI call refused: input bound");
-            // Nothing was sent, so this call costs nothing.
-            let usage = Usage {
-                role: role.as_str().into(),
-                input_tokens: 0,
-                output_tokens: 0,
-                cached_tokens: 0,
-                cache_write_tokens: 0,
-                reasoning_tokens: None,
-                cost_micro_usd: 0,
-            };
-            return (
-                Err(Disposition::Failed),
-                Bill {
-                    usage: Some(usage),
-                    overrun: false,
-                },
-            );
-        }
-        let (result, usage, overrun) = self.send(role, payload).await;
-        if usage
-            .as_ref()
-            .is_some_and(|usage| usage.cost_micro_usd > self.role_ceiling())
+        let (result, bill) = self
+            .trace
+            .time(role.into(), self.provider.call(role, payload))
+            .await;
+        // A call that was never sent has no tokens to report.
+        if let Some(usage) = &bill.usage
+            && !matches!(result, Err((_, Failure::InputTooLarge)))
         {
-            // Only unrequested cache writes can do this. The reservation no longer covers the
-            // call: keep the ceiling charged and block the month.
-            return (
-                Err(Disposition::Failed),
-                Bill {
-                    usage: None,
-                    overrun: true,
-                },
-            );
+            self.trace.usage(role, usage);
         }
-        (result, Bill { usage, overrun })
+        let result = result.map_err(|(disposition, failure)| {
+            self.trace.fail(Some(role), failure);
+            disposition
+        });
+        (result, bill)
     }
 }
 
@@ -445,11 +544,17 @@ mod tests {
         let payload = checker_payload(&input, "가".repeat(12 * 1024));
         assert!(input_bound(Role::Check, &payload) > PRICE_TIER_INPUT_TOKENS);
         let (result, bill) = provider.call(Role::Check, &payload).await;
-        assert_eq!(result.unwrap_err(), Disposition::Failed);
+        assert_eq!(
+            result.unwrap_err(),
+            (Disposition::Failed, Failure::InputTooLarge)
+        );
         assert!(!bill.overrun);
         assert_eq!(bill.usage.unwrap().cost_micro_usd, 0);
         let (result, bill) = provider.call(Role::Generate, &input).await;
-        assert_eq!(result.unwrap_err(), Disposition::ConnectionLost);
+        assert_eq!(
+            result.unwrap_err(),
+            (Disposition::ConnectionLost, Failure::Connection)
+        );
         assert!(bill.usage.is_none());
     }
 

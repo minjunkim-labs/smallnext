@@ -37,6 +37,24 @@ async fn runtime_and_backup_capabilities_allow_only_required_budget_operations()
     assert_eq!(migrated.stdout, b"API migration completed\n");
     assert!(migrated.stderr.is_empty());
     smallnext_api::migrate(&admin).await.unwrap();
+    // After a rollback this image meets a migration that only a later image knows.
+    sqlx::query("INSERT INTO _sqlx_migrations(version, description, success, checksum, execution_time) VALUES (9999, 'later image', TRUE, '\\x00', 0)")
+        .execute(&admin)
+        .await
+        .unwrap();
+    let migrate = || {
+        Command::new(env!("CARGO_BIN_EXE_migrate-api"))
+            .env("DATABASE_URL", migration_url.as_str())
+            .output()
+            .unwrap()
+    };
+    assert!(migrate().status.success());
+    // A known migration with other contents still stops.
+    sqlx::query("UPDATE _sqlx_migrations SET checksum='\\x00' WHERE version=1")
+        .execute(&admin)
+        .await
+        .unwrap();
+    assert!(!migrate().status.success());
     let runtime = as_role(&url, &schema, "smallnext_api").await;
     let backup = as_role(&url, &schema, "smallnext_backup").await;
     let identity: String = sqlx::query_scalar("SELECT current_user")
@@ -219,6 +237,152 @@ async fn runtime_and_backup_capabilities_allow_only_required_budget_operations()
     assert_eq!(denied.stderr, b"API migration failed\n");
     runtime.close().await;
     backup.close().await;
+    admin.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+        .execute(&owner)
+        .await
+        .unwrap();
+    owner.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires isolated TEST_DATABASE_URL and role-creating migration owner"]
+async fn runtime_role_flushes_rejections_on_shutdown_and_reports_findings_by_exit_code() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("explicit test database required");
+    let owner = PgPoolOptions::new().connect(&url).await.unwrap();
+    let schema = format!("test_observability_{}", std::process::id());
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
+        .execute(&owner)
+        .await
+        .unwrap();
+    let options: sqlx::postgres::PgConnectOptions = url.parse().unwrap();
+    let admin = PgPoolOptions::new()
+        .connect_with(options.options([("search_path", schema.as_str())]))
+        .await
+        .unwrap();
+    smallnext_api::migrate(&admin).await.unwrap();
+    let mut runtime_url: reqwest::Url = url.parse().unwrap();
+    runtime_url.query_pairs_mut().append_pair(
+        "options",
+        &format!("-c search_path={schema} -c role=smallnext_api"),
+    );
+    let report = |args: &[&str], limit: &str| {
+        Command::new(env!("CARGO_BIN_EXE_report-ai-metrics"))
+            .args(args)
+            .env("DATABASE_URL", runtime_url.as_str())
+            .env("AI_BUDGET_MICRO_USD", limit)
+            .env("AI_DAILY_BUDGET_MICRO_USD", "")
+            .output()
+            .unwrap()
+    };
+    let healthy = report(&["--recent", "15"], "30000000");
+    assert_eq!(healthy.status.code(), Some(0));
+    let json: serde_json::Value = serde_json::from_slice(&healthy.stdout).unwrap();
+    assert_eq!(json["findings"], serde_json::json!([]));
+    // A condition to tune over time is printed but does not alert.
+    sqlx::query("INSERT INTO ai_request_metrics(kind, outcome, elapsed_ms) SELECT 'first_action', 'accepted', 50000 FROM generate_series(1, 5)")
+        .execute(&admin)
+        .await
+        .unwrap();
+    let slow = report(&["--recent", "15"], "");
+    assert_eq!(slow.status.code(), Some(0));
+    let slow: serde_json::Value = serde_json::from_slice(&slow.stdout).unwrap();
+    assert_eq!(slow["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(slow["findings"][0]["code"], "slow_total");
+    assert_eq!(slow["findings"][0]["urgent"], false);
+    sqlx::query("DELETE FROM ai_request_metrics")
+        .execute(&admin)
+        .await
+        .unwrap();
+    assert_eq!(json["budget"]["month_limit_micro_usd"], 30_000_000);
+    for (args, limit) in [
+        (&["--recent", "0"][..], ""),
+        (&["--recent", "soon"], ""),
+        (&["2026-11-02", "2026-11-01"], ""),
+        (&["2026-02-31", "2026-03-01"], ""),
+        (&["--recent", "15"], "invalid"),
+    ] {
+        let failed = report(args, limit);
+        assert_eq!(failed.status.code(), Some(1), "{args:?}");
+        assert!(failed.stdout.is_empty() && !failed.stderr.is_empty());
+    }
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    drop(listener);
+    // Synthetic configuration: a missing bearer is refused before any remote call.
+    let mut server = Command::new(env!("CARGO_BIN_EXE_smallnext-api"))
+        .env("DATABASE_URL", runtime_url.as_str())
+        .env("API_AUTO_MIGRATE", "0")
+        .env("API_BIND_ADDRESS", address.to_string())
+        .env("DEVELOPMENT_SUBSCRIPTION_AI", "0")
+        .env("USER_SERVER_AI", "1")
+        .env("SUPABASE_URL", "https://test-project.supabase.co")
+        .env("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test")
+        .env("AI_PUBLIC_ACCESS", "1")
+        .env("AI_USAGE_HASH_KEY", "test-usage-key-with-at-least-32-bytes")
+        .env("AI_MODEL_CONFIRMED", "1")
+        .env("ANTHROPIC_API_KEY", "test-provider")
+        .env("AI_MODEL_CONTEXT_TOKENS", "100000")
+        .env("AI_MAX_OUTPUT_TOKENS", "8192")
+        .env("AI_INPUT_MICRO_USD_PER_MILLION", "100000")
+        .env("AI_OUTPUT_MICRO_USD_PER_MILLION", "500000")
+        .env("AI_BUDGET_MICRO_USD", "3000000")
+        .env("AI_DAILY_BUDGET_MICRO_USD", "3000000")
+        .env("AI_USER_DAILY_REQUESTS", "20")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let http = reqwest::Client::new();
+    let mut statuses = Vec::new();
+    for _ in 0..100 {
+        if let Ok(response) = http
+            .post(format!("http://{address}/v1/suggestions"))
+            .header("Content-Type", "application/json")
+            .body("{}")
+            .send()
+            .await
+        {
+            statuses.push(response.status().as_u16());
+            if statuses.len() == 20 {
+                break;
+            }
+        } else {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+    drop(http);
+    let stopped = Command::new("kill").arg(server.id().to_string()).status();
+    assert!(stopped.unwrap().success());
+    assert!(server.wait().unwrap().success());
+    assert_eq!(statuses, [401; 20]);
+    let flushed: i64 = sqlx::query_scalar(
+        "SELECT sum(count)::bigint FROM ai_rejections WHERE reason='auth_invalid'",
+    )
+    .fetch_one(&admin)
+    .await
+    .unwrap();
+    assert_eq!(flushed, 20);
+
+    // One bucket decides a burst, so do not depend on the clock staying inside five minutes.
+    sqlx::query("INSERT INTO ai_rejections VALUES (CURRENT_TIMESTAMP, 'capacity', 2)")
+        .execute(&admin)
+        .await
+        .unwrap();
+    let found = report(&["--recent", "15"], "");
+    assert_eq!(found.status.code(), Some(2));
+    assert!(found.stderr.is_empty());
+    let json: serde_json::Value = serde_json::from_slice(&found.stdout).unwrap();
+    assert_eq!(json["findings"][0]["code"], "capacity");
+    assert!(json["budget"]["month_limit_micro_usd"].is_null());
+    let (from, to): (String, String) = sqlx::query_as(
+        "SELECT to_char(d, 'YYYY-MM-DD'), to_char(d + 1, 'YYYY-MM-DD') FROM (SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date AS d) t",
+    )
+    .fetch_one(&admin)
+    .await
+    .unwrap();
+    assert_eq!(report(&[&from, &to], "").status.code(), Some(0));
     admin.close().await;
     sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&owner)
