@@ -53,15 +53,18 @@ pub struct SuggestionReport {
 pub(super) struct DailyReports(Mutex<(u64, HashMap<String, u32>)>);
 
 impl DailyReports {
-    fn take(&self, uid: &str, day: u64) -> bool {
+    /// Returns the counted day, or none at the limit. The day is read under the lock, so a
+    /// delayed request cannot put the counts back to an earlier day.
+    fn take(&self, uid: &str, today: impl FnOnce() -> u64) -> Option<u64> {
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let day = today();
         if state.0 != day {
             *state = (day, HashMap::new());
         }
         let count = state.1.entry(uid.to_owned()).or_default();
         let allowed = *count < USER_LIMIT;
         *count += u32::from(allowed);
-        allowed
+        allowed.then_some(day)
     }
 
     /// A report that was not stored does not use up the day.
@@ -128,11 +131,10 @@ pub(crate) async fn report_suggestion(
     {
         return StatusCode::BAD_REQUEST;
     }
-    let day = utc_day();
-    if !server.reports.take(&uid, day) {
+    let Some(day) = server.reports.take(&uid, utc_day) else {
         tracing::warn!("suggestion report rejected: user limit");
         return StatusCode::TOO_MANY_REQUESTS;
-    }
+    };
     match insert(&server.database, &report).await {
         Ok(true) => StatusCode::NO_CONTENT,
         Ok(false) => {
@@ -197,13 +199,13 @@ mod tests {
     #[test]
     fn a_report_refused_after_midnight_does_not_free_the_new_day() {
         let reports = DailyReports::default();
-        assert!(reports.take("user", 1));
+        assert_eq!(reports.take("user", || 1), Some(1));
         for _ in 0..USER_LIMIT {
-            assert!(reports.take("user", 2));
+            assert_eq!(reports.take("user", || 2), Some(2));
         }
         reports.give_back("user", 1);
-        assert!(!reports.take("user", 2));
+        assert_eq!(reports.take("user", || 2), None);
         reports.give_back("user", 2);
-        assert!(reports.take("user", 2));
+        assert_eq!(reports.take("user", || 2), Some(2));
     }
 }
