@@ -40,7 +40,7 @@ check는 저장소 파일·링크·action pin·피처 플래그, scripts 테스�
 
 ## 병합
 
-- 상시 지시: 문서·쉬움 PR은 리뷰가 끝나면 `python3 -I .baseline/baseline.py enqueue <PR> <리뷰한 head>`로 머지 큐에 넣는다. 소유자가 끄려면 이 줄을 지운다.
+- 상시 지시: 자동 병합 PR은 리뷰가 끝나면 `python3 -I .baseline/baseline.py enqueue <PR> <리뷰한 head>`로 머지 큐에 넣는다. 소유자가 끄려면 이 줄을 지운다.
 
 <!-- baseline:start -->
 ## 작업 방식

@@ -2,7 +2,7 @@
 # 저장소에 .gemini/config.yaml이 이미 있으면 이 파일을 복사하지 않고 code_review.pull_request_opened 세 줄과 ignore_patterns만 합친다.
 # 근거(2026-12-01 확인): https://docs.cloud.google.com/gemini/docs/code-review/customize-repo-review
 # - code_review.pull_request_opened.code_review: 기본값 true. false면 PR이 열릴 때 리뷰하지 않는다.
-#   Gemini는 리뷰 앱이고 어려움 PR에서만 쓴다(POLICY §3). 트리거는 `baseline.py cross-review <PR> --app gemini`로 단다.
+#   에이전트는 이 앱을 부르지 않는다(POLICY §3). 소유자는 PR 댓글 `/gemini review`로 부를 수 있다.
 #   자동 리뷰를 끈 뒤에도 트리거 `/gemini review`가 동작한다는 문장은 그 페이지에 없어 확인하지 못했다.
 # - pull_request_opened.summary·help: 기본값 false. 기본값이 바뀌어도 꺼지도록 적어 둔다.
 # - 저장소의 config.yaml은 Google Cloud 콘솔의 연결(여러 저장소 묶음) 설정보다 우선한다.

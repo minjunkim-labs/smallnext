@@ -63,7 +63,7 @@ PR 브랜치에 base를 합치지 않는다. 큐가 base와 합친 결과에서 
 | 검증 스크립트 | 해당 검사 계약·`docs/CI.md`·티켓의 재현 조건 |
 | 문서·권리 | `GLOSSARY.md`, `docs/DECISIONS.md`, `docs/WORKFLOW.md`, `COPYRIGHT.md`, `THIRD_PARTY_NOTICES.md` |
 
-권한·Secret·workflow·저장소 설정·dependency 정책 변경에는 작성자와 다른 모델의 리뷰를 추가한다. 실행할 수 없으면 그 한계를 기록하고 프로젝트의 위험별 승인 기준을 따른다.
+소유자 병합 PR은 새 컨텍스트에서 보안 리뷰를 한 번 더 한다([POLICY §3](https://github.com/minjunkim-labs/repo-baseline/blob/main/POLICY.md)).
 민감한 파일 경로는 [리뷰 기준](../../REVIEW.md#민감한-파일) 한 곳에만 적는다.
 
 ## 회고로 환경 개선

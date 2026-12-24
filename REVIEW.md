@@ -62,7 +62,7 @@
 
 ## 스킬 위임
 
-이 저장소는 repo-baseline matt-skills 프로필을 쓴다. 리뷰어는 repo-baseline 클론의 `profiles/matt-skills/README.md` 「리뷰」 절차를 따른다.
+리뷰는 `code-review` 스킬로 하고 절차는 repo-baseline [POLICY §3](https://github.com/minjunkim-labs/repo-baseline/blob/main/POLICY.md)을 따른다.
 
 <!-- baseline:start -->
 ## 입력

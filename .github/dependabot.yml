@@ -13,10 +13,9 @@ updates:
     # Wait a week before proposing a newly published version: fresh releases are where hijacked packages show up.
     cooldown:
       default-days: 7
-    # Only workflows copied from repo-baseline use these two. A bump here would edit the copy, and `upgrade` skips an
-    # edited copy from then on. repo-baseline's own Dependabot watches them (security updates too); `upgrade` brings them.
+    # Only a workflow copied from repo-baseline uses this one. A bump here would edit the copy, and `upgrade` skips an
+    # edited copy from then on. repo-baseline's own Dependabot watches it (security updates too); `upgrade` brings it.
     ignore:
-      - dependency-name: "anthropics/claude-code-action"
       - dependency-name: "actions/create-github-app-token"
     commit-message:
       prefix: chore
@@ -27,7 +26,7 @@ updates:
         patterns:
           - "github/codeql-action/*"
       # One weekly PR for the other minor and patch updates; each major update outside the CodeQL group still gets its own PR.
-      # The PR stays a hard review with an owner merge: a new action version runs with the workflow's secrets.
+      # The PR stays an owner merge: a new action version runs with the workflow's secrets.
       # The exclude keeps CodeQL in its own group: Dependabot ranks a group with no patterns above a wildcard pattern.
       minor-and-patch:
         update-types: [minor, patch]

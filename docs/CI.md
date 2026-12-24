@@ -6,7 +6,7 @@ Project checks는 PR 전체 변경 범위를 기준으로 검사할 프로젝트
 검사 선택기는 PR 기준 SHA, 머지 큐의 `merge_group.base_sha` 또는 main push의 before SHA에서 가져옵니다. PR이 수정한 선택기로 자신의 검사를 생략하지 않습니다.
 기준 선택기가 없거나 수동 실행이면 모든 프로젝트를 검사합니다. 선택기 변경의 새 규칙은 main 반영 뒤 후속 변경부터 사용합니다.
 문서만 바뀌면 Repository hygiene를 실행합니다.
-프로젝트 job이 읽지 않는 파일만 바뀌면 앱·API 빌드를 선택하지 않습니다. 리뷰·머지 큐·집계 워크플로, `.baseline/`·`.claude/`, scripts 테스트, 사람이 직접 실행하는 평가·준비 스크립트가 여기에 해당합니다.
+프로젝트 job이 읽지 않는 파일만 바뀌면 앱·API 빌드를 선택하지 않습니다. 머지 큐·집계 워크플로, `.baseline/`·`.claude/`, scripts 테스트, 사람이 직접 실행하는 평가·준비 스크립트가 여기에 해당합니다.
 한 프로젝트만 쓰는 스크립트는 그 프로젝트만 선택합니다. 예를 들어 배포·백업 스크립트는 API 이미지 검사만 선택합니다.
 Repository hygiene의 정책·권한 회귀 테스트와 actionlint는 계속 실행합니다.
 이 규칙은 `scripts/ci_scope.py`의 `SCOPED_FILES`와 경로 접두어에만 적용합니다. 파일을 더할 때는 그 파일을 읽는 job을 먼저 확인합니다.
