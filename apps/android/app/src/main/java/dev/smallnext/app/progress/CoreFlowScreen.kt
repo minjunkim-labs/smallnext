@@ -206,7 +206,8 @@ fun CoreFlowApp(
                 onSuccess = {
                     // 삭제·철회의 진행 상태는 화면이 아니라 Activity의 ViewModel이 갖는다. 화면을 다시 만들어도 남는다.
                     val model = if (consent == null) null else viewModel<ConsentViewModel>().model
-                    CompositionLocalProvider(LocalSuggestionReports provides reports()) {
+                    // 흐름을 연 뒤 서버 AI를 끄고 화면을 다시 만들면 [reports]는 남지만 [consent]는 없다.
+                    CompositionLocalProvider(LocalSuggestionReports provides if (consent == null) null else reports()) {
                         CoreFlowScreen(it, privacyPolicyUrl = privacyPolicyUrl, consent = consent, consentModel = model, account = account(), smallerHint = smallerHint)
                     }
                 },

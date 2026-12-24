@@ -67,7 +67,7 @@ struct SuggestionReportButton: View {
             }
             Button("취소", role: .cancel) { }
         } message: {
-            Text("이 제안 글과 고른 이유만 보내요.")
+            Text("AI가 처음 쓴 글과 고른 이유만 보내요.")
         }
         .onChange(of: status) { _, status in
             guard status == .sent || status == .failed else { return }

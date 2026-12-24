@@ -79,7 +79,7 @@ class SuggestionReportScreenTest {
         }
     }
 
-    private fun show(flow: ProgressFlow, reports: SuggestionReports? = this.reports) =
+    private fun show(flow: ProgressFlow, reports: SuggestionReports? = this.reports, consent: AIConsent? = this.consent) =
         compose.setContent { CoreFlowApp(CompletableDeferred(flow), consent, reports = { reports }) }
 
     private fun waitForText(text: String) = compose.waitUntil(5_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().size == 1 }
@@ -106,7 +106,7 @@ class SuggestionReportScreenTest {
         waitForText("제안 신고")
         compose.onNodeWithText("제안 신고").assertHeightIsAtLeast(48.dp)
         click("제안 신고")
-        waitForText("이 제안 글과 고른 이유만 보내요.")
+        waitForText("AI가 처음 쓴 글과 고른 이유만 보내요.")
         for (reason in listOf("위험하거나 해로워요", "불쾌해요", "틀렸어요", "그 밖의 문제예요")) {
             compose.onNodeWithText(reason).assertHeightIsAtLeast(48.dp)
         }
@@ -167,6 +167,15 @@ class SuggestionReportScreenTest {
     fun theButtonIsAbsentWithoutServerAI() {
         val flow = flow(Question("책상에서 가장 먼저 걸리는 물건은 무엇인가요?"))
         show(flow, reports = null)
+        waitForText("답하기")
+        compose.onAllNodes(hasText("제안 신고")).assertCountEquals(0)
+    }
+
+    /** 흐름을 연 뒤 서버 AI를 끄고 화면을 다시 만든 경우다. 신고 객체는 앱 수명 동안 남는다. */
+    @Test
+    fun theButtonIsAbsentAfterServerAIIsTurnedOff() {
+        val flow = flow(Question("책상에서 가장 먼저 걸리는 물건은 무엇인가요?"))
+        show(flow, consent = null)
         waitForText("답하기")
         compose.onAllNodes(hasText("제안 신고")).assertCountEquals(0)
     }

@@ -183,7 +183,7 @@
     <!-- AI 제안 신고. iOS SuggestionReportButton과 같은 문구다. -->
     <string name="report_suggestion">제안 신고</string>
     <string name="report_title">어떤 점이 문제인가요?</string>
-    <string name="report_note">이 제안 글과 고른 이유만 보내요.</string>
+    <string name="report_note">AI가 처음 쓴 글과 고른 이유만 보내요.</string>
     <string name="report_harmful">위험하거나 해로워요</string>
     <string name="report_offensive">불쾌해요</string>
     <string name="report_wrong">틀렸어요</string>
