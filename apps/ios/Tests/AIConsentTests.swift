@@ -118,6 +118,96 @@ final class AIConsentTests: XCTestCase {
     }
 }
 
+/// 화면이 쓰는 규칙이다. 화면 자체는 `TimingUITests`가 본다.
+final class CoreFlowRulesTests: XCTestCase {
+    /// 예시 칩은 적은 글과 같은 길로 저장된다. 비어 있을 때만 보이고 입력란의 예시와 겹치지 않는다.
+    @MainActor
+    func testGoalExampleChipIsSavedLikeTypedTextAndThenHidden() throws {
+        let path = temporaryDatabasePath()
+        let provider = ScriptedProvider([])
+        let flow = try ProgressFlow(database: try AppDatabase(path: path), provider: provider)
+        let chips = GoalExample.chips(for: flow.goalInput)
+        XCTAssertEqual(chips, ["방 청소하기", "시험 공부하기", "보고서 쓰기"])
+        XCTAssertFalse(chips.contains { GoalExample.prompt.contains($0) })
+
+        var input = flow.goalInput
+        input.statement = chips[1]
+        try flow.updateGoalInput(input)
+        let reopened = try ProgressFlow(database: try AppDatabase(path: path), provider: provider)
+        XCTAssertEqual(reopened.goalInput.statement, chips[1])
+        XCTAssertTrue(GoalExample.chips(for: reopened.goalInput).isEmpty)
+        // 다른 칸을 적어도 목표가 비어 있으면 칩은 남는다.
+        XCTAssertEqual(GoalExample.chips(for: GoalInput(deadline: "금요일")), chips)
+    }
+
+    func testSmallerHintShowsOnlyOnTheFirstUntouchedAction() {
+        XCTAssertTrue(SmallerHint.shows(seen: false, isSplit: false, completed: 0, deferred: 0))
+        XCTAssertFalse(SmallerHint.shows(seen: true, isSplit: false, completed: 0, deferred: 0))
+        XCTAssertFalse(SmallerHint.shows(seen: false, isSplit: true, completed: 0, deferred: 0))
+        XCTAssertFalse(SmallerHint.shows(seen: false, isSplit: false, completed: 1, deferred: 0))
+        XCTAssertFalse(SmallerHint.shows(seen: false, isSplit: false, completed: 0, deferred: 1))
+    }
+
+    /// 저장과 보내기는 따로다. 저장만으로는 보내지 않고, 저장하지 않은 초안이 있으면 보내는 버튼이 없으며 초안은 요청에 들어가지 않는다.
+    @MainActor
+    func testSupplementalInformationIsSavedThenSentInTwoSteps() async throws {
+        let provider = ScriptedProvider([
+            .goalSummary("책상이 비어 있다"), .insufficientInfo("역할을 알 수 없어요."),
+            .action(ProposedAction(task: "종이 모으기", doneWhen: "종이가 한곳에 있다", estimatedMinutes: 3))
+        ])
+        let flow = try ProgressFlow(database: try AppDatabase(path: temporaryDatabasePath()), provider: provider)
+        try flow.updateGoalInput(GoalInput(statement: "책상 정리"))
+        try flow.prepareGoal()
+        await flow.waitForSuggestion()
+        try flow.confirmGoal(completionCriteria: "책상이 비어 있다")
+        await flow.waitForSuggestion()
+        guard case .insufficientInfo = flow.screen else { return XCTFail("\(flow.screen)") }
+        let goalID = try XCTUnwrap(flow.goalDetails?.id)
+        XCTAssertEqual(SupplementalStep(flow: flow, text: "", editing: false), .save(enabled: false))
+        XCTAssertEqual(SupplementalStep(flow: flow, text: " ", editing: true), .save(enabled: false))
+
+        try flow.updateSupplementalDraft("경력은 3년이에요", for: goalID)
+        XCTAssertEqual(SupplementalStep(flow: flow, text: "경력은 3년이에요", editing: true), .save(enabled: true))
+        try flow.confirmSupplementalContext("경력은 3년이에요", for: goalID)
+        await flow.waitForSuggestion()
+        XCTAssertEqual(SupplementalStep(flow: flow, text: "경력은 3년이에요", editing: false), .send)
+        let sentAfterSaving = await provider.requests.count
+        XCTAssertEqual(sentAfterSaving, 2)
+
+        // 다시 고치면 `저장`으로 돌아간다. 저장하지 않은 글은 보내지 않는다.
+        try flow.updateSupplementalDraft("저장하지 않은 글", for: goalID)
+        XCTAssertEqual(SupplementalStep(flow: flow, text: "저장하지 않은 글", editing: true), .save(enabled: true))
+        try flow.retrySuggestion()
+        await flow.waitForSuggestion()
+        let requests = await provider.requests
+        XCTAssertEqual(requests.count, 3)
+        let sent = String(describing: try XCTUnwrap(requests.last))
+        XCTAssertTrue(sent.contains("경력은 3년이에요"))
+        XCTAssertFalse(sent.contains("저장하지 않은 글"))
+        guard case .currentAction = flow.screen else { return XCTFail("\(flow.screen)") }
+    }
+
+    private func temporaryDatabasePath() -> String {
+        let path = NSTemporaryDirectory() + "core-flow-\(UUID().uuidString).sqlite"
+        addTeardownBlock {
+            for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
+        }
+        return path
+    }
+}
+
+private actor ScriptedProvider: ActionSuggestionProvider {
+    private var candidates: [SuggestionCandidate]
+    private(set) var requests: [SuggestionRequest] = []
+
+    init(_ candidates: [SuggestionCandidate]) { self.candidates = candidates }
+
+    func suggest(_ request: SuggestionRequest) async throws -> SuggestionCandidate {
+        requests.append(request)
+        return candidates.isEmpty ? .noAction : candidates.removeFirst()
+    }
+}
+
 @MainActor
 private final class Counter { var runs = 0 }
 

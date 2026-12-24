@@ -69,4 +69,16 @@ final class FireflyMathTests: XCTestCase {
         XCTAssertEqual(Embers.completion(text, jar: jar, 5, 0.7).1, 0)
         XCTAssertEqual(Embers.completion(text, jar: jar, 5, 0.1).1, 1)
     }
+
+    /// 예시 칩은 폭을 넘으면 다음 줄로 넘어가고 서로 겹치지 않는다.
+    func testWrapLayoutMovesChipsThatDoNotFitToTheNextRow() {
+        let sizes = [CGSize(width: 100, height: 48), CGSize(width: 90, height: 48), CGSize(width: 120, height: 60)]
+        let oneRow = WrapLayout.frames(sizes, width: 326, spacing: 8)
+        XCTAssertEqual(oneRow.frames.map(\.minX), [0, 108, 206])
+        XCTAssertEqual(oneRow.size, CGSize(width: 326, height: 60))
+        let twoRows = WrapLayout.frames(sizes, width: 210, spacing: 8)
+        XCTAssertEqual(twoRows.frames.map(\.origin), [CGPoint(x: 0, y: 0), CGPoint(x: 108, y: 0), CGPoint(x: 0, y: 56)])
+        XCTAssertEqual(twoRows.size, CGSize(width: 198, height: 116))
+        XCTAssertEqual(WrapLayout.frames([], width: 210, spacing: 8).size, .zero)
+    }
 }

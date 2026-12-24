@@ -158,7 +158,7 @@ struct PrivacyPolicyLink: View {
     }
 }
 
-/// `목표` 시트의 `AI와 내 정보`다. 동의 여부와 관계없이 기록과 익명 계정을 지울 수 있다.
+/// `목표` 시트에서 여는 `AI와 내 정보` 화면의 내용이다. 제목은 화면이 보인다. 동의 여부와 관계없이 기록과 익명 계정을 지울 수 있다.
 struct AIInfoSection: View {
     let consented: Bool
     let withdraw: () -> Void
@@ -177,10 +177,9 @@ struct AIInfoSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: FireflySpacing.content) {
-            Text("AI와 내 정보").font(.headline).accessibilityAddTraits(.isHeader)
             Text(consented
-                 ? "목표를 AI에 보내는 데 동의했어요. 철회해도 적어 둔 목표와 기록은 그대로 볼 수 있어요."
-                 : "목표를 AI에 보내는 데 동의하지 않았어요. 행동 제안을 받으려 하면 그때 물어볼게요.")
+                 ? "목표를 AI에 보내는 데 동의했어요"
+                 : "목표를 AI에 보내는 데 동의하지 않았어요")
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityFocused($statusFocused)
             PrivacyPolicyLink()

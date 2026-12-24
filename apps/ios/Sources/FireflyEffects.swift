@@ -139,8 +139,8 @@ struct WaitingFirefly: View {
     }
 }
 
-/// 나눈 행동의 남은 범위를 뜻하는 작은 빛이다. 장식이라 스크린리더가 건너뛰고, 뜻은 옆 문장이 전한다.
-struct RemainingLight: View {
+/// 글 앞에 두는 작은 반딧불이 빛이다. 나눈 행동의 원래 행동과 `목표` 시트의 완료 수 앞에 둔다. 장식이라 스크린리더가 건너뛰고, 뜻은 옆 글이 전한다.
+struct FireflyDot: View {
     var body: some View {
         Canvas { context, size in
             let center = CGPoint(x: size.width / 2, y: size.height / 2)

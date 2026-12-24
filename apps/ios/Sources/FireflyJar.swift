@@ -193,6 +193,46 @@ struct JarAboveLayout: Layout {
     }
 }
 
+/// 예시 칩 줄이다. 폭이 모자라면 다음 줄로 넘긴다.
+struct WrapLayout: Layout {
+    var spacing = FireflySpacing.compact
+
+    /// 각 뷰의 자리(왼쪽 위 기준)와 전체 크기다.
+    static func frames(_ sizes: [CGSize], width: CGFloat, spacing: CGFloat) -> (frames: [CGRect], size: CGSize) {
+        var frames: [CGRect] = []
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, used: CGFloat = 0
+        for size in sizes {
+            // 놓을 때 받는 폭은 화면 배율로 반올림될 수 있어 반 포인트까지는 같은 줄로 본다.
+            if x > 0, x + size.width > width + 0.5 {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+            used = max(used, x + size.width)
+            rowHeight = max(rowHeight, size.height)
+            x += size.width + spacing
+        }
+        return (frames, CGSize(width: used, height: y + rowHeight))
+    }
+
+    private func frames(_ width: CGFloat, _ subviews: Subviews) -> (frames: [CGRect], size: CGSize) {
+        // 한 칩이 줄보다 넓으면 줄 폭에 맞춰 글을 접는다.
+        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width.isFinite ? width : nil, height: nil)) }
+        return Self.frames(sizes, width: width, spacing: spacing)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        frames(proposal.width ?? .infinity, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(bounds.width, subviews).frames) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
+        }
+    }
+}
+
 /// 하단 막대 버튼 줄이다. 첫 버튼(`완료`)은 다른 버튼보다 약 1.6배 넓다.
 struct WeightedRowLayout: Layout {
     var weights: [CGFloat] = [1.6, 1, 1]
