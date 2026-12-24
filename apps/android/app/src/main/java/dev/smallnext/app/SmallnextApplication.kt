@@ -13,6 +13,8 @@ import dev.smallnext.app.progress.ServerAI
 import dev.smallnext.app.progress.ServerAISettings
 import dev.smallnext.app.progress.SharedPreferencesConsentStore
 import dev.smallnext.app.progress.SmallerHint
+import dev.smallnext.app.progress.SuggestionReportSender
+import dev.smallnext.app.progress.SuggestionReports
 import dev.smallnext.app.progress.defaultSuggestionProvider
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +39,11 @@ class SmallnextApplication : Application() {
     var account: AccountDeletion? = null
         private set
 
+    /** AI 제안 신고다. [account]와 같은 때에만 있다. */
+    @Volatile
+    var reports: SuggestionReports? = null
+        private set
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private var openedFlow: Deferred<ProgressFlow>? = null
@@ -52,6 +59,8 @@ class SmallnextApplication : Application() {
             val token: (suspend () -> String)? = captcha?.let { { TurnstileChallenge.shared.token(it) } }
             SupabaseAnonymousIdentity.create(url, key, KeystoreSessionStore(file), captchaToken = token).also {
                 account = AnonymousAccount(settings.apiBaseUrl, it)
+                val sender = SuggestionReportSender(settings.apiBaseUrl, it, consent)
+                reports = SuggestionReports(CoroutineScope(SupervisorJob() + Dispatchers.Main), sender::send)
             }
         }
         ProgressFlow.open(database, server ?: defaultSuggestionProvider(), appScope)

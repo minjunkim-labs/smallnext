@@ -180,6 +180,18 @@
     <string name="supplemental_storage_failed">저장하지 못했어요. 현재 편집 내용을 유지했어요. 다시 시도해 주세요.</string>
     <string name="supplemental_request_too_long">보낼 내용이 너무 길어요. 추가한 내용을 줄여 주세요. 적은 내용은 그대로 있어요.</string>
 
+    <!-- AI 제안 신고. iOS SuggestionReportButton과 같은 문구다. -->
+    <string name="report_suggestion">제안 신고</string>
+    <string name="report_title">어떤 점이 문제인가요?</string>
+    <string name="report_note">이 제안 글과 고른 이유만 보내요.</string>
+    <string name="report_harmful">위험하거나 해로워요</string>
+    <string name="report_offensive">불쾌해요</string>
+    <string name="report_wrong">틀렸어요</string>
+    <string name="report_other">그 밖의 문제예요</string>
+    <string name="report_sending">보내는 중</string>
+    <string name="report_sent">신고를 보냈어요.</string>
+    <string name="report_failed">신고를 보내지 못했어요. 잠시 뒤 다시 시도해 주세요.</string>
+
     <!-- 제안 문제 이유 7+3 -->
     <string name="problem_unsuitable">알맞은 행동을 찾지 못했어요</string>
     <string name="problem_interrupted">행동 제안이 중단됐어요</string>

@@ -158,6 +158,7 @@ internal fun ActionContent(
                         SmallerSection(smallerStatus, smaller, cancel, paused = !commandsEnabled)
                     }
                     CommandButton(R.string.defer, prominent = false, paused = !commandsEnabled, onClick = defer)
+                    if (smallerStatus is SmallerStatus.Question) ReportSuggestion(ReportableSuggestion.Kind.QUESTION, smallerStatus.question)
                 }
             }
         }
@@ -228,7 +229,7 @@ internal fun JarAbove(availableHeight: Dp, jar: @Composable (Modifier) -> Unit, 
 }
 
 /**
- * `설명·메모` 시트다. 대상 이름(없으면 `설명·메모`)이 제목이고, 설명, 자료 링크, 앞서 남긴 결과, 이 행동의 결과 메모 입력과 `남기기`를 담는다.
+ * `설명·메모` 시트다. 대상 이름(없으면 `설명·메모`)이 제목이고, 설명, 자료 링크, 앞서 남긴 결과, 이 행동의 결과 메모 입력과 `남기기`, `제안 신고`를 담는다.
  * 입력은 [onDraftChange]로 바로 자동 저장된다. 저장에 실패했으면 [saveAgain]이 `입력 다시 저장`을 보인다.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -299,6 +300,7 @@ private fun NotesBody(
         if (saveAgain != null) {
             CommandButton(R.string.save_draft_again, prominent = false, onClick = saveAgain)
         }
+        ReportSuggestion(ReportableSuggestion.Kind.ACTION, "${card.task}\n${card.doneWhen}")
     }
 }
 

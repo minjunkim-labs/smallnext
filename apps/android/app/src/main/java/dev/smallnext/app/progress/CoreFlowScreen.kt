@@ -178,7 +178,7 @@ private const val COMPACT_HEIGHT = 480
 /**
  * [consent]가 있으면(`android_server_ai` ON) 동의 없이 AI에 보내는 명령을 누를 때 동의 시트를 연다. 없으면 묻지 않는다.
  * [privacyPolicyUrl]은 검사를 마친 https 주소이고 없으면 링크를 보이지 않는다.
- * [account]는 흐름을 연 뒤에 읽는다. 서버 익명 계정이 있으면 `목표` 시트의 삭제 버튼이 계정까지 지운다(#360).
+ * [account]와 [reports]는 흐름을 연 뒤에 읽는다. 서버 익명 계정이 있으면 `목표` 시트의 삭제 버튼이 계정까지 지운다(#360).
  */
 @Composable
 fun CoreFlowApp(
@@ -187,6 +187,7 @@ fun CoreFlowApp(
     privacyPolicyUrl: String? = null,
     account: () -> AccountDeletion? = { null },
     smallerHint: SmallerHint? = null,
+    reports: () -> SuggestionReports? = { null },
 ) {
     val opened by produceState<Result<ProgressFlow>?>(null, flow) {
         value = try {
@@ -205,7 +206,9 @@ fun CoreFlowApp(
                 onSuccess = {
                     // 삭제·철회의 진행 상태는 화면이 아니라 Activity의 ViewModel이 갖는다. 화면을 다시 만들어도 남는다.
                     val model = if (consent == null) null else viewModel<ConsentViewModel>().model
-                    CoreFlowScreen(it, privacyPolicyUrl = privacyPolicyUrl, consent = consent, consentModel = model, account = account(), smallerHint = smallerHint)
+                    CompositionLocalProvider(LocalSuggestionReports provides reports()) {
+                        CoreFlowScreen(it, privacyPolicyUrl = privacyPolicyUrl, consent = consent, consentModel = model, account = account(), smallerHint = smallerHint)
+                    }
                 },
                 onFailure = {
                     Text(
@@ -1069,6 +1072,7 @@ private fun InsufficientInfoContent(
         ) {
             if (toAction) run { flow.dismissInformationNotice() } else openGoals()
         }
+        ReportSuggestion(ReportableSuggestion.Kind.NOTICE, notice.reason)
     }
 }
 
@@ -1106,6 +1110,7 @@ private fun ActionQuestionContent(
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
         QuestionAnswer(screen.question, R.string.goal_question_prompt, R.string.goal_question_answer_example, input, flow, run, save, isTitle = true)
         CommandButton(R.string.go_back, prominent = false, clickLabel = stringResource(R.string.go_back_to_goals_answer_hint), onClick = openGoals)
+        ReportSuggestion(ReportableSuggestion.Kind.QUESTION, screen.question)
     }
 }
 
@@ -1562,6 +1567,7 @@ private fun PreparingGoalContent(
                         run { flow.answerGoalQuestion(text) }
                     }
                 }
+                ReportSuggestion(ReportableSuggestion.Kind.QUESTION, question)
             }
             screen.problem == null && criteria != null -> {
                 Heading(R.string.goal_review_title, MaterialTheme.typography.titleLarge)
@@ -1588,6 +1594,7 @@ private fun PreparingGoalContent(
                         run { flow.confirmGoal(text) }
                     }
                 }
+                ReportSuggestion(ReportableSuggestion.Kind.COMPLETION_CRITERIA, criteria)
             }
             else -> WaitingStatus(screen.problem, reduceMotion, flow, run, preparingGoal = true)
         }
