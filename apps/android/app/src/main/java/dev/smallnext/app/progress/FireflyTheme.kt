@@ -95,11 +95,13 @@ object FireflyType {
     private val bold = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold).koreanWords()
     // 행동 글은 줄 길이도 고르게 맞춘다.
     private val heading = LineBreak.Heading.copy(wordBreak = LineBreak.WordBreak.Phrase)
-    val action = bold.copy(fontSize = 28.sp, lineHeight = 38.sp, lineBreak = heading)
-    val actionQuiet = bold.copy(fontSize = 24.sp, lineHeight = 33.sp, lineBreak = heading)
+    val action = bold.copy(fontSize = 32.sp, lineHeight = 42.sp, lineBreak = heading)
+    val actionQuiet = bold.copy(fontSize = 28.sp, lineHeight = 38.sp, lineBreak = heading)
     val completion = bold.copy(fontSize = 26.sp, lineHeight = 36.sp)
-    val screenTitle = bold.copy(fontSize = 23.sp, lineHeight = 31.sp)
-    val sheetTitle = bold.copy(fontSize = 21.sp, lineHeight = 28.sp)
+    val screenTitle = bold.copy(fontSize = 28.sp, lineHeight = 37.sp)
+    val sheetTitle = bold.copy(fontSize = 24.sp, lineHeight = 32.sp)
+    /** 입력란·구역의 이름이다. */
+    val fieldLabel = bold.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
 }
 
 /**
