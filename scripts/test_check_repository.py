@@ -222,6 +222,31 @@ object FireflyType { val bigTitle = bold.copy(fontSize = 30.sp, lineHeight = 40.
                 errors = self.drift(DESIGN, '  big-title:\n    fontSize: "30px"\n', f"  big-title:{size}\n{second}")
                 self.assertIn("typography.big-title has no fontSize", errors[0])
 
+    def test_system_size_token_with_an_unreadable_size_is_reported(self):
+        body = '  body:\n    fontFamily: "system"\n'
+        for size in ['\n    fontsize: "31px"\n', '\n    font-size: "31px"\n', ' {fontSize: "31px"}\n']:
+            with self.subTest(size=size):
+                errors = self.drift(DESIGN, body, f"  body:{size}")
+                self.assertEqual(1, len(errors), errors)
+                self.assertIn("typography.body has no fontSize", errors[0])
+
+    def test_nested_value_under_a_flat_token_is_reported(self):
+        self.assertTrue(self.drift(DESIGN, '  sheet: "20px"\n', '  sheet: "20px"\n    large: "40px"\n'))
+
+    def test_theme_behind_a_symlink_or_too_large_is_reported(self):
+        self.assertIn("too large", self.drift(IOS_THEME, "enum FireflyRadius", " " * 200_000 + "enum FireflyRadius")[0])
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as outside:
+            root = Path(folder)
+            for name, text in self.FILES.items():
+                target = Path(outside) / Path(name).name if name == IOS_THEME else root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
+            (root / IOS_THEME).parent.parent.mkdir(parents=True)
+            (root / IOS_THEME).parent.symlink_to(outside, target_is_directory=True)
+            errors = design_token_drift(root)
+            self.assertEqual(1, len(errors), errors)
+            self.assertIn("symlink", errors[0])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -38,6 +38,7 @@ THEME_TYPES = {
 TOKENS_OUTSIDE_THEMES = {"icon-ground", "icon-firefly"}
 # These typography tokens use the system size, so they may have no fontSize to compare (meta comes with #611).
 SYSTEM_SIZE_TYPOGRAPHY = {"body", "label", "meta"}
+MAX_DESIGN_SOURCE_BYTES = 200_000
 NUMBER = r"(\d+(?:\.\d+)?)"
 
 
@@ -134,9 +135,15 @@ def design_tokens(text):
             if key in tokens[section]:
                 raise ValueError(f"duplicate token {section}.{key}")
             token = key
+            if section == "typography" and value:
+                raise ValueError(f"typography.{token} has no fontSize line: {line.strip()}")
             tokens[section][token] = None if section == "typography" else value
-        elif section == "typography" and key == "fontSize":
+        elif section != "typography":
+            raise ValueError(f"cannot read {section} line: {line.strip()}")
+        elif key == "fontSize":
             tokens[section][token] = value or ""
+        elif re.fullmatch(r"font[-_]?size", key, re.IGNORECASE):
+            raise ValueError(f"typography.{token} has no fontSize line: {line.strip()}")
     for name, size in list(tokens["typography"].items()):
         if size is None:
             if name not in SYSTEM_SIZE_TYPOGRAPHY:
@@ -192,12 +199,22 @@ def theme_value(expression, section, unit, kotlin):
     return values.pop() if len(values) == 1 else None
 
 
+def read_design_source(root, path):
+    """Read one repository file; refuse symlinks anywhere in its path and files too large for the patterns here."""
+    file = root / path
+    if file.resolve() != root.resolve() / path:
+        raise ValueError(f"{path} is behind a symlink")
+    if file.stat().st_size > MAX_DESIGN_SOURCE_BYTES:
+        raise ValueError(f"{path} is too large")
+    return file.read_text(encoding="utf-8")
+
+
 def design_token_drift(root):
     """DESIGN.md frontmatter tokens must have the same value in both theme files."""
     try:
-        tokens = design_tokens((root / DESIGN).read_text(encoding="utf-8"))
+        tokens = design_tokens(read_design_source(root, DESIGN))
         # Drop comments so that a commented-out declaration is not read as a value.
-        themes = {path: re.sub(r"/\*.*?\*/|//[^\n]*", "", (root / path).read_text(encoding="utf-8"), flags=re.DOTALL)
+        themes = {path: re.sub(r"/\*.*?\*/|//[^\n]*", "", read_design_source(root, path), flags=re.DOTALL)
                   for path in (IOS_THEME, ANDROID_THEME)}
     except (OSError, ValueError) as error:
         return [f"{DESIGN}: design tokens: {error}"]
