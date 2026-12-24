@@ -19,6 +19,8 @@ WAIT_SECONDS = 600
 UNACQUIRED = "The job was not acquired by Runner of type hosted"
 # These fail only because a job they need did not succeed.
 AGGREGATE_JOBS = ("Project checks", "ci")
+# Project checks does not need these, so losing them does not explain its failure.
+NOT_GATED = ("repository / Repository hygiene", "ci")
 
 
 def api_post(repo, endpoint):
@@ -86,12 +88,15 @@ def decide(event, repo, get):
         if job["conclusion"] in ("success", "skipped"):
             continue
         if unacquired(job, get):
-            lost.append(repr(job["name"]))
+            lost.append(job["name"])
         elif job["name"] not in AGGREGATE_JOBS or job["conclusion"] != "failure":
             return False, f"{job['name']!r} ended with {job['conclusion']} for another reason"
     if not lost:
         return False, "No job was left without a runner"
-    found = f"No runner for {', '.join(lost)} in attempt {attempt} of {MAX_ATTEMPTS}"
+    gate = next(job for job in jobs if job["name"] == "Project checks")
+    if gate["conclusion"] == "failure" and set(lost) <= set(NOT_GATED):
+        return False, "'Project checks' failed although every job it needs got a runner"
+    found = f"No runner for {', '.join(map(repr, lost))} in attempt {attempt} of {MAX_ATTEMPTS}"
     if attempt >= MAX_ATTEMPTS:
         return False, f"{found}; this was the last automatic attempt"
     stale = stale_head(run, repo, get)

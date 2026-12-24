@@ -115,6 +115,15 @@ class RerunTests(unittest.TestCase):
         self.jobs[3] = self.job(4, "ios / test", "success")
         self.assert_left("No job was left without a runner")
 
+    def test_gate_failure_that_the_missing_runner_does_not_explain_is_left(self):
+        for index, number, name in ((1, 2, "repository / Repository hygiene"), (5, 6, "ci")):
+            with self.subTest(lost=name):
+                self.setUp()
+                self.jobs[3] = self.job(4, "ios / test", "success")
+                self.jobs[index] = self.lost_job(number, name)
+                self.annotations = {number: [{"message": LOST}]}
+                self.assert_left("'Project checks' failed although")
+
     def test_cancellation_needs_every_sign_of_a_missing_runner(self):
         other = [{"message": "Canceling since a higher priority waiting request exists"}]
         for change in ({"steps": [{"name": "Set up job"}]}, {"runner_name": "GitHub Actions 7"}, None):
