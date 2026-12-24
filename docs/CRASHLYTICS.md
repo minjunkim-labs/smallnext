@@ -120,7 +120,8 @@ google-services 플러그인과 `google-services.json`은 사용하지 않습니
 설정이 누락되거나 형식이 잘못되면 Firebase를 초기화하거나 보고서를 보내지 않습니다.
 설정이 없어도 Debug·Release·CI 빌드는 성공합니다.
 Crashlytics SDK는 build ID가 없으면 시작할 때 앱을 종료합니다. 에뮬레이터에서 확인했습니다.
-그래서 build ID를 넣는 Crashlytics Gradle 플러그인을 적용합니다. 현재 minify OFF라 매핑 업로드는 끕니다.
+그래서 build ID를 넣는 Crashlytics Gradle 플러그인을 적용합니다. 매핑 업로드는 google-services 설정이 필요해 끕니다.
+Release는 R8로 난독화하므로 Crashlytics의 Release 스택은 난독화된 이름으로 보입니다. 읽으려면 그 빌드의 `apps/android/app/build/outputs/mapping/release/mapping.txt`를 보관했다가 `retrace`로 풉니다. 같은 매핑이 AAB에도 들어 있습니다.
 
 ### 에뮬레이터 합성 크래시
 

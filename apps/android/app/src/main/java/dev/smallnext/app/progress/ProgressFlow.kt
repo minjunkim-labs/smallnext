@@ -2,6 +2,7 @@ package dev.smallnext.app.progress
 
 import android.database.Cursor
 import android.util.Log
+import androidx.annotation.Keep
 import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.google.gson.Gson
@@ -19,6 +20,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** 필드 이름이 기기 DB에 저장하는 JSON 키다. R8이 이름을 바꾸면 이전 판이 저장한 입력을 읽지 못하므로 [Keep]으로 고정한다. */
+@Keep
 data class GoalInput(
     val statement: String = "",
     val deadline: String = "",

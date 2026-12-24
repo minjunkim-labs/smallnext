@@ -1,5 +1,6 @@
 package dev.smallnext.app.progress
 
+import androidx.annotation.Keep
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
@@ -260,8 +261,11 @@ class ServerSuggestionProvider private constructor(
         })
     }
 
+    // 아래 [Keep] 클래스의 필드 이름이 요청 JSON의 키다. R8이 이름을 바꾸거나 읽지 않는 필드를 지우지 않게 한다.
+    @Keep
     private class Payload(val state_key: String, val input: Input)
 
+    @Keep
     @Suppress("PropertyName")
     private class Input(request: SuggestionRequest) {
         val goal = request.goal
@@ -304,6 +308,7 @@ class ServerSuggestionProvider private constructor(
 
     private class Result(val disposition: String, val proposal: Proposal?)
 
+    @Keep
     @Suppress("PropertyName")
     private data class Proposal(
         val status: String,

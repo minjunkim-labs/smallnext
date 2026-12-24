@@ -49,13 +49,16 @@ android {
     }
     buildTypes {
         all {
-            // minify OFF라 올릴 매핑이 없다. 업로드에는 google-services 설정도 필요하다.
+            // R8 매핑을 Crashlytics에 올리지 않는다. 업로드에는 google-services 설정이 필요하다. AAB에는 매핑이 들어 있다.
             configure<com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension> {
                 mappingFileUploadEnabled = false
             }
         }
         release {
-            isMinifyEnabled = false
+            // 앱 전용 규칙 파일은 없다. Gson이 필드 이름을 JSON 키로 쓰는 클래스에는 @Keep이나 @SerializedName을 붙인다.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             signingConfig = signingConfigs.findByName("release")
         }
     }

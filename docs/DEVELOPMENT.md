@@ -321,6 +321,7 @@ cd apps/android
 
 결과는 `apps/android/app/build/outputs/bundle/release/app-release.aab`입니다. 서명은 `jarsigner -verify app-release.aab`로 확인하고 Play Console에 올립니다.
 서버 AI·Crashlytics 설정(`SMALLNEXT_*`)도 같은 파일에서 읽습니다. 출시 빌드의 플래그 기본값은 등록 파일을 따릅니다.
+`release`는 R8로 코드와 리소스를 줄이고 이름을 바꿉니다. Gson이 필드 이름을 JSON 키로 쓰는 클래스에는 `@Keep`이나 `@SerializedName`을 붙입니다. 붙이지 않으면 저장한 입력을 다음 판이 읽지 못하거나 서버 요청의 키가 바뀝니다. CI는 Debug만 빌드하므로 이 문제를 잡지 못합니다.
 
 ```sh
 adb shell am start -n dev.smallnext.app/.MainActivity --ez android_core_flow true
