@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from ci_scope import needs_simulator, scopes
+from deploy_production import SNAPSHOT
 
 
 ALL = {"api": True, "container": True, "ios": True, "android": True}
@@ -74,7 +75,7 @@ class ScopeTests(unittest.TestCase):
     def test_known_review_and_policy_changes_do_not_build_apps(self):
         paths = [
             ".github/workflows/agent-review.yml",
-            "scripts/review_context.py", "scripts/review_failure.py", "scripts/test_review_failure.py",
+            "scripts/review_failure.py", "scripts/test_review_failure.py",
             "scripts/review_report.py", "scripts/test_review_report.py",
         ]
         for path in paths:
@@ -124,12 +125,20 @@ class ScopeTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assert_selected([f"scripts/{name}.py"], container=True)
 
+    def test_every_bundled_script_runs_the_container_check(self):
+        # `make api-image-check` deploys the bundle, so a script added to it must not skip that check.
+        bundled = [path for path in SNAPSHOT if path.startswith("scripts/") and path.endswith(".py")]
+        self.assertIn("scripts/review_context.py", bundled)
+        for path in bundled:
+            with self.subTest(path=path):
+                self.assertTrue(self.selected([path])["container"])
+
     def test_single_project_scripts_select_their_project(self):
         self.assert_selected(["scripts/oauth_quality.py"], api=True)
         self.assert_selected(["scripts/gradle_retry.sh"], android=True)
 
     def test_mixed_maintenance_and_app_changes_still_check_the_app(self):
-        self.assert_selected(["scripts/review_context.py", "apps/ios/Sources/AppDatabase.swift"], ios=True)
+        self.assert_selected(["scripts/review_report.py", "apps/ios/Sources/AppDatabase.swift"], ios=True)
 
     def test_orchestrator_and_unknown_workflows_check_all_projects(self):
         for path in [".github/workflows/project-checks.yml", ".github/workflows/new.yml"]:
