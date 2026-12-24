@@ -566,7 +566,13 @@ internal fun CoreFlowScreen(
                         ) { completeCard(target.card.id) }
                         is ProgressScreen.AwaitingNextAction -> WaitingStatus(target.problem, reduced(), flow, run)
                         is ProgressScreen.OnHold -> OnHoldContent(target, reduced(), flow, run, resume)
-                        is ProgressScreen.InsufficientInfo -> InsufficientInfoContent(target, state, flow, run, announce, clearProblem = { goalInputProblem = null }) { showingGoals = true }
+                        is ProgressScreen.InsufficientInfo -> InsufficientInfoContent(
+                            target, state, flow, run, announce,
+                            clearProblem = {
+                                goalInputProblem = null
+                                consentDeclined = false
+                            },
+                        ) { showingGoals = true }
                         is ProgressScreen.ActionQuestion -> ActionQuestionContent(target, state.suggestionInput, flow, run, save) { showingGoals = true }
                         is ProgressScreen.StoppedGoal -> StoppedGoalContent(target.card)
                     }
@@ -637,6 +643,7 @@ internal fun CoreFlowScreen(
                         smallerHint?.reset()
                         storageFailed = false
                         goalInputProblem = null
+                        goalFieldProblems.clear()
                         consentDeclined = false
                     },
                     model = consentModel,

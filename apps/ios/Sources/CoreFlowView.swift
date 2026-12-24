@@ -777,6 +777,7 @@ struct CoreFlowView: View {
         // 이미 목표 입력 화면이면 화면이 바뀌지 않는다. 지운 입력이 다음 명령에서 다시 저장되지 않게 여기서 비운다.
         goalInputDraft = flow.goalInput
         goalInputProblem = nil
+        invalidGoalFields = []
         storageFailed = false
         consent.clearNotice()
     }
@@ -1448,10 +1449,13 @@ struct CoreFlowView: View {
         } catch ProgressFlowError.goalBlockerTooLong {
             let message = "막힌 점이 너무 길어요. 한글 약 680자까지 줄여 주세요. 적은 내용은 그대로 있어요."
             goalInputProblem = message
+            // 줄일 입력란이 접혀 있을 수 있다.
+            goalContextExpanded = true
             AccessibilityNotification.Announcement(message).post()
         } catch ProgressFlowError.goalInputTooLong {
             let message = "적은 내용이 너무 길어요. 긴 자료부터 줄여 주세요. 모두 합쳐 한글 약 7,500자까지예요. 적은 내용은 그대로 있어요."
             goalInputProblem = message
+            goalContextExpanded = true
             AccessibilityNotification.Announcement(message).post()
         } catch where editingSupplemental {
             reportSupplementalFailure(error)

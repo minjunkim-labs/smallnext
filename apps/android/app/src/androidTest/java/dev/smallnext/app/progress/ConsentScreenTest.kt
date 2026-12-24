@@ -43,6 +43,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.smallnext.app.data.AppDatabase
 import dev.smallnext.app.progress.SuggestionCandidate.Action
 import dev.smallnext.app.progress.SuggestionCandidate.GoalSummary
+import dev.smallnext.app.progress.SuggestionCandidate.InsufficientInfo
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -381,6 +382,27 @@ class ConsentScreenTest {
         waitUntilGone(declined)
     }
 
+    // 거절한 뒤 새 정보를 고쳐 저장하면 이전 안내를 지운다. 방금 저장한 결과처럼 읽히지 않게 한다.
+    @Test
+    fun savingNewInformationClearsTheDeclinedNotice() {
+        val resend = "이 정보로 다시 제안"
+        val field = hasText("추가로 알려줄 내용") and hasSetTextAction()
+        show(flowWithGoal(ScriptedProvider(InsufficientInfo(InsufficientInfoFixture.REASON))))
+        waitForText("저장")
+        compose.onNode(field).performScrollTo().performTextInput("자료가 있어요.")
+        click("저장")
+        waitForText(resend)
+        click(resend)
+        waitForText(title)
+        tap(later)
+        waitForText(declined)
+        compose.onNode(field).performScrollTo().performTextReplacement("다른 자료가 있어요.")
+        waitForText("저장")
+        click("저장")
+        waitForText(resend)
+        compose.onNodeWithText(declined).assertDoesNotExist()
+    }
+
     // 동의를 저장하지 못하면 시트에 남아 저장 실패를 알리고 아무것도 보내지 않는다.
     @Test
     fun nothingIsSentWhenStoringConsentFails() {
@@ -656,6 +678,28 @@ class ConsentScreenTest {
         closeGoals()
         compose.onNodeWithText("아직 제출하지 않은 목표").assertDoesNotExist()
         compose.onNodeWithText(request).assertIsNotEnabled()
+    }
+
+    // 형식 오류가 보이는 입력을 지우면 오류도 지운다. 남은 오류는 비운 선택 입력을 다시 펼친다.
+    @Test
+    fun deletingGoalInputAlsoClearsItsFieldProblems() {
+        consent.grant()
+        val flow = emptyFlow()
+        runBlocking { flow.updateGoalInput(GoalInput(goalText, materialLinks = "file:///tmp/plant")) }
+        show(flow)
+        waitForText(request)
+        click(request)
+        val links = hasText("링크 (한 줄에 하나)") and hasSetTextAction()
+        val problem = SemanticsMatcher.keyIsDefined(SemanticsProperties.Error)
+        compose.waitUntil(5_000) { compose.onAllNodes(links and problem).fetchSemanticsNodes().size == 1 }
+        openAIInfo()
+        click(deleteButton)
+        waitForText(dialogTitle)
+        tap("삭제")
+        waitForText(deleted)
+        closeGoals()
+        compose.onNode(links).assertDoesNotExist()
+        compose.onNode(problem).assertDoesNotExist()
     }
 
     // 동의한 상태에서도 지운다. 동의는 그대로 두고 철회 버튼이 남는다.
