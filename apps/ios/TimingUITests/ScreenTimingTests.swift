@@ -971,11 +971,17 @@ final class ScreenTimingTests: XCTestCase {
         for dismissal in ["힌트 닫기", "더 작게"] {
             deleteLocalData()
             let app = localApp()
-            startLocalGoal(app, goal: "힌트 확인 \(UUID().uuidString)", firstAction: first)
+            let goal = "힌트 확인 \(UUID().uuidString)"
+            startLocalGoal(app, goal: goal, firstAction: first)
             let hint = app.staticTexts[text]
             XCTAssertTrue(hint.waitForExistence(timeout: 10))
             assertTouchTarget(app.buttons["힌트 닫기"], "힌트 닫기")
             XCTAssertNotNil(attach(app, name: "smaller-hint"))
+            // 새 목표를 시작하거나 다른 목표로 옮기는 것은 힌트를 닫거나 명령을 쓴 것이 아니다.
+            startLocalGoal(app, goal: "힌트 확인 \(UUID().uuidString)", firstAction: first)
+            XCTAssertTrue(hint.waitForExistence(timeout: 10))
+            selectLocalGoal(app, goal: goal)
+            XCTAssertTrue(hint.waitForExistence(timeout: 10))
             app.buttons[dismissal].tap()
             XCTAssertTrue(hint.waitForNonExistence(timeout: 10))
             if dismissal == "더 작게" {

@@ -188,8 +188,6 @@ struct CoreFlowView: View {
                 showingNotes = false
             }
             if newScreen == .goalInput { goalInputDraft = flow.goalInput }
-            // 첫 행동에서 막대의 명령을 썼거나 그 행동을 떠났다. 기록을 모두 지워 떠난 것이면 처음으로 돌아간다.
-            if case .currentAction = oldScreen, !flow.goals.isEmpty { smallerHintSeen = true }
             // 진행 화면(현재 행동·다음 행동 대기·보류)을 떠나면(예: 같은 목표 중단) 연출을 끝내고 새 화면을 바로 알린다.
             switch newScreen {
             case .currentAction, .awaitingNextAction, .onHold: break
@@ -961,9 +959,9 @@ struct CoreFlowView: View {
                 if !pinsCommands(smaller) {
                     VStack(alignment: .leading, spacing: FireflySpacing.command) {
                         if smallerHintShown { smallerHint }
-                        commandButton("완료") { try flow.complete() }
+                        commandButton("완료", command: barCommand { try flow.complete() })
                         smallerSection(smaller)
-                        commandButton("나중에", prominent: false) { try flow.deferAction() }
+                        commandButton("나중에", prominent: false, command: barCommand { try flow.deferAction() })
                     }
                     .padding(.top, FireflySpacing.command)
                     // 더 작게 연출이 도는 동안 본문 명령도 막대처럼 잠시 누를 수 없다.
@@ -1122,11 +1120,20 @@ struct CoreFlowView: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// `완료`·`더 작게`·`나중에`다. 하나라도 쓰면 `더 작게` 힌트는 다시 보이지 않는다. 목표를 바꾸거나 새로 시작하는 것은 쓴 것이 아니다.
+    /// 동의를 거절해 실행하지 않은 `더 작게`도 쓴 것이 아니다.
+    private func barCommand(_ command: @escaping @MainActor () throws -> Void) -> @MainActor () throws -> Void {
+        {
+            smallerHintSeen = true
+            try command()
+        }
+    }
+
     private func barButton(_ title: String, kind: FireflyButtonStyle.Kind, asksAI: Bool = false,
                            command: @escaping @MainActor () throws -> Void) -> some View {
         Button(title) {
-            if asksAI { return askAI(command: command) }
-            run(command)
+            if asksAI { return askAI(command: barCommand(command)) }
+            run(barCommand(command))
         }
         .buttonStyle(FireflyButtonStyle(kind: kind, height: FireflySpacing.barButton, horizontalPadding: FireflySpacing.compact))
     }
@@ -1252,9 +1259,7 @@ struct CoreFlowView: View {
     }
 
     private var smallerButton: some View {
-        suggestionButton("더 작게", prominent: false) {
-            try flow.makeSmaller()
-        }
+        suggestionButton("더 작게", prominent: false, command: barCommand { try flow.makeSmaller() })
     }
 
     /// `asTitle`이면 질문이 화면 제목이다.
