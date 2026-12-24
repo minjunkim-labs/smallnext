@@ -41,7 +41,7 @@ def unacquired(job, get):
 
 
 def stale_head(run, repo, get):
-    """Say why a re-run would test an old head, or cancel the run of a newer one."""
+    """Say why a re-run would test an old head, or a head that already has a newer run."""
     if run["event"] == "push":
         if run["head_branch"] != "main" or get("branches/main")["commit"]["sha"] != run["head_sha"]:
             return "The run's head is no longer the head of main"
