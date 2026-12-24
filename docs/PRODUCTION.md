@@ -394,6 +394,12 @@ Caddy는 `/privacy/`, `/support/`, `/delete-account/`에서 정적 페이지를 
 
 `/delete-account/`는 Google Play의 [계정 삭제 요구사항](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en)(2026-12-24 확인)에 맞춘 페이지다. Play Console 데이터 보안 양식의 계정 삭제 URL에 이 주소를 넣는다.
 배포 전에 요청받을 이메일 주소를 두 곳에 넣는다: 버튼의 `mailto:` 바로 뒤, `받는 주소`의 `[확정 필요]`. 주소가 없으면 버튼이 받는 사람 없는 메일을 연다.
+이미 실행 중인 Caddy는 바뀐 `Caddyfile`을 스스로 다시 읽지 않는다. 배포 스크립트도 Caddy를 다시 시작하지 않는다. `Caddyfile`을 바꾼 배포 뒤에는 서버의 `/opt/smallnext`에서 다시 시작하고, 브라우저로 `/delete-account/`가 열리는지 확인한다.
+
+```sh
+docker compose --env-file infra/production/.env.production --env-file infra/production/.env.image \
+  -f infra/production/compose.yaml restart caddy
+```
 
 ### 이메일로 받은 삭제 요청을 처리한다
 

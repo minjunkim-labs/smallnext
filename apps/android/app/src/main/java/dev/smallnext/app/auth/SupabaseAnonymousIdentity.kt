@@ -268,6 +268,7 @@ class SupabaseAnonymousIdentity internal constructor(
         // SDK는 `session_not_found`에서 메모리의 세션을 따로 지운다. 먼저 기다려 새로 가입한 세션이 지워지지 않게 한다.
         if (error is AuthSessionMissingException) {
             withTimeoutOrNull(SDK_CLEAR_TIMEOUT) { auth.sessionStatus.first { it is SessionStatus.NotAuthenticated } }
+                ?: throw SuggestionException(SuggestionFailure.UNAVAILABLE)
         }
         sessions.deleteAllowed = true
         try {
