@@ -1,0 +1,17 @@
+[Unit]
+Description=Check the last fifteen minutes of Smallnext AI metrics for urgent findings
+# Not Requires: with Docker down this check must run and fail, so the alert handler starts.
+Wants=docker.service network-online.target
+After=docker.service network-online.target
+# Set up /etc/smallnext/alert.env and this handler before enabling the timer.
+OnFailure=smallnext-ai-alert.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/smallnext
+# Exit 2 means an urgent finding, 1 means the report failed. Both start the alert handler.
+ExecStart=/usr/bin/docker compose --env-file infra/production/.env.production --env-file infra/production/.env.image -f infra/production/compose.yaml run --rm --no-deps --pull never -T api report-ai-metrics --recent 15
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=smallnext-ai-health
+TimeoutStartSec=120

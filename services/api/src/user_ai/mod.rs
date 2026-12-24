@@ -4,16 +4,18 @@ mod auth;
 pub mod budget;
 pub mod metrics;
 pub(crate) mod provider;
+pub mod report;
 pub mod reports;
 use crate::suggestion::{AiInput, Disposition, Proposal, validate_input};
 use axum::{
     Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, State},
+    extract::{DefaultBodyLimit, State, rejection::BytesRejection},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, post},
 };
+use metrics::{Failure, Rejection, Stage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::PgPool;
@@ -50,6 +52,7 @@ pub struct Config {
     daily_limit: i64,
     user_daily_requests: i64,
     usage_key: Vec<u8>,
+    rejections: metrics::Rejections,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -119,7 +122,13 @@ impl Config {
             user_daily_requests: provider::number("AI_USER_DAILY_REQUESTS", USER_DAILY_CEILING)?
                 as i64,
             usage_key: usage_key.into_bytes(),
+            rejections: metrics::Rejections::default(),
         }))
+    }
+
+    /// The router's rejection counts, for the caller that flushes them.
+    pub fn rejections(&self) -> metrics::Rejections {
+        self.rejections.clone()
     }
 }
 
@@ -140,6 +149,7 @@ impl Config {
             daily_limit: 100_000,
             user_daily_requests: 1_000,
             usage_key: b"test-usage-key-with-at-least-32-bytes".to_vec(),
+            rejections: metrics::Rejections::default(),
         }
     }
     fn with_test_server(mut self, url: String) -> Self {
@@ -186,73 +196,101 @@ fn routes(server: Arc<Server>) -> Router {
 pub(crate) async fn suggest(
     State(server): State<Arc<Server>>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Result<Bytes, BytesRejection>,
 ) -> Response {
     let started = Instant::now();
     let timing_id = crate::timing::run_id(&headers);
+    let trace = metrics::Trace::default();
+    let reject = |reason: Rejection| {
+        server.config.rejections.count(reason);
+        reason.status().into_response()
+    };
+    let body = match body {
+        Ok(body) => body,
+        Err(error) => {
+            server.config.rejections.count(Rejection::InvalidRequest);
+            return error.into_response();
+        }
+    };
     if let Err(status) = crate::transport::json_request(&headers) {
+        server.config.rejections.count(Rejection::InvalidRequest);
         return status.into_response();
     }
-    let uid = match authenticate(&server, &headers, AUTHENTICATION_LIMIT).await {
+    let uid = match authenticate(&server, &headers, &trace, AUTHENTICATION_LIMIT).await {
         Ok(uid) => uid,
         Err(status) => return status.into_response(),
     };
     let authentication_left = AUTHENTICATION_LIMIT.saturating_sub(started.elapsed());
     let Ok(request) = serde_json::from_slice::<SuggestionRequest>(&body) else {
-        return StatusCode::BAD_REQUEST.into_response();
+        return reject(Rejection::InvalidRequest);
     };
     if !crate::transport::valid_state_key(&request.state_key) {
-        return StatusCode::BAD_REQUEST.into_response();
+        return reject(Rejection::InvalidRequest);
     }
     if validate_input(&request.input).is_err() {
-        return StatusCode::BAD_REQUEST.into_response();
+        return reject(Rejection::InvalidRequest);
     }
     // Hyper drops this handler when the client disconnects, which also leaves the queue.
-    let permit = match server.admission.enter(&uid).await {
+    let queued = trace.time(Stage::Queue, server.admission.enter(&uid));
+    let permit = match queued.await {
         Ok(permit) => permit,
-        Err(status) => return status.into_response(),
+        Err(status) => return reject(Rejection::from_admission(status)),
     };
     // The session can end while a request queues. Check again before anything is reserved or sent.
     if permit.waited
-        && let Err(status) = authenticate(&server, &headers, authentication_left).await
+        && let Err(status) = authenticate(&server, &headers, &trace, authentication_left).await
     {
         return status.into_response();
     }
-    let reservation = match budget::reserve(
-        &server.database,
-        &uid,
-        &metrics::user_hash(&server.config.usage_key, &uid),
-        request
-            .input
-            .request_kind
-            .as_deref()
-            .unwrap_or("first_action"),
-        server.config.provider.role_ceiling() * 2,
-        budget::Limits {
-            month: server.config.budget_limit,
-            day: server.config.daily_limit,
-            user_requests: server.config.user_daily_requests,
-        },
-    )
-    .await
+    let kind = request
+        .input
+        .request_kind
+        .clone()
+        .unwrap_or_else(|| "first_action".into());
+    let reservation = match trace
+        .time(
+            Stage::Reserve,
+            budget::reserve(
+                &server.database,
+                &uid,
+                &metrics::user_hash(&server.config.usage_key, &uid),
+                &kind,
+                server.config.provider.role_ceiling() * 2,
+                budget::Limits {
+                    month: server.config.budget_limit,
+                    day: server.config.daily_limit,
+                    user_requests: server.config.user_daily_requests,
+                },
+            ),
+        )
+        .await
     {
         Ok(value) => value,
-        Err(status) => return status.into_response(),
+        Err(reason) => return reject(reason),
     };
+    let recorder = metrics::Recorder::new(
+        server.database.clone(),
+        reservation.metric,
+        kind,
+        started,
+        trace,
+    );
     // Hyper owns the future. Drop aborts auth/provider I/O and rolls back the active lock.
     // The committed reservation remains charged if cancellation prevents settlement.
+    // Dropping the recorder, polled or not, records the cancellation.
     let future = async move {
         let _permit = permit;
-        let metric = reservation.metric;
-        let (disposition, proposal, usage, cost) = match tokio::time::timeout(
+        let trace = &recorder.trace;
+        let (disposition, proposal, usage) = match tokio::time::timeout(
             server.config.evaluation_timeout,
-            server.config.provider.evaluate(&request.input),
+            server.config.provider.evaluate(&request.input, trace),
         )
         .await
         {
             Err(_) => {
+                trace.time_out();
                 reservation.release().await;
-                (Disposition::TimedOut, None, Vec::new(), None)
+                (Disposition::TimedOut, None, Vec::new())
             }
             Ok(evaluation) => {
                 if reservation
@@ -265,17 +303,13 @@ pub(crate) async fn suggest(
                     .await
                     .is_err()
                 {
-                    (Disposition::Failed, None, evaluation.usage, None)
+                    trace.fail(None, Failure::SettlementFailed);
+                    (Disposition::Failed, None, evaluation.usage)
                 } else {
-                    let cost = Some(evaluation.charged);
+                    trace.settled(evaluation.charged);
                     match evaluation.result {
-                        Ok(proposal) => (
-                            Disposition::Accepted,
-                            Some(proposal),
-                            evaluation.usage,
-                            cost,
-                        ),
-                        Err(reason) => (reason, None, evaluation.usage, cost),
+                        Ok(proposal) => (Disposition::Accepted, Some(proposal), evaluation.usage),
+                        Err(reason) => (reason, None, evaluation.usage),
                     }
                 }
             }
@@ -286,7 +320,7 @@ pub(crate) async fn suggest(
             .unwrap()
             .into();
         let elapsed_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
-        metrics::record(&server.database, metric, &disposition, elapsed_ms, cost).await;
+        recorder.finish(&disposition, elapsed_ms).await;
         let response = SuggestionResponse {
             disposition,
             proposal,
@@ -298,25 +332,29 @@ pub(crate) async fn suggest(
     crate::transport::deferred_response(crate::timing::response(timing_id, started, future))
 }
 
+/// Times one identity check and counts its rejection once.
 async fn authenticate(
     server: &Server,
     headers: &HeaderMap,
+    trace: &metrics::Trace,
     limit: Duration,
 ) -> Result<String, StatusCode> {
     let authorized = server
         .config
         .supabase
         .authorize(headers, &server.database, true);
-    let status = match tokio::time::timeout(limit, authorized).await {
+    let authorized = trace.time(Stage::Auth, tokio::time::timeout(limit, authorized));
+    let (status, reason) = match authorized.await {
         Ok(Ok(uid)) => return Ok(uid),
-        Ok(Err(status)) => status,
-        Err(_) => StatusCode::GATEWAY_TIMEOUT,
+        Ok(Err(status)) => (status, Rejection::from_auth(status)),
+        Err(_) => (StatusCode::GATEWAY_TIMEOUT, Rejection::AuthTimeout),
     };
     // Fixed text and status only: operators count rejected identities from host logs.
     tracing::warn!(
         status = status.as_u16(),
         "AI request rejected: authentication"
     );
+    server.config.rejections.count(reason);
     Err(status)
 }
 
@@ -399,20 +437,35 @@ fn client(timeout: Duration) -> Result<reqwest::Client, &'static str> {
         .map_err(|_| "cannot initialize HTTPS client")
 }
 
-async fn read_json(mut response: reqwest::Response, limit: usize) -> Result<Value, ()> {
-    if !response.status().is_success()
-        || response.content_length().is_some_and(|n| n > limit as u64)
-    {
-        return Err(());
+/// Why a remote JSON body was not read. The body itself never leaves `read_json`.
+enum ReadError {
+    Status(u16),
+    Timeout,
+    Connection,
+    Invalid,
+}
+
+async fn read_json(mut response: reqwest::Response, limit: usize) -> Result<Value, ReadError> {
+    if !response.status().is_success() {
+        return Err(ReadError::Status(response.status().as_u16()));
+    }
+    if response.content_length().is_some_and(|n| n > limit as u64) {
+        return Err(ReadError::Invalid);
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| ())? {
+    while let Some(chunk) = response.chunk().await.map_err(|error| {
+        if error.is_timeout() {
+            ReadError::Timeout
+        } else {
+            ReadError::Connection
+        }
+    })? {
         if bytes.len().saturating_add(chunk.len()) > limit {
-            return Err(());
+            return Err(ReadError::Invalid);
         }
         bytes.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&bytes).map_err(|_| ())
+    serde_json::from_slice(&bytes).map_err(|_| ReadError::Invalid)
 }
 
 #[cfg(test)]

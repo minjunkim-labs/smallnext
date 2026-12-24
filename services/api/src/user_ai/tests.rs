@@ -15,6 +15,7 @@ use std::sync::{
 };
 use tower::ServiceExt;
 
+mod observability;
 mod reports;
 
 #[derive(Default)]
@@ -24,6 +25,7 @@ struct Remote {
     deleted: std::sync::atomic::AtomicBool,
     user_failure: std::sync::atomic::AtomicBool,
     user_mode: Mutex<String>,
+    user_delay_ms: AtomicU64,
     mode: Mutex<String>,
     delay_ms: AtomicU64,
 }
@@ -32,7 +34,7 @@ async fn external_provider(
     State(remote): State<Arc<Remote>>,
     headers: axum::http::HeaderMap,
     Json(body): Json<serde_json::Value>,
-) -> Json<serde_json::Value> {
+) -> Result<Json<serde_json::Value>, (StatusCode, &'static str)> {
     assert_eq!(headers["x-api-key"], "test-provider");
     assert_eq!(headers["anthropic-version"], "2023-06-01");
     assert!(!headers.contains_key("authorization"));
@@ -126,6 +128,9 @@ async fn external_provider(
     }
     let fault_mode = mode.strip_prefix("notice_").unwrap_or(&mode);
     let fault = fault_mode.strip_prefix(if generating { "generate_" } else { "check_" });
+    if let Some(status) = fault.and_then(|fault| fault.strip_prefix("http_")) {
+        return Err((status.parse().unwrap(), "private-error-body"));
+    }
     let field = if generating { "action" } else { "evidence" };
     match fault {
         Some("type") => value[field] = json!(["private-output"]),
@@ -188,6 +193,11 @@ async fn external_provider(
     {
         response["model"] = json!("unconfirmed-model");
     }
+    match fault {
+        Some("max_tokens") => response["stop_reason"] = json!("max_tokens"),
+        Some("refused") => response["stop_reason"] = json!("refusal"),
+        _ => {}
+    }
     match mode.as_str() {
         "truncated" => response["stop_reason"] = json!("max_tokens"),
         "refusal" => response["stop_details"] = json!({"type":"refusal"}),
@@ -206,7 +216,7 @@ async fn external_provider(
         }
         _ => {}
     }
-    Json(response)
+    Ok(Json(response))
 }
 
 struct Fixture {
@@ -275,6 +285,8 @@ impl Fixture {
                 get(
                     |State(remote): State<Arc<Remote>>, headers: axum::http::HeaderMap| async move {
                         assert_eq!(headers["apikey"], "sb_publishable_test");
+                        let delay = remote.user_delay_ms.load(Ordering::SeqCst);
+                        tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
                         if remote.user_failure.load(Ordering::SeqCst) {
                             return Err(StatusCode::SERVICE_UNAVAILABLE);
                         }
@@ -551,6 +563,9 @@ async fn malformed_decisions_stop_at_the_failing_role_without_retry() {
     )
     .unwrap();
     let fixture = Fixture::new().await;
+    let input: serde_json::Value =
+        serde_json::from_str(include_str!("../../examples/development-ai-input.json")).unwrap();
+    let goal = input["goal"].as_str().unwrap();
     for role in ["generate", "check"] {
         for fault in [
             "duplicate",
@@ -582,6 +597,12 @@ async fn malformed_decisions_stop_at_the_failing_role_without_retry() {
             );
             let log = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
             assert!(!log.contains("private-"), "{mode}: {log}");
+            // One anonymous line per finished request. Other tests share this collector.
+            assert!(log.contains("AI request finished"), "{mode}: {log}");
+            assert!(log.contains("generate_ms="), "{mode}: {log}");
+            for secret in [identity("allowed").as_str(), goal, "eyJ"] {
+                assert!(!log.contains(secret), "{mode}: {log}");
+            }
             {
                 assert!(log.contains("invalid_ai_decision"), "{mode}: {log}");
                 assert!(log.contains(&format!("role=\"{role}\"")), "{mode}: {log}");
@@ -1537,12 +1558,13 @@ async fn public_mode_limits_each_user_per_day_and_keeps_only_anonymous_metrics()
     .fetch_one(&fixture.database)
     .await
     .unwrap();
-    let report: serde_json::Value = serde_json::from_str(
-        &super::metrics::report(&fixture.database, &from, &to)
-            .await
-            .unwrap(),
-    )
-    .unwrap();
+    let window = super::report::Window::Days {
+        from: from.clone(),
+        to,
+    };
+    let report = super::report::report(&fixture.database, &window, Default::default())
+        .await
+        .unwrap();
     assert_eq!(report["requests"], 3);
     assert_eq!(report["outcomes"]["accepted"], 3);
     assert_eq!(report["latency_ms"]["samples"], 3);
@@ -1742,7 +1764,10 @@ async fn daily_budget_stops_new_requests_before_provider_and_purge_expires_usage
             ((CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date - 30, decode(repeat('02', 32), 'hex'), 1);
          INSERT INTO ai_request_metrics(started_at, kind) VALUES
             (CURRENT_TIMESTAMP - INTERVAL '91 days', 'first_action'),
-            (CURRENT_TIMESTAMP - INTERVAL '89 days', 'first_action');",
+            (CURRENT_TIMESTAMP - INTERVAL '89 days', 'first_action');
+         INSERT INTO ai_rejections(bucket_start, reason, count) VALUES
+            (CURRENT_TIMESTAMP - INTERVAL '91 days', 'capacity', 1),
+            (CURRENT_TIMESTAMP - INTERVAL '89 days', 'capacity', 1);",
     )
     .execute(&fixture.database)
     .await
@@ -1750,13 +1775,13 @@ async fn daily_budget_stops_new_requests_before_provider_and_purge_expires_usage
     super::budget::purge_expired(&fixture.database)
         .await
         .unwrap();
-    let kept: (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM ai_daily_usage), (SELECT count(*) FROM ai_request_metrics)",
+    let kept: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM ai_daily_usage), (SELECT count(*) FROM ai_request_metrics), (SELECT count(*) FROM ai_rejections)",
     )
     .fetch_one(&fixture.database)
     .await
     .unwrap();
-    assert_eq!(kept, (1, 1));
+    assert_eq!(kept, (1, 1, 1));
     fixture.close().await;
 }
 
@@ -2024,6 +2049,13 @@ async fn full_slots_wait_then_run_or_refuse_and_a_disconnected_waiter_reserves_n
         StatusCode::SERVICE_UNAVAILABLE
     );
     assert_eq!(fixture.charged_and_started().await.1, 8);
+    fixture
+        .config
+        .rejections()
+        .flush(&fixture.database)
+        .await
+        .unwrap();
+    assert_eq!(fixture.rejections().await, json!({"capacity": 1}));
     for response in active.drain(..) {
         assert_eq!(result(response).await["disposition"], "accepted");
     }
@@ -2065,13 +2097,24 @@ async fn full_slots_wait_then_run_or_refuse_and_a_disconnected_waiter_reserves_n
     waiters(1).await;
     disconnected.abort();
     waiters(0).await;
+    let user_delay = &fixture.remote.user_delay_ms;
+    user_delay.store(100, Ordering::SeqCst);
     let (waited, ()) = tokio::join!(fixture.request("user-10", "waited"), async {
         waiters(1).await;
         assert_eq!(fixture.charged_and_started().await.1, 16);
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        user_delay.store(400, Ordering::SeqCst);
         drop(active.pop());
     });
+    user_delay.store(0, Ordering::SeqCst);
     assert_eq!(result(waited).await["disposition"], "accepted");
     assert_eq!(fixture.charged_and_started().await.1, 17);
+    // The wait for a slot is visible, apart from the model calls.
+    let waited = fixture.latest().await;
+    let queue_ms = waited["queue_ms"].as_i64().unwrap();
+    assert!((20..400).contains(&queue_ms), "{waited}");
+    // Both identity checks count as authentication, and the second one not as waiting.
+    assert!(waited["auth_ms"].as_i64().unwrap() >= 500, "{waited}");
     assert_eq!(fixture.usage_rows("user-9").await, 0);
 
     // A session that ends in the queue reserves and sends nothing once a slot frees up.
@@ -2090,6 +2133,25 @@ async fn full_slots_wait_then_run_or_refuse_and_a_disconnected_waiter_reserves_n
     assert_eq!(fixture.remote.calls.lock().unwrap().len(), calls);
     assert_eq!(fixture.charged_and_started().await.1, 18);
     assert_eq!(fixture.usage_rows("user-9").await, 0);
+    let rejections = fixture.config.rejections();
+    rejections.flush(&fixture.database).await.unwrap();
+    let mut expected = json!({"capacity": 1, "auth_invalid": 1});
+    assert_eq!(fixture.rejections().await, expected);
+
+    // The check after the queue gets what is left of the shared limit.
+    user_delay.store(5_000, Ordering::SeqCst);
+    let mut headers = axum::http::HeaderMap::new();
+    let bearer = format!("Bearer {}", token("user-8"));
+    headers.insert("Authorization", bearer.parse().unwrap());
+    let left = std::time::Duration::from_millis(50);
+    let trace = super::metrics::Trace::default();
+    assert_eq!(
+        super::authenticate(&server, &headers, &trace, left).await,
+        Err(StatusCode::GATEWAY_TIMEOUT)
+    );
+    rejections.flush(&fixture.database).await.unwrap();
+    expected["auth_timeout"] = json!(1);
+    assert_eq!(fixture.rejections().await, expected);
     drop(active);
     http.abort();
     fixture.close().await;
@@ -2148,6 +2210,12 @@ async fn input_that_expands_under_nfkc_is_refused_unsent_and_leaves_the_month_op
     assert!(body["proposal"].is_null());
     assert_eq!(body["usage"][0]["cost_micro_usd"], 0);
     assert!(fixture.remote.calls.lock().unwrap().is_empty());
+    let row = fixture.latest().await;
+    assert_eq!(
+        (&row["failed_role"], &row["failure"]),
+        (&json!("generate"), &json!("input_too_large"))
+    );
+    assert!(row["generate_input_tokens"].is_null());
     // The whole reservation is returned.
     let budget: (i64, i64, bool) =
         sqlx::query_as("SELECT charged_micro_usd, day_charged_micro_usd, blocked FROM ai_budget")
@@ -2173,6 +2241,13 @@ async fn refused_checker_call_settles_to_the_generate_call_only() {
     assert_eq!(fixture.remote.calls.lock().unwrap().len(), 1);
     let spent = body["usage"][0]["cost_micro_usd"].as_i64().unwrap();
     assert!(spent > 0);
+    let row = fixture.latest().await;
+    assert_eq!(
+        (&row["failed_role"], &row["failure"]),
+        (&json!("check"), &json!("input_too_large"))
+    );
+    assert_eq!(row["generate_input_tokens"], 11);
+    assert!(row["check_input_tokens"].is_null());
     assert_eq!(body["usage"][1]["cost_micro_usd"], 0);
     let budget: (i64, bool) = sqlx::query_as("SELECT charged_micro_usd, blocked FROM ai_budget")
         .fetch_one(&fixture.database)

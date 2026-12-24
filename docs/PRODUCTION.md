@@ -72,7 +72,7 @@ SSH 접근과 파일 전송 권한은 로컬 운영 계정에서만 사용한다
 
 마이그레이션 0004는 앱 테이블의 RLS를 켜고 client 역할의 테이블 접근과 인증 함수 실행을 차단한다.
 마이그레이션 0005는 `smallnext_api`와 `smallnext_backup` NOLOGIN capability를 만든다.
-runtime은 예산·사용 횟수 CRUD와 `smallnext_session_active`·`smallnext_delete_anonymous_user` 실행만 허용한다. 뒤의 함수는 owner 권한으로 익명 Auth 계정을 지운다. backup은 예산의 명시한 네 열만 읽는다.
+runtime은 예산·사용 횟수·익명 운영 지표 CRUD와 `smallnext_session_active`·`smallnext_delete_anonymous_user` 실행만 허용한다. 뒤의 함수는 owner 권한으로 익명 Auth 계정을 지운다. backup은 예산의 명시한 네 열만 읽는다.
 별도 LOGIN에는 해당 capability만 부여한다. owner·BYPASSRLS·앱 schema CREATE 권한을 부여하지 않는다.
 API는 `API_AUTO_MIGRATE=0`으로 실행한다. 배포 스크립트가 별도 migrate 서비스로 먼저 마이그레이션한다.
 Firebase 서비스 계정과 credential JSON mount는 사용하지 않는다.
@@ -168,12 +168,121 @@ docker compose --env-file infra/production/.env.production --env-file infra/prod
   api report-ai-metrics 2026-11-01 2026-11-15
 ```
 
-출력은 요청 수·결과별 수·서버 처리 ms의 p50/p95/p99·정산 비용·고유 사용자 수·한도 차단 수·일별 사용자 수다.
-`started` 결과는 취소된 요청이거나 조회 시점에 진행 중인 요청이다. 사용자 수는 30일 보관 범위 안에서만 정확하다.
+최근 N분은 날짜 대신 `--recent N`(1~1440)으로 조회한다. `findings`에 긴급(`urgent`가 `true`)한 항목이 있으면 종료 코드 2로 끝난다. 긴급하지 않은 항목만 있으면 출력은 하고 0으로 끝난다. 날짜 조회는 `findings`가 있어도 0이다. 조회 실패는 두 방식 모두 1이다.
+
+| 항목 | 내용 |
+| --- | --- |
+| `requests`, `outcomes`, `latency_ms`, `cost_micro_usd` | 요청 수, 결과별 수, 취소를 뺀 서버 처리 ms의 p50/p95/p99, 정산 비용 |
+| `stages_ms` | 단계별 표본 수와 p50/p95/max. `other`는 전체에서 다섯 단계를 뺀 시간이고 대부분 비용 정산이다. 대기 뒤에 인증을 다시 확인한 시간은 대기가 아니라 인증에 더한다 |
+| `failures` | 실패한 역할별·사유별 수. `none`은 역할과 무관한 실패다 |
+| `tokens` | 역할별 입력·출력·thinking 토큰의 p50/p95/max |
+| `cancelled` | 취소 수, 취소까지 걸린 ms의 p50, 그때 실행 중이던 역할 |
+| `rejections` | 예약 전에 거절한 요청의 사유별 수 |
+| `users`, `daily_users` | 고유 사용자 수, 한도 차단 수, 일별 사용자 수 |
+| `budget` | 지금 UTC 월·일의 사용액과 설정한 상한. 조회 기간과 관계없다 |
+| `findings` | 찾은 문제마다 코드·긴급 여부(`urgent`)·근거 숫자·기준·바꿀 것 |
+
+`started` 결과는 조회 시점에 진행 중이거나 서버가 멈춰 끝나지 못한 요청이다. 예약을 DB에 확정하는 순간에 앱의 연결이 끊긴 요청도 `started`로 남을 수 있다. 사용자 수는 30일 보관 범위 안에서만 정확하다.
+`--recent`의 요청은 그 시간 안에 시작했거나 끝난 요청이다. 사용자 수는 그 시간이 걸친 UTC 날짜 전체의 값이다.
+거절 건수는 5분 단위로 합쳐 두므로 `--recent`에서는 `rejections_from`부터 센다. N분보다 1~6분 더 앞에서 시작하므로 연속 조회에서 경계의 건수가 두 번 나올 수 있다. 아직 DB에 더하지 않은 마지막 1분가량은 빠지고 다음 조회에 나온다.
+`budget`의 사용액에는 진행 중인 예약과 취소로 남은 예약이 호출 상한 금액으로 들어 있다. 실제 비용보다 크다.
 비용은 설정 단가로 계산한 값이다. Anthropic 청구액과 대조하기 전에는 실제 비용으로 보고하지 않는다.
 지표를 기록할 때 기간·배포 이미지 source SHA·서버 지역·모델/effort·표본 수를 함께 남긴다.
-인증 실패·예산 차단·동시 요청·처리 용량 초과는 API 컨테이너 로그의 `AI request rejected: <사유>` 고정 문구로 센다. 로그에는 UID·토큰·본문이 없다.
-로그는 10 MB × 5로 회전한다. 대량 요청이 오면 오래된 거부 로그가 밀려나 건수가 줄어든다. 매일 같은 시각에 세어 기록한다.
+거절 건수는 `rejections`로 센다. 인증 실패·예산 차단·동시 요청·처리 용량 초과가 난 시각은 API 컨테이너 로그의 `AI request rejected: <사유>` 고정 문구로 본다. 로그에는 UID·토큰·본문이 없다.
+로그는 10 MB × 5로 회전하므로 오래된 줄은 밀려난다. 예약한 요청이 끝나면 `AI request finished` 한 줄에 지표 번호와 단계별 ms가 남는다.
+
+## 병목을 찾는 순서
+
+1. `report-ai-metrics --recent 60`을 실행한다. 더 긴 기간은 날짜 범위로 실행한다.
+2. `findings`가 있으면 아래 표에서 코드를 찾아 하나만 바꾼다.
+3. `findings`가 없는데 느리면 `stages_ms`에서 p95가 가장 큰 단계를 본다. 실패가 많으면 `failures`의 역할과 사유를 본다.
+4. 한 건을 볼 때는 로그의 `AI request finished`에서 지표 번호와 단계별 ms를 확인한다.
+5. 바꾼 뒤 같은 명령으로 전후 숫자를 비교하고 이미지 source SHA와 함께 기록한다.
+
+비율과 p95는 표본이 5건 이상이고 해당 요청이 2건 이상일 때만 판정한다. 거절과 DB 실패는 2건부터 판정한다. 요청 하나로는 나오지 않는다. 예산 사용액과 차단 상태는 표본 수와 관계없다.
+기준값은 `services/api/src/user_ai/report.rs`의 `threshold`에 모여 있다. 실제 트래픽으로 맞춘 값이 아니므로 베타 중에 조정한다.
+
+긴급은 지금 고장 났거나 곧 서비스가 멈출 문제다. 긴급하지 않은 문제는 매일 조회할 때 보고 천천히 조정한다.
+
+| 코드 | 긴급 | 기준 | 뜻 | 바꿀 것 |
+| --- | --- | --- | --- | --- |
+| `output_limit` | 예 | 요청의 10% | 출력 토큰 상한에서 답이 잘렸다 | `AI_MAX_OUTPUT_TOKENS`를 올리거나 추론 강도를 낮춘다. 상한을 올리면 예약 금액도 커진다 |
+| `provider_timeout` | 예 | 요청의 10% | 호출 1회의 100초 또는 두 호출의 120초 안에 답이 오지 않았다 | `tokens`의 thinking과 output을 보고 추론 강도나 출력량을 줄인다 |
+| `provider_rate_limited` | 예 | 요청의 10% | Anthropic 속도 한도에 걸렸다(429) | Console에서 사용 등급과 한도를 올린다 |
+| `provider_overloaded` | 예 | 요청의 10% | Anthropic이 과부하다(529) | 상태 페이지를 확인하고 회복될 때까지 초대를 멈춘다 |
+| `provider_errors` | 예 | 요청의 10% | 제공사 호출이 다른 이유로 실패했다 | `provider_rejected`면 API 키·잔액·요청 형식을, 그 밖이면 제공사 상태와 서버 네트워크를 본다 |
+| `input_too_large` | 아니요 | 요청의 10% | 보낼 입력이 100,000 토큰을 넘을 수 있어 서버가 호출하지 않았다 | 역할이 `generate`면 앱이 보내는 자료를, `check`면 생성 답의 길이를 줄인다 |
+| `invalid_output` | 아니요 | 요청의 10% | 모델 답이 정한 구조에 맞지 않는다 | `invalid_ai_decision` 로그의 역할·항목을 보고 지침이나 schema를 고친다 |
+| `model_refused` | 아니요 | 요청의 10% | 모델이 안전 정책으로 답을 거절했다 | `failures`에서 역할을 보고 그 역할의 지침을 확인한다 |
+| `slow_total` | 아니요 | 수용된 요청의 p95 30초 | [#47의 허용 응답 시간](https://github.com/minjunkim-labs/smallnext/issues/47#issuecomment-6100353588)(p90 30초)을 넘길 만큼 느리다 | `slowest_stage`의 단계를 줄인다. 생성·검사면 추론 강도와 출력량, 대기면 처리 슬롯, 인증·예약이면 Supabase와 지역 거리다 |
+| `capacity` | 예 | 대기 p95 2초 또는 용량 거절 2건 | 동시에 처리할 자리가 모자라다. 10초를 기다렸거나 대기 줄 16자리가 찼으면 503이다 | `admission.rs`의 `MAX_ACTIVE`를 올린다. DB 연결 수도 함께 늘어나므로 DB의 연결 한도를 먼저 확인한다 |
+| `slow_auth` | 예 | 인증 p95 2초 또는 인증 장애 2건 | Supabase Auth나 세션 조회가 느리거나 실패한다 | Supabase 상태와 서버·Supabase의 지역 거리를 확인한다 |
+| `slow_database` | 예 | 예약 p95 1초 또는 DB 실패 2건 | 예산 예약이나 정산이 느리거나 실패한다 | DB 상태·연결 수·지역 거리를 확인한다 |
+| `check_refused` | 아니요 | 검사한 요청의 30% | 검사가 후보를 거부하거나 판정하지 못했다. 두 호출의 비용은 이미 썼다 | 생성 지침을 고친다 |
+| `cancelled` | 아니요 | 끝난 요청의 20% | 사용자가 결과를 기다리지 않고 나갔다. 취소한 요청의 예약은 예산에 상한 금액으로 남는다 | `cancelled`의 p50과 실행 중이던 역할을 보고 그 단계를 줄인다 |
+| `budget_month`, `budget_day` | 예 | 상한의 80% 또는 예산 거절 2건 | 곧 새 요청이 429로 막힌다 | 요청당 비용과 사용량을 확인한다. 상한은 소유자가 승인한 뒤 올린다 |
+| `budget_blocked` | 예 | 차단 상태 또는 차단 거절 2건 | 모델이 다르거나 토큰·비용 상한을 넘어 그 달의 요청을 모두 막았다 | 제공사의 실제 모델과 사용량을 확인한다. 자동으로 풀리지 않는다 |
+| `auth_burst` | 예 | 5분에 20건 | 인증 실패가 몰렸다 | `auth_forbidden`이면 허용 UID 목록을, `auth_invalid`면 앱 버전·토큰 갱신과 공격 여부를 본다 |
+
+예산 상한의 80%는 `AI_BUDGET_MICRO_USD`와 `AI_DAILY_BUDGET_MICRO_USD`가 있을 때만 판정한다.
+사용자가 적으면 15분 안에 5건이 모이지 않는다. 매일 한 번은 날짜 범위로도 조회한다.
+
+### 15분마다 자동으로 확인한다
+
+`smallnext-ai-health.timer`는 15분마다 `report-ai-metrics --recent 15`를 실행한다.
+긴급한 문제를 찾거나(종료 코드 2) 조회에 실패하면 `smallnext-ai-alert.service`를 시작한다.
+이 서비스는 같은 조회를 다시 실행하고 `scripts/send_ai_alert.py`로 긴급한 문제의 코드·숫자·기준·할 일을 소유자의 텔레그램으로 보낸다. 조회가 실패하면 점검 자체가 실패했다고 보낸다. 그사이 긴급한 문제가 사라졌으면 보내지 않는다.
+메시지에는 집계 숫자와 고정 문구만 들어간다. 목표·답·UID·해시는 들어가지 않는다.
+Docker만 멈췄으면 조회 실패로 알린다. 서버 전체가 멈추거나 서버의 인터넷 연결이 끊기면 이 알림도 오지 않는다.
+긴급하지 않은 문제는 journal에만 남고 알리지 않는다.
+이미 보낸 코드만 있으면 6시간 동안 다시 보내지 않는다. 새 코드가 생기면 바로 보낸다. 보내지 못한 알림은 보낸 것으로 기록하지 않고 1분 뒤 한 번 더 시도한다.
+
+먼저 텔레그램 알림을 준비한다. 토큰은 봇을 조종하는 비밀값이다. 채팅·Issue·셸 명령·브라우저 주소창에 붙이지 않고 아래 편집기에서만 넣는다.
+
+1. 텔레그램에서 `@BotFather`에게 `/newbot`을 보내 봇을 만들고 토큰을 받는다.
+2. 만든 봇의 대화를 열고 아무 메시지나 한 번 보낸다. 봇은 먼저 말을 걸 수 없다.
+3. 서버에서 설정 파일을 처음 한 번 만들고(다시 만들면 내용이 지워진다) `TELEGRAM_BOT_TOKEN=` 뒤에 토큰을 넣는다. 다음 줄에는 `TELEGRAM_CHAT_ID=`만 적는다. 이 파일에는 두 이름만 쓴다. 예시 파일은 저장소에 두지 않는다.
+
+```sh
+sudo mkdir -p /etc/smallnext
+sudo install -m 0600 /dev/null /etc/smallnext/alert.env
+sudoedit /etc/smallnext/alert.env
+```
+
+4. 대화 번호를 확인한다. 출력된 `TELEGRAM_CHAT_ID=숫자`를 같은 파일에 넣는다. 괄호 안의 종류는 넣지 않는다. 메시지를 보낸 지 24시간이 지났으면 다시 보낸다. 번호가 둘 이상이면 다른 사람도 봇에 말을 건 것이다. 5번의 시험 메시지가 내 대화에 오는 번호만 쓴다.
+
+```sh
+sudo systemd-run --pipe --wait --quiet -p EnvironmentFile=/etc/smallnext/alert.env \
+  /usr/bin/python3 /opt/smallnext/scripts/send_ai_alert.py --chat-id
+sudoedit /etc/smallnext/alert.env
+```
+
+5. 시험 메시지를 보낸다. 텔레그램에 도착한 것을 확인한 뒤에 timer를 켠다. HTTP 401이면 토큰을, 400이나 403이면 대화 번호와 2번을 확인한다.
+
+```sh
+sudo systemd-run --pipe --wait --quiet -p EnvironmentFile=/etc/smallnext/alert.env \
+  /usr/bin/python3 /opt/smallnext/scripts/send_ai_alert.py --test
+```
+
+6. 서비스와 timer를 설치한다.
+
+```sh
+sudo install -m 0644 infra/production/systemd/smallnext-ai-alert.service /etc/systemd/system/
+sudo install -m 0644 infra/production/systemd/smallnext-ai-health.service /etc/systemd/system/
+sudo install -m 0644 infra/production/systemd/smallnext-ai-health.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start smallnext-ai-health.service
+sudo journalctl -u smallnext-ai-health.service --no-pager -n 20
+sudo systemctl enable --now smallnext-ai-health.timer
+```
+
+알림이 오지 않으면 `sudo journalctl -u smallnext-ai-alert.service --no-pager -n 20`을 본다. 오류는 고정 문구와 HTTP 상태 코드만 남는다.
+토큰이 새어 나갔으면 `@BotFather`의 `/revoke`로 폐기하고 새 토큰을 넣는다.
+`sendMessage`(본문 1~4096자)와 `getUpdates`(24시간 보관) 계약은 [Telegram Bot API](https://core.telegram.org/bots/api)에서 2026-12-23에 확인했다.
+
+시험 메시지가 도착하기 전에는 마지막 줄을 실행하지 않는다.
+서버 AI가 OFF이거나 이미지에 `--recent`가 없으면 timer를 켜지 않는다. 이전 이미지로 되돌리면 이 확인은 종료 코드 1로 실패하므로 timer를 멈춘다.
+이 확인은 AI 요청 기록만 본다. 서버 프로세스가 멈췄는지는 `/health`와 `/ready`로 따로 확인한다.
 
 ## 제안 신고를 읽는다
 
@@ -291,7 +400,21 @@ Caddy는 `/privacy/`와 `/support/`에서 정적 페이지를 제공한다. 원�
 월 삭제 timer도 되돌린 이미지에서 `purge-ai-budget`을 실행할 수 있어야 한다.
 
 이미지 롤백은 DB 마이그레이션을 되돌리지 않는다. 이전 이미지와 현재 DB의 호환성을 먼저 확인한다.
-이전 이미지에 없는 마이그레이션이 적용돼 있으면 배포 명령이 `migrate`에서 실패하고 실행 중인 이미지는 그대로 남는다. 이때는 되돌리지 않고 고친 새 이미지를 배포한다.
+되돌릴 이미지도 migrate를 먼저 실행한다. 이미지가 모르는 새 마이그레이션이 DB에 있을 때의 동작은 이미지에 따라 다르다.
+
+| 되돌릴 이미지 | 동작 |
+| --- | --- |
+| 마이그레이션 0008을 포함한 이미지부터 | 모르는 마이그레이션을 건너뛰고 배포를 이어 간다. 아는 마이그레이션의 내용이 다르거나 적용이 중간에 끊겼으면 실패한다 |
+| 그 이전 이미지 | DB에 0008 이상이 적용됐으면 migrate가 실패한다. 배포 스크립트는 컨테이너를 바꾸기 전에 멈추고 실행 중인 이미지를 유지한다. 이 스크립트로는 되돌릴 수 없으므로 고친 새 이미지를 배포한다 |
+
+0009를 포함하지 않은 이미지는 제안 신고를 지우거나 출력하지 못한다. 이 이미지로 되돌린 동안에는 매월 한 번 0009를 포함한 이미지로 지운다.
+
+```sh
+SMALLNEXT_API_IMAGE=smallnext-api:release-NEWER_DIGEST \
+  docker compose --env-file infra/production/.env.production \
+  -f infra/production/compose.yaml run --rm --no-deps --pull never -T api purge-ai-budget
+```
+
 호환성이 확인되지 않으면 배포를 보류한다. 운영 DB를 삭제하거나 과거 백업으로 자동 복원하지 않는다.
 
 ## 로컬 검증 범위

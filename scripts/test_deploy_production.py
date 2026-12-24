@@ -53,6 +53,8 @@ class DeployTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0)
             for name in ("0002_ai_budget.sql", "0003_ai_budget_blocked.sql"):
                 self.assertTrue((directory / "services/api/migrations" / name).is_file())
+            for path in (deploy.ROOT / "infra/production/systemd").iterdir():
+                self.assertTrue((directory / "infra/production/systemd" / path.name).is_file(), path.name)
 
     def args(self, directory):
         return argparse.Namespace(target="local", bundle=str(directory / "bundle"), version=VERSION,

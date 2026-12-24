@@ -36,6 +36,9 @@ SNAPSHOT = (
     "services/api/migrations/0003_ai_budget_blocked.sql",
     "infra/production/systemd/smallnext-purge-ai-budget.service",
     "infra/production/systemd/smallnext-purge-ai-budget.timer",
+    "infra/production/systemd/smallnext-ai-health.service",
+    "infra/production/systemd/smallnext-ai-health.timer",
+    "infra/production/systemd/smallnext-ai-alert.service", "scripts/send_ai_alert.py",
     "scripts/deploy_production.py", "scripts/draft_release.py", "scripts/trusted_ci.py",
     "scripts/ci_scope.py", "scripts/review_context.py",
 )
