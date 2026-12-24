@@ -12,9 +12,10 @@ on:
 permissions:
   contents: read
 
+# A re-run (run_attempt above 1) cancels no running run: a re-run of an older commit must not stop the newer one's.
 concurrency:
   group: codeql-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.run_attempt == 1 }}
 
 jobs:
   # Swift analysis holds a macOS runner for about 30 minutes, so a PR analyzes Rust, Kotlin and Swift only when the

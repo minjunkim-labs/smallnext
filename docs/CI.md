@@ -115,10 +115,10 @@ PR 본문 Evidence에 거부된 집계 run 링크와 거부 이유를 적고, �
 GitHub가 러너를 배정하지 못한 job은 단계를 하나도 실행하지 않고 취소됩니다([#610](https://github.com/minjunkim-labs/smallnext/issues/610)). annotation은 `The job was not acquired by Runner of type hosted even after multiple attempts`입니다.
 `Re-run unacquired jobs`(`.github/workflows/rerun-unacquired.yml`)가 이 경우만 다시 실행합니다. 판정은 `scripts/rerun_unacquired.py`가 합니다.
 
-- 대상은 같은 저장소 PR과 main push의 `Project checks`입니다. 머지 큐(`merge_group`)는 대상이 아닙니다. 큐에서 빠진 PR은 재실행해도 큐로 돌아가지 않습니다.
+- 대상은 같은 저장소 PR과 main push의 `Project checks`와 `CodeQL`입니다. 머지 큐(`merge_group`)는 대상이 아닙니다. 큐에서 빠진 PR은 재실행해도 큐로 돌아가지 않습니다.
 - 성공·생략이 아닌 job이 모두 러너를 받지 못한 job이거나, 그 결과로 실패한 `Project checks`·`ci`일 때만 다시 실행합니다. 다른 실패나 취소가 하나라도 있거나 job 목록이 불완전하거나 API 오류가 나면 실행하지 않습니다.
-- 10분 기다린 뒤 같은 attempt인지, head가 아직 열린 PR(또는 main)의 head인지 다시 확인합니다. 옛 head는 다시 실행하지 않습니다. PR의 옛 head를 다시 실행하면 concurrency가 새 실행을 취소합니다. main push 실행은 실행 ID별 그룹이라 취소하지 않지만, 옛 commit을 다시 실행해도 쓸 데가 없습니다.
-- 집계가 부분 재실행을 거부하므로 전체를 다시 실행합니다. 수동 재실행을 포함해 6번째 attempt까지만 합니다.
+- 10분 기다린 뒤 같은 attempt인지, head가 아직 열린 PR(또는 main)의 head인지 다시 확인합니다. 옛 head는 다시 실행하지 않습니다. 두 번째 확인 뒤에 새 push가 와도 다시 실행한 run은 돌고 있는 새 실행을 취소하지 않습니다(`cancel-in-progress`의 `github.run_attempt == 1`).
+- `Project checks`는 집계가 부분 재실행을 거부하므로 전체를 다시 실행합니다. `CodeQL`은 실패한 분석만 다시 실행합니다. 수동 재실행을 포함해 6번째 attempt까지만 합니다.
 - 판정과 이유는 그 실행의 Summary에 남습니다.
 
 `GITHUB_TOKEN`으로 다시 실행한 run도 끝나면 `workflow_run` 이벤트를 냅니다. 다음 재시도와 `Trusted CI aggregation`이 이 이벤트로 시작합니다. GitHub 문서에는 이 동작이 명시돼 있지 않습니다. 2026-12-24에 공개 저장소의 실행 기록으로 확인했습니다([봇이 다시 실행한 run](https://github.com/laurentftech/ntfy-macos/actions/runs/51406319826), [그 완료로 시작한 run](https://github.com/laurentftech/ntfy-macos/actions/runs/51410953975)).

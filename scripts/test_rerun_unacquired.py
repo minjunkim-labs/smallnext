@@ -58,6 +58,8 @@ class RerunTests(unittest.TestCase):
         path = endpoint.partition("?")[0]
         if path == "actions/workflows/project-checks.yml":
             value = {"id": 20, "path": ".github/workflows/project-checks.yml"}
+        elif path == "actions/workflows/codeql.yml":
+            value = {"id": 20, "path": ".github/workflows/codeql.yml"}
         elif path == "actions/runs/10":
             value = self.run_data
         elif path == f"actions/runs/10/attempts/{self.run_data['run_attempt']}/jobs":
@@ -105,6 +107,35 @@ class RerunTests(unittest.TestCase):
         self.jobs[4]["conclusion"] = "success"
         self.annotations = {6: [{"message": LOST}]}
         self.assert_rerun()
+
+    def codeql(self):
+        self.setUp()
+        self.run_data.update(path=".github/workflows/codeql.yml", event="push", head_branch="main")
+        self.jobs = [self.job(1, "Select languages", "success"),
+                     self.job(2, "analyze (rust, ubuntu-24.04, none)", "success"),
+                     self.lost_job(4, "analyze (swift, macos-26, manual)")]
+
+    def test_codeql_reruns_only_the_analysis_that_got_no_runner(self):
+        self.codeql()
+        self.assertIn("Re-run requested", self.decide())
+        self.assertEqual(self.posted, ["actions/runs/10/rerun-failed-jobs"])
+
+    def test_codeql_with_a_real_failure_or_an_incomplete_list_is_left(self):
+        self.codeql()
+        self.jobs[1]["conclusion"] = "failure"
+        self.assert_left("ended with failure for another reason")
+        self.codeql()
+        self.jobs.append(self.job(5, "ci", "failure"))  # an aggregate name means nothing in CodeQL
+        self.assert_left("'ci' ended with failure for another reason")
+        self.codeql()
+        self.jobs.pop(0)
+        self.assert_left("job list is incomplete")
+
+    def test_another_workflow_is_refused(self):
+        self.run_data["path"] = ".github/workflows/release.yml"
+        with self.assertRaisesRegex(ValueError, "path"):
+            self.decide()
+        self.assertEqual(self.posted, [])
 
     def test_real_failure_beside_a_missing_runner_is_left(self):
         for conclusion in ("failure", "timed_out", "cancelled", "neutral", None):

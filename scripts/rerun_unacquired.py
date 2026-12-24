@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Re-run Project checks when its only cause of failure is a job that never got a runner."""
+"""Re-run Project checks or CodeQL when its only cause of failure is a job that never got a runner."""
 
 import json
 import os
@@ -16,6 +16,7 @@ from trusted_ci import ALWAYS_JOBS, WORKFLOW_PATH, pages, require, validate_run
 
 MAX_ATTEMPTS = 6
 WAIT_SECONDS = 600
+CODEQL_PATH = ".github/workflows/codeql.yml"
 UNACQUIRED = "The job was not acquired by Runner of type hosted"
 # These fail only because a job they need did not succeed.
 AGGREGATE_JOBS = ("Project checks", "ci")
@@ -56,6 +57,10 @@ def stale_head(run, repo, get):
     return None
 
 
+def is_codeql(event_run):
+    return event_run["path"].partition("@")[0] == CODEQL_PATH
+
+
 def decide(event, repo, get):
     """Return (rerun, reason); raise when an API answer is incomplete or contradicts the event."""
     require(event["repository"]["full_name"] == repo and
@@ -63,12 +68,14 @@ def decide(event, repo, get):
     event_run = event["workflow_run"]
     run_id = event_run["id"]
     require(type(run_id) is int and run_id > 0, "Invalid run ID")
-    workflow = get("actions/workflows/project-checks.yml")
-    require(workflow["path"] == WORKFLOW_PATH, "Wrong configured workflow path")
+    codeql = is_codeql(event_run)
+    path = CODEQL_PATH if codeql else WORKFLOW_PATH
+    workflow = get(f"actions/workflows/{path.rpartition('/')[2]}")
+    require(workflow["path"] == path, "Wrong configured workflow path")
     run = get(f"actions/runs/{run_id}")
     if run["run_attempt"] != event_run["run_attempt"] or run["status"] != "completed":
         return False, f"Attempt {event_run['run_attempt']} is no longer the latest completed attempt"
-    validate_run(run, event_run, repo, workflow)
+    validate_run(run, event_run, repo, workflow, path)
     if run["event"] not in ("pull_request", "push"):
         return False, f"{run['event']} runs are not re-run"
     if run["head_repository"]["full_name"] != repo:
@@ -79,7 +86,7 @@ def decide(event, repo, get):
     attempt = run["run_attempt"]
     jobs = pages(get, f"actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs")
     names = [job["name"] for job in jobs]
-    if len(names) != len(set(names)) or not set(ALWAYS_JOBS) <= set(names):
+    if len(names) != len(set(names)) or not set(("Select languages",) if codeql else ALWAYS_JOBS) <= set(names):
         return False, "The job list is incomplete"
     lost = []
     for job in jobs:
@@ -89,13 +96,14 @@ def decide(event, repo, get):
             continue
         if unacquired(job, get):
             lost.append(job["name"])
-        elif job["name"] not in AGGREGATE_JOBS or job["conclusion"] != "failure":
+        elif codeql or job["name"] not in AGGREGATE_JOBS or job["conclusion"] != "failure":
             return False, f"{job['name']!r} ended with {job['conclusion']} for another reason"
     if not lost:
         return False, "No job was left without a runner"
-    gate = next(job for job in jobs if job["name"] == "Project checks")
-    if gate["conclusion"] == "failure" and set(lost) <= set(NOT_GATED):
-        return False, "'Project checks' failed although every job it needs got a runner"
+    if not codeql:
+        gate = next(job for job in jobs if job["name"] == "Project checks")
+        if gate["conclusion"] == "failure" and set(lost) <= set(NOT_GATED):
+            return False, "'Project checks' failed although every job it needs got a runner"
     found = f"No runner for {', '.join(map(repr, lost))} in attempt {attempt} of {MAX_ATTEMPTS}"
     if attempt >= MAX_ATTEMPTS:
         return False, f"{found}; this was the last automatic attempt"
@@ -113,8 +121,10 @@ def rerun(event, repo, get, post, sleep=time.sleep):
     selected, reason = decide(event, repo, get)
     if not selected:
         return f"Not re-run after the wait: {reason}."
-    # Trusted CI aggregation rejects partial re-runs, so re-run every job.
-    post(f"actions/runs/{event['workflow_run']['id']}/rerun")
+    # Trusted CI aggregation rejects partial re-runs, so re-run every job of Project checks. Nothing aggregates CodeQL,
+    # so its finished analyses stay.
+    action = "rerun-failed-jobs" if is_codeql(event["workflow_run"]) else "rerun"
+    post(f"actions/runs/{event['workflow_run']['id']}/{action}")
     return f"Re-run requested: {reason}."
 
 
