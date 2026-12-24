@@ -15,8 +15,6 @@ colors:
   chip: "#1E2A22"
   sheet: "#131D17"
   danger: "#FFAA9C"
-  icon-ground: "#101828"
-  icon-firefly: "#FFD84D"
 typography:
   action:
     fontFamily: "system sans bold (SF Pro / Apple SD Gothic Neo, Roboto / Noto Sans CJK)"
@@ -126,7 +124,7 @@ components:
 | 바뀌는 시각 언어 | 형광펜 노트(회백색 종이, 형광펜 한 줄) → 반딧불이 병(늘 밤, 빛 번짐). 형광펜 표시와 "형광펜이 유일한 장식" 규칙은 없앤다. 밝은 모드 토큰을 없앤다 |
 | 바뀌는 모션 | 형광펜 지우기·다시 긋기 → 글자가 불티로 흩어져 병으로 들어가는 완료, 흩어진 뒤 작은 빛이 남는 더 작게, 반딧불이 한 마리가 헤매는 AI 대기, 빈 병이 떠오르는 새 목표 |
 | 새로 넣는 것 | 실행 화면의 반딧불이 병, 완료·더 작게·다음 행동 도착의 햅틱 |
-| 바뀌는 자산 | 앱 아이콘: 노란 꺾쇠 → 메이슨 병과 반딧불이 한 점 |
+| 바뀌는 자산 | 앱 아이콘: 노란 꺾쇠 → 메이슨 병과 반딧불이 한 점(색은 `{colors.night}` 바탕, `{colors.ink}` 병, `{colors.firefly}` 반딧불이) |
 
 ## Colors
 
@@ -151,7 +149,7 @@ WCAG 대비 계산값(`{colors.night}` 기준): 본문 16.4:1, 보조 8.7:1, 선
 
 ### Named Rules
 
-**The One Light Rule.** 빛을 내는 색은 반딧불이 하나입니다. 다른 강조색을 더하지 않습니다. 앱 아이콘의 노랑(`{colors.icon-firefly}`)은 아이콘에만 씁니다.
+**The One Light Rule.** 빛을 내는 색은 반딧불이 하나입니다. 다른 강조색을 더하지 않습니다. 앱 아이콘도 같은 `{colors.firefly}` 빛을 쓰며 예외를 두지 않습니다.
 
 **The Contrast Floor Rule.** 색 값을 바꾸면 대비를 다시 계산하고 글자는 4.5:1, 글자 아닌 요소는 3:1 미만으로 내리지 않습니다. 빛과 병은 장식이라 의미를 색이나 빛만으로 전달하지 않습니다.
 
@@ -394,9 +392,9 @@ WCAG 대비 계산값(`{colors.night}` 기준): 본문 16.4:1, 보조 8.7:1, 선
 
 ## 브랜드 자산
 
-- 앱 아이콘: 먹색 `{colors.icon-ground}` 바탕에 메이슨 병 실루엣(넓은 몸통과 두꺼운 뚜껑)과 노란 `{colors.icon-firefly}` 반딧불이 한 점. 글자는 넣지 않습니다([#535](https://github.com/minjunkim-labs/smallnext/issues/535#issuecomment-7673876728), [#548](https://github.com/minjunkim-labs/smallnext/issues/548#issuecomment-7688098231)). 원본은 [아이콘 시안](https://github.com/minjunkim-labs/smallnext/blob/claude/548-firefly-icon-ced1ea/docs/prototypes/firefly-icon/index.html)의 1번입니다.
+- 앱 아이콘: 밤 `{colors.night}` 바탕에 `{colors.ink}` 메이슨 병 실루엣(넓은 몸통과 두꺼운 뚜껑)과 `{colors.firefly}` 반딧불이 한 점. 글자는 넣지 않습니다([#535](https://github.com/minjunkim-labs/smallnext/issues/535#issuecomment-7673876728), [#548](https://github.com/minjunkim-labs/smallnext/issues/548#issuecomment-7688098231)). 원본은 [아이콘 시안](https://github.com/minjunkim-labs/smallnext/blob/claude/548-firefly-icon-ced1ea/docs/prototypes/firefly-icon/index.html)의 1번이며 모양의 기준입니다. 색은 2026-12-23에 소유자가 앱 화면에 맞춰 바꿨습니다.
 - Android 적응형 아이콘은 글리프를 안전 영역 안에 두고 72/108 잘림과 원형 마스크로 확인합니다. Android 13 단색 아이콘 레이어도 만듭니다. iOS 마스크는 시안에서 CSS 모서리로 흉내 냈으므로 실제 기기에서 한 번 확인합니다.
-- 시작 화면: 먹색 배경에 아이콘 기호만 둡니다. 연출은 넣지 않습니다. 기기 설정과 관계없이 같습니다.
+- 시작 화면: 밤 `{colors.night}` 배경에 아이콘 기호(`{colors.ink}` 병, `{colors.firefly}` 반딧불이)만 둡니다. 연출은 넣지 않습니다. 기기 설정과 관계없이 같습니다.
 - 앱 이름 글자는 아이콘과 시작 화면에 넣지 않습니다. 공식 출시 이름과 상표 검토가 끝나지 않았습니다([README](../README.md#제품-방향)).
 
 ## 유지하는 것
