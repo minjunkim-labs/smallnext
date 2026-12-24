@@ -802,7 +802,7 @@ private fun GoalSheet(
 }
 
 /**
- * `목표` 시트의 머리줄이다. 스크롤해도 남는다. 목록에서는 `닫기`·`목표`·`새 목표`, 하위 화면에서는 뒤로 가기·`AI와 내 정보`·`닫기`다.
+ * `목표` 시트의 머리줄이다. 스크롤해도 남는다. 목록에서는 `닫기`·`목표`·`새 목표`, 하위 화면에서는 뒤로 가기·`AI와 내 정보`다.
  * 목록과 하위 화면을 오가면 누른 버튼이 사라지므로 초점을 제목으로 옮긴다.
  */
 @Composable
@@ -833,7 +833,8 @@ private fun GoalSheetBar(showingInfo: Boolean, enabled: Boolean, back: () -> Uni
             MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.Center),
             Modifier.weight(1f).focusRequester(focus).focusable(),
         )
-        if (showingInfo) EdgeTextButton(R.string.close, enabled, atEnd = true, onClick = close) else EdgeTextButton(R.string.new_goal, enabled, atEnd = true, onClick = startNew)
+        // 하위 화면에는 오른쪽 버튼이 없다. 제목이 가운데에 오게 왼쪽 버튼만큼 비운다.
+        if (showingInfo) Spacer(Modifier.width(FireflySpacing.touchMin)) else EdgeTextButton(R.string.new_goal, enabled, atEnd = true, onClick = startNew)
     }
 }
 

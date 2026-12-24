@@ -211,8 +211,12 @@ class ConsentScreenTest {
 
     private val infoTitle = hasText("AI와 내 정보") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
 
-    /** 머리줄은 스크롤하지 않는다. */
+    /** 머리줄은 스크롤하지 않는다. `닫기`는 목록에만 있어 하위 화면에서는 먼저 뒤로 간다. */
     private fun closeGoals() {
+        if (compose.onAllNodes(infoTitle).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithContentDescription("뒤로").performSemanticsAction(SemanticsActions.OnClick)
+            waitForText("새 목표")
+        }
         tap("닫기")
         waitUntilGone("AI와 내 정보")
     }
@@ -517,7 +521,7 @@ class ConsentScreenTest {
         for ((index, back) in backs.withIndex()) {
             waitForText(notConsented)
             compose.waitUntil(5_000) { compose.onAllNodes(infoTitle and isFocused()).fetchSemanticsNodes().size == 1 }
-            compose.onNodeWithText("새 목표").assertDoesNotExist()
+            for (text in listOf("새 목표", "닫기")) compose.onNodeWithText(text).assertDoesNotExist()
             back()
             waitForText("새 목표")
             compose.onNodeWithText(notConsented).assertDoesNotExist()
@@ -851,7 +855,7 @@ class ConsentScreenTest {
     private val deletingAnnounced = hasContentDescription(deleting) and
         SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
-    // 서버 응답을 기다리는 동안 화면이 다시 만들어져도(회전 등) 시트와 '삭제하는 중'이 남고, 철회·삭제·뒤로·닫기 버튼은 눌리지 않으며, 결과가 새 화면에 나온다.
+    // 서버 응답을 기다리는 동안 화면이 다시 만들어져도(회전 등) 시트와 '삭제하는 중'이 남고, 철회·삭제·뒤로 버튼은 눌리지 않고 시스템 뒤로 가기로도 나갈 수 없으며, 결과가 새 화면에 나온다.
     // 삭제 상태를 화면이 갖던 때(#445 리뷰)는 새 화면의 버튼이 다시 켜지고 결과 문구가 나오지 않았다.
     @Test
     fun accountDeletionInProgressSurvivesRecreatingTheScreen() {
@@ -874,8 +878,12 @@ class ConsentScreenTest {
         waitForText(deleting)
         // 세션 확인을 마치면 삭제 버튼이 다시 보이지만 삭제 중이라 눌리지 않는다.
         waitForText(accountButton)
-        for (text in listOf("AI 전송 동의 철회", accountButton, "닫기")) compose.onNodeWithText(text).assertIsNotEnabled()
+        for (text in listOf("AI 전송 동의 철회", accountButton)) compose.onNodeWithText(text).assertIsNotEnabled()
         compose.onNodeWithContentDescription("뒤로").assertIsNotEnabled()
+        pressBack()
+        compose.waitForIdle()
+        compose.onNode(infoTitle).assertExists()
+        compose.onNodeWithText(deleting).assertExists()
 
         account.hold?.complete(Unit)
         waitForText(accountDeleted)

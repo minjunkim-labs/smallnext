@@ -2052,7 +2052,7 @@ class CoreFlowScreenTest {
     private val supplementalTooLong = "내용이 너무 길어요. 조금 줄여 주세요. 적은 내용은 그대로 있어요."
     private val supplementalField get() = compose.onNode(hasText("추가로 알려줄 내용") and hasSetTextAction())
 
-    // 입력은 초안으로만 자동 저장된다. 저장 전에는 다시 제안 버튼도 요청도 없다. 고치지 않으면 저장할 것도 없다.
+    // 입력은 초안으로만 자동 저장된다. 저장 전에는 다시 제안 버튼도 요청도 없다. 고치지 않거나 공백만 적으면 저장할 것도 없다.
     @Test
     fun supplementalInputAutosavesDraftWithoutSending() {
         val (flow, provider) = flowWithFirstResult(InsufficientInfo(InsufficientInfoFixture.REASON), Action(second))
@@ -2060,7 +2060,10 @@ class CoreFlowScreenTest {
         waitForText(noticeTitle)
         compose.onAllNodes(hasText(supplementalRequest)).assertCountEquals(0)
         compose.onNodeWithText(supplementalConfirm).assertIsNotEnabled()
-        supplementalField.performScrollTo().performTextInput("직접 고른 자료가 있어요.")
+        supplementalField.performScrollTo().performTextInput(" \n ")
+        compose.waitUntil(5_000) { flow.state.value.supplemental?.draftText == " \n " }
+        compose.onNodeWithText(supplementalConfirm).assertIsNotEnabled()
+        supplementalField.performTextReplacement("직접 고른 자료가 있어요.")
         compose.waitUntil(5_000) { flow.state.value.supplemental?.draftText == "직접 고른 자료가 있어요." }
         assertEquals("", flow.state.value.supplemental?.confirmedText)
         compose.onNodeWithText(supplementalConfirm).assertIsEnabled()

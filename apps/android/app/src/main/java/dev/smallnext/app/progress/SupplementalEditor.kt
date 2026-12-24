@@ -31,7 +31,7 @@ internal fun SupplementalEditor(
     text: TextFieldState,
     /** 저장한 글자다(초안, 없으면 확인한 값). 보이는 입력이 이것과 다르면 저장한다. 다시 만든 화면이 저장하지 못한 입력을 잃지 않게 한다. */
     saved: String,
-    /** 확인해 저장한 값이다. 보이는 입력이 이것과 같으면 '저장'을 누를 수 없다. */
+    /** 확인해 저장한 값이다. 보이는 입력이 이것과 같거나, 이것이 비어 있고 공백만 입력했으면 '저장'을 누를 수 없다. */
     confirmed: String,
     focus: FocusRequester,
     flow: ProgressFlow,
@@ -77,7 +77,8 @@ internal fun SupplementalEditor(
             minLines = 3,
         )
         if (whenSaved != null) return@Column whenSaved()
-        CommandButton(R.string.supplemental_confirm, enabled = text.text.toString() != confirmed) {
+        val savable = text.text.toString() != confirmed && !(text.text.isBlank() && confirmed.isEmpty())
+        CommandButton(R.string.supplemental_confirm, enabled = savable) {
             // 입력을 마치고 확인하므로 키보드를 닫는다. 남은 키보드가 결과 문구와 다음 버튼을 가리지 않게 한다.
             focusManager.clearFocus()
             onConfirm()
