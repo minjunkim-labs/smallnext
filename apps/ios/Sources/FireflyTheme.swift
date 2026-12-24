@@ -138,8 +138,18 @@ extension View {
     }
 
     /// 입력란이다. 선 색 테두리는 시트 위나 화면 아래쪽에서 3:1을 넘는다(DESIGN Colors).
-    func fireflyField() -> some View {
-        padding(FireflySpacing.command)
+    func fireflyField() -> some View { modifier(FireflyField()) }
+}
+
+/// 위아래 여백은 글자 크기를 따라 커진다. 한 줄짜리 입력란(`기한`, `쓸 수 있는 시간(분)`)도 큰 글자가 테두리에 붙지 않는다.
+/// 본문보다 천천히 커지는 `largeTitle`을 기준으로 삼아 입력란이 지나치게 높아지지 않게 한다.
+private struct FireflyField: ViewModifier {
+    @ScaledMetric(relativeTo: .largeTitle) private var verticalPadding: CGFloat = FireflySpacing.command
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, FireflySpacing.command)
+            .padding(.vertical, verticalPadding)
             .frame(minHeight: FireflySpacing.touchMin)
             .background {
                 RoundedRectangle(cornerRadius: FireflyRadius.button)
@@ -240,13 +250,21 @@ struct FireflyButtonStyle: ButtonStyle {
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, FireflySpacing.compact)
             .frame(maxWidth: .infinity, minHeight: height)
-            .foregroundStyle(kind == .primary ? (looksEnabled ? FireflyColor.onFirefly : FireflyColor.inkSecondary)
-                             : kind == .destructive ? FireflyColor.danger : FireflyColor.ink)
+            .foregroundStyle(labelColor)
             .background(kind == .primary ? (looksEnabled ? FireflyColor.firefly : FireflyColor.chip) : .clear, in: shape)
             .overlay { if kind != .primary { shape.strokeBorder(FireflyColor.line, lineWidth: 1) } }
             .contentShape(shape)
-            // 쓸 수 없는 주 버튼은 흐리지 않고 칩 바탕에 보조 글자로 읽히게 둔다(6.8:1). 나머지는 투명도 0.4다(DESIGN Buttons).
-            .opacity(looksEnabled || kind == .primary ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+
+    /// 쓸 수 없는 버튼은 흐리지 않고 보조 글자로 읽히게 둔다. 주 버튼은 바탕이 칩 색이 되고 나머지는 테두리가 그대로다(DESIGN Buttons).
+    private var labelColor: Color {
+        guard looksEnabled else { return FireflyColor.inkSecondary }
+        return switch kind {
+        case .primary: FireflyColor.onFirefly
+        case .outline: FireflyColor.ink
+        case .destructive: FireflyColor.danger
+        }
     }
 }
 
