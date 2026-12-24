@@ -46,7 +46,7 @@ SCOPED_FILES = {
     ), ("container",)),
     # No project job reads these: automation with its own trigger, and tools a person runs.
     **dict.fromkeys((
-        ".github/workflows/claude-review.yml", ".github/workflows/draft-release.yml",
+        ".github/workflows/draft-release.yml",
         ".github/workflows/enqueue.yml", ".github/workflows/merge-queue-dequeued.yml",
         ".github/workflows/rerun-unacquired.yml", ".github/workflows/trusted-aggregation.yml",
         "scripts/app_drive.py", "scripts/human_review.py", "scripts/launch_evaluation.py",

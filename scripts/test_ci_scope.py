@@ -114,7 +114,7 @@ class ScopeTests(unittest.TestCase):
 
     def test_repository_tooling_does_not_build_apps(self):
         for path in [".baseline/baseline.py", ".claude/settings.json", ".claude/hooks/check.py", "mise.lock",
-                     ".github/workflows/enqueue.yml", ".github/workflows/claude-review.yml",
+                     ".github/workflows/enqueue.yml",
                      ".github/workflows/merge-queue-dequeued.yml", "scripts/test_environment.py"]:
             with self.subTest(path=path):
                 self.assert_selected([path])

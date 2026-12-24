@@ -20,7 +20,7 @@
               "-I",
               "${CLAUDE_PROJECT_DIR}/.claude/hooks/allow_enqueue.py",
               "--sha256",
-              "34ac354a23c46fcfe2166b310b2851b24049d132e0a5cda6a0d39dfda1a852e5",
+              "d8367d213dcc6711e406c2ef3917c818ded8dbc3d9f67b5b0b4a825e5b2298ad",
               "--repo",
               "minjunkim-labs/smallnext"
             ],
@@ -165,7 +165,15 @@
       "Bash(gh api *--input* /graphql*)",
       "Bash(gh api *--input* '/graphql*)",
       "Bash(gh api *--input* \"/graphql*)",
-      "Bash(gh api *--input*api.github.com/graphql*)"
+      "Bash(gh api *--input*api.github.com/graphql*)",
+      "Bash(gh api *X*'DELETE'*)",
+      "Bash(gh api *X*'delete'*)",
+      "Bash(gh api *X*\"DELETE\"*)",
+      "Bash(gh api *X*\"delete\"*)",
+      "Bash(gh api *method*'DELETE'*)",
+      "Bash(gh api *method*'delete'*)",
+      "Bash(gh api *method*\"DELETE\"*)",
+      "Bash(gh api *method*\"delete\"*)"
     ]
   }
 }

@@ -12,7 +12,6 @@
 
 아래 자동 리뷰 설명과 연결 절차는 이전 운영 방식의 근거다. 다시 활성화하는 지시가 아니다.
 옛 Claude workflow는 제거했다. 남은 helper와 보안 검사는 과거 계약의 회귀 근거로 보존한다.
-지금의 [Claude 리뷰 workflow](../.github/workflows/claude-review.yml)는 repo-baseline 사본이다. 어려움 PR의 다른 모델 패밀리 리뷰에서 `cross-review`가 단 `@claude review` 댓글로만 돈다. 설정은 repo-baseline `github/README.md` 「Claude 리뷰 설정」을 따른다.
 [머지 큐 이탈 알림 workflow](../.github/workflows/merge-queue-dequeued.yml)는 PR이 큐에서 빠진 이유를 PR에 댓글로 남기는 repo-baseline v2.8.2 사본이다. 아직 실제로 돌려 보지 않았다.
 
 ## GitHub 서버 기준선
@@ -63,9 +62,9 @@ Swift는 제품 빌드와 다른 분석 전용 환경에서 분석한다([#142](
 | 문서 링크·공백·Action SHA·플래그 메타데이터 | Repository checks. main push와 PR마다 실행 |
 | Issue의 범위·완료 조건·선행 조건 검토 | Claude. 수동 호출만. 쓰기 권한 사용자가 `ai:review` 라벨 지정 또는 리뷰 댓글 작성 |
 | PR의 회귀·플래그·보안 검토와 댓글 | Claude. 수동 호출만. main 대상 PR에 `ai:review` 라벨 지정 또는 리뷰 댓글 작성. Draft와 fork는 제외 |
-| 코드 리뷰와 보안 리뷰 | 작성 모델과 다른 계열. Claude Code로 쓴 변경은 Cursor 쪽 모델이, Cursor로 쓴 변경은 Claude가 본다. Codex는 작성 도구나 리뷰어로 쓰지 않는다 |
+| 코드 리뷰와 보안 리뷰 | `code-review`, 소유자 병합 PR은 새 컨텍스트의 보안 리뷰 추가([POLICY §3](https://github.com/minjunkim-labs/repo-baseline/blob/main/POLICY.md)). Codex는 작성 도구나 리뷰어로 쓰지 않는다 |
 | 제품 결정·계정 연결·기기 확인 | 사람. AI는 검토안을 제시하고 승인된 구현을 수행 |
-| 병합 | [병합 조건](WORKFLOW.md#병합-조건)을 충족하면 사람만. 에이전트·리뷰 봇은 병합하지 않음 |
+| 병합 | [병합 조건](WORKFLOW.md#병합-조건)을 충족하면 소유자 병합 PR은 사람만. 자동 병합 PR은 에이전트가 `enqueue`로 큐에 넣는다. 리뷰 봇은 병합하지 않음 |
 
 Claude 검토는 댓글 첫 줄에 `@claude review` 또는 `@claude security review`를 씁니다. Issue·PR 생성과 push는 Claude를 실행하지 않습니다.
 `ai:review` 라벨을 제거한 후 다시 지정해도 재검토합니다. `ai:skip` 항목은 Claude가 검토하지 않습니다.
@@ -96,7 +95,7 @@ Ubuntu 24.04의 AppArmor 제한이 켜져 있으면 `/usr/bin/bwrap`에만 사�
 코드 쓰기와 병합 권한은 없습니다. 저장소의 Actions PR 자동 승인 설정도 꺼진 상태인지 확인합니다.
 `@claude implement`는 이 워크플로의 지원 명령이 아닙니다.
 구현은 승인된 Issue를 Claude Code 또는 Cursor에 전달합니다.
-리뷰는 작성 모델과 다른 계열로 합니다. Codex 멘션으로 리뷰를 요청하지 않습니다.
+Codex 멘션으로 리뷰를 요청하지 않습니다.
 Secret 미등록은 실행 실패로 표시합니다. 리뷰가 수행된 것으로 처리하지 않습니다.
 
 GitHub Actions 토큰이 쓴 댓글은 다른 워크플로의 트리거가 되지 않을 수 있습니다.
@@ -106,7 +105,7 @@ GitHub Actions 토큰이 쓴 댓글은 다른 워크플로의 트리거가 되�
 - main push와 main 대상 PR에서 Repository checks를 실행합니다.
 - Repository hygiene 검사는 UTF-8, 줄 끝, 공백, 로컬 문서 링크, Action 커밋 고정을 확인합니다.
 - CI 기본 권한은 read입니다. 자동 승인 기능은 사용하지 않습니다.
-- 기본 허용 Action은 GitHub 공식 소유 Action입니다. 외부 Action 예외는 Claude 리뷰 workflow가 쓰는 Action뿐이고, 목록은 [repository-settings.json](../.github/repository-settings.json)의 `allowed_actions.patterns_allowed`입니다.
+- 기본 허용 Action은 GitHub 공식 소유 Action입니다. 외부 Action 예외 목록은 [repository-settings.json](../.github/repository-settings.json)의 `allowed_actions.patterns_allowed`이고, 지금 기준선의 목록은 비어 있습니다.
 - 저장소 정책에서 Action 전체 커밋 SHA 고정을 요구합니다.
 - Dependabot은 GitHub Actions 업데이트를 매주 확인합니다.
 - Dependabot 취약점 알림과 자동 보안 수정 기능을 켰습니다.
@@ -116,13 +115,13 @@ GitHub Actions 토큰이 쓴 댓글은 다른 워크플로의 트리거가 되�
 
 ## Action 허용 목록
 
-GitHub 소유 Action 허용과 전체 SHA 강제는 유지합니다. 현재 workflow는 GitHub 소유 Action, 같은 저장소의 재사용 workflow, Claude 리뷰 workflow의 `anthropics/claude-code-action`(전체 SHA 고정)을 사용합니다. 서버 허용 목록은 이 Action과 그 Action이 안에서 부르는 Action을 `patterns_allowed`에 둡니다.
+GitHub 소유 Action 허용과 전체 SHA 강제는 유지합니다. 현재 workflow는 GitHub 소유 Action과 같은 저장소의 재사용 workflow만 사용합니다. 그래서 기준선의 `patterns_allowed`는 비어 있습니다.
 제거한 옛 Claude workflow의 `base-action`과 그 내부 Bun 설치 Action은 서버 예외에서 제거했습니다. 과거 설치 기록은 아래에 보존하지만 재활성화 지시가 아닙니다.
 새 외부 Action을 도입할 때는 직접·간접 의존성과 출처·SHA·권한을 검토한 뒤 서버 허용 목록과 기준선을 함께 갱신합니다.
 
 ## 과거 최초 연결: 수동 설정
 
-아래 Codex 연결 단계는 과거 기록이다. 현재 작성 도구는 Claude Code와 Cursor이고, 리뷰는 작성 모델과 다른 계열이다. Codex를 다시 켜라는 지시가 아니다.
+아래 Claude·Codex 연결 단계는 과거 기록이다. 현재 작성 도구는 Claude Code와 Cursor다. Claude 리뷰 workflow나 Codex를 다시 켜라는 지시가 아니다.
 이 작업에는 계정 로그인과 Secret 등록이 필요합니다. Secret 값은 채팅이나 문서에 기록하지 않습니다.
 
 1. 로컬 Claude Code에서 `claude setup-token`을 실행합니다. 발급 값을 Smallnext의 Actions Secret `CLAUDE_CODE_OAUTH_TOKEN`으로 등록합니다. GitHub 토큰이나 운영 API 키는 사용하지 않습니다.
@@ -138,7 +137,7 @@ Secret과 코드 리뷰 구독·요금은 별도 조건입니다. 일반 ChatGPT
 HTTP 401 또는 SDK `authentication_failed`가 발생하면 해당 리뷰를 미검증으로 표시합니다.
 `claude setup-token`으로 새 OAuth 토큰을 발급하고 Actions Secret을 교체한 뒤 main에서 다시 검토합니다.
 재등록 후에는 실행 성공과 실제 봇 댓글을 모두 확인합니다. PR 댓글의 검토 SHA가 현재 head와 같은지도 확인합니다.
-인증 장애 중에는 그 리뷰를 미검증으로 기록합니다. 병합은 작성 모델과 다른 계열의 리뷰로 [병합 조건](WORKFLOW.md#병합-조건)을 확인한 뒤 진행합니다. 봇은 승인하거나 병합하지 않습니다.
+인증 장애 중에는 그 리뷰를 미검증으로 기록합니다. 병합은 [병합 조건](WORKFLOW.md#병합-조건)을 확인한 뒤 진행합니다. 봇은 승인하거나 병합하지 않습니다.
 
 공식 기준: [Claude GitHub Actions](https://code.claude.com/docs/en/github-actions),
 [Claude Linux 격리 설정](https://code.claude.com/docs/en/sandboxing#set-up-linux-and-wsl2),

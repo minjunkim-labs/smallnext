@@ -13,10 +13,7 @@
       }
     },
     "allowed_actions": {
-      "patterns_allowed": [
-        "anthropics/claude-code-action@*",
-        "oven-sh/setup-bun@*"
-      ]
+      "patterns_allowed": []
     },
     "codeql": {
       "state": "not-configured"
