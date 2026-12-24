@@ -67,16 +67,20 @@ enum Motion {
 /// 굵은 역할은 DESIGN의 크기를 기준으로 사용자의 글꼴 크기 설정에 맞춰 늘어난다.
 enum FireflyType {
     case action, actionQuiet, completion, screenTitle, sheetTitle
-    case secondary
+    /// 입력란 이름과 시트의 구역 이름이다. 늘 보조 글자 색이다.
+    case fieldLabel
+    /// 설명·힌트·메타 줄의 이름과 값이다. 값(`metaValue`)만 굵다.
+    case secondary, metaValue
 
     fileprivate var base: (size: CGFloat, style: Font.TextStyle)? {
         switch self {
-        case .action: (28, .title)
-        case .actionQuiet: (24, .title2)
+        case .action: (32, .largeTitle)
+        case .actionQuiet: (28, .title)
         case .completion: (26, .title)
-        case .screenTitle: (23, .title2)
-        case .sheetTitle: (21, .title3)
-        case .secondary: nil
+        case .screenTitle: (28, .title)
+        case .sheetTitle: (24, .title2)
+        case .fieldLabel: (14, .subheadline)
+        case .secondary, .metaValue: nil
         }
     }
 }
@@ -94,6 +98,8 @@ private struct FireflyFont: ViewModifier {
     func body(content: Content) -> some View {
         switch type {
         case .secondary: content.font(.subheadline)
+        case .metaValue: content.font(.subheadline.weight(.semibold))
+        case .fieldLabel: content.font(.system(size: size, weight: .semibold)).foregroundStyle(FireflyColor.inkSecondary)
         default: content.font(.system(size: size, weight: .bold))
         }
     }
@@ -116,6 +122,16 @@ extension View {
             .fireflyNight()
     }
 
+    /// 칩 색 바탕이다. 높이가 48pt 이상이라 누르는 칩의 터치 영역이 된다.
+    func fireflyChip() -> some View {
+        padding(.horizontal, FireflySpacing.command)
+            .padding(.vertical, FireflySpacing.compact)
+            .frame(minHeight: FireflySpacing.touchMin)
+            .foregroundStyle(FireflyColor.ink)
+            .background(FireflyColor.chip, in: RoundedRectangle(cornerRadius: FireflyRadius.chip))
+            .contentShape(RoundedRectangle(cornerRadius: FireflyRadius.chip))
+    }
+
     /// 입력란이다. 선 색 테두리는 시트 위나 화면 아래쪽에서 3:1을 넘는다(DESIGN Colors).
     func fireflyField() -> some View {
         padding(FireflySpacing.command)
@@ -127,7 +143,21 @@ extension View {
     }
 }
 
-/// 입력란의 안내 글(`TextField`의 `prompt:`)이다. 시스템 기본 placeholder 색은 밤 바탕 대비가 2.4:1이라 보조 글자 색(8.7:1)을 쓴다.
+/// 글 앞이나 버튼 안에 두는 장식 아이콘이다. 뜻은 옆 글자가 전하므로 스크린리더가 건너뛴다. 글자 크기를 따라 커진다.
+struct FireflyIcon: View {
+    let name: String
+    var color = FireflyColor.inkSecondary
+    @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 20
+
+    var body: some View {
+        Image(systemName: name)
+            .foregroundStyle(color)
+            .frame(width: width)
+            .accessibilityHidden(true)
+    }
+}
+
+/// 입력란의 예시(`TextField`의 `prompt:`)이다. 제목이나 이름을 되풀이하지 않고 `예: …`로 쓴다(DESIGN 입력란). 시스템 기본 placeholder 색은 밤 바탕 대비가 2.4:1이라 보조 글자 색(8.7:1)을 쓴다.
 func fireflyPrompt(_ text: String) -> Text {
     Text(text).foregroundStyle(FireflyColor.inkSecondary)
 }
@@ -159,7 +189,7 @@ struct FireflyButtonStyle: ButtonStyle {
 }
 
 /// 머리줄과 문장 속 링크 같은 글자 버튼이다. 글자 크기와 관계없이 터치 영역이 48pt 이상이다.
-/// 조용한 버튼(`목표`, `되돌리기`, `설명·메모`)은 본문색이다. 행동 글 근처는 그러데이션이 밝아 선 색 테두리를 두지 않는다.
+/// 조용한 버튼(`목표`, `정보 더하기`, `되돌리기`, `설명·메모`)은 본문색이다. 행동 글 근처는 그러데이션이 밝아 선 색 테두리를 두지 않는다.
 struct FireflyTextButtonStyle: ButtonStyle {
     var color = FireflyColor.firefly
     @Environment(\.isEnabled) private var isEnabled
@@ -172,6 +202,20 @@ struct FireflyTextButtonStyle: ButtonStyle {
             .contentShape(Rectangle())
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
     }
+}
+
+/// 예시 칩이다. 자료 링크도 같은 바탕을 쓴다.
+struct FireflyChipButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline)
+            .fireflyChip()
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+extension ButtonStyle where Self == FireflyChipButtonStyle {
+    static var fireflyChip: FireflyChipButtonStyle { FireflyChipButtonStyle() }
 }
 
 extension ButtonStyle where Self == FireflyButtonStyle {

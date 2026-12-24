@@ -71,7 +71,7 @@ public struct SupplementalContext: Codable, Equatable, Sendable {
     public fileprivate(set) var draftText: String?
     public fileprivate(set) var lastNotice: InformationNotice?
     fileprivate var confirmedRevision: Int?
-    /// 확인값을 담아 보낸 '새 정보로 다시 제안' 요청과 그 수동 재시도 중 가장 마지막 요청의 ID다.
+    /// 확인값을 담아 보낸 '이 정보로 다시 제안' 요청과 그 수동 재시도 중 가장 마지막 요청의 ID다.
     fileprivate var reproposalRequestID: Int64?
 
     /// 마지막 안내를 받은 뒤 새 정보를 확인해 저장했는지다. 안내를 받은 요청에 담은 값과 지금 확인값이 다를 때만 true다.
@@ -174,7 +174,7 @@ public enum ProgressScreen: Equatable, Sendable {
     case stoppedGoal(ActionCard?)
 }
 
-/// 목표 입력에서 형식을 검사하는 선택 입력이다. 화면에 보이는 순서다.
+/// 목표 입력에서 형식을 검사하는 선택 입력이다.
 public enum GoalContextField: Sendable {
     case materialLinks
     case availableMinutes
@@ -190,7 +190,7 @@ public enum ProgressFlowError: Error {
     case actionNotCurrent
     case emptyResult
     case goalInputNotActive
-    /// 형식이 맞지 않는 입력을 화면에 보이는 순서로 담는다.
+    /// 형식이 맞지 않는 입력을 담는다. 보이는 순서는 화면이 정한다.
     case invalidGoalContext([GoalContextField])
     case goalNotReady
     case deletionNotConfirmed
@@ -803,7 +803,7 @@ public final class ProgressFlow {
         let candidate = try makeRequest(db, goal: goal, kind: kind, supplementalText: confirmed)
         if (try? HTTPActionSuggestionProvider.requestBody(candidate)) == nil {
             // 목표 문구를 늘려 확인값을 더는 보낼 수 없다. 실패 화면에는 확인값을 줄일 곳이 없으므로 재제안 요청을 거두고
-            // 정보 부족 안내로 돌아가 '새 정보 추가'에서 줄이게 한다. 완료 기록과 확인값·초안은 그대로다.
+            // 정보 부족 안내로 돌아가 입력란에서 줄이게 한다. 완료 기록과 확인값·초안은 그대로다.
             // 안내 뒤에 정상으로 끝난 요청(질문 등)이 끼어 있으면 돌아갈 안내가 없다. 그때는 막다른 길을 피해 확인값 없이 다시 보낸다.
             guard let noticeID = context?.lastNotice?.requestID, try withdrawReproposal(db, goalID: goalID, noticeID: noticeID) else {
                 return try insertRequest(db, goalID: goalID, kind: kind)
