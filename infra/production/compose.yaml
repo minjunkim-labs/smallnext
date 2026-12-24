@@ -48,6 +48,18 @@ services:
     volumes:
       - ./tls:/etc/smallnext/tls:ro
 
+  # Prints reported suggestions to the operator's terminal. No container log keeps the text.
+  reports:
+    image: ${SMALLNEXT_API_IMAGE:-smallnext-api:local}
+    profiles: [tools]
+    entrypoint: [list-suggestion-reports]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set the managed PostgreSQL connection URL}
+    logging:
+      driver: none
+    volumes:
+      - ./tls:/etc/smallnext/tls:ro
+
   caddy:
     image: caddy:2-alpine
     environment:

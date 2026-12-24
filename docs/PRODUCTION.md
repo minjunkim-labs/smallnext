@@ -181,9 +181,10 @@ docker compose --env-file infra/production/.env.production --env-file infra/prod
 
 ```sh
 docker compose --env-file infra/production/.env.production --env-file infra/production/.env.image \
-  -f infra/production/compose.yaml run --rm --no-deps --pull never -T \
-  api list-suggestion-reports
+  -f infra/production/compose.yaml run --rm --no-deps --pull never -T reports
 ```
+
+`reports` 서비스는 컨테이너 로그를 남기지 않는다. 신고 글이 로그 파일에 들어가므로 `api` 서비스로 실행하지 않는다.
 
 제안 글에는 사용자의 목표 표현이 들어 있을 수 있다. 출력을 Issue·로그·저장소에 붙이지 않는다. 신고는 90일 뒤 자동으로 지워진다.
 고쳐야 할 문제는 신고 글 대신 유형만 Issue에 적는다.
@@ -290,6 +291,7 @@ Caddy는 `/privacy/`와 `/support/`에서 정적 페이지를 제공한다. 원�
 월 삭제 timer도 되돌린 이미지에서 `purge-ai-budget`을 실행할 수 있어야 한다.
 
 이미지 롤백은 DB 마이그레이션을 되돌리지 않는다. 이전 이미지와 현재 DB의 호환성을 먼저 확인한다.
+이전 이미지에 없는 마이그레이션이 적용돼 있으면 배포 명령이 `migrate`에서 실패하고 실행 중인 이미지는 그대로 남는다. 이때는 되돌리지 않고 고친 새 이미지를 배포한다.
 호환성이 확인되지 않으면 배포를 보류한다. 운영 DB를 삭제하거나 과거 백업으로 자동 복원하지 않는다.
 
 ## 로컬 검증 범위
