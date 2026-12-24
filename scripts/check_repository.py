@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate text files, local documentation links, CI action pins, and feature flags."""
+"""Validate text files, local documentation links, CI action pins, feature flags, and design tokens."""
 
 from datetime import date, datetime
 import json
@@ -23,6 +23,20 @@ TEXT_NAMES = {
 }
 LINK_PATTERN = re.compile(r"!?\[[^\]]*\]\(([^\s)]+)(?:\s+[^)]*)?\)")
 ACTION_PATTERN = re.compile(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)", re.MULTILINE)
+DESIGN = "docs/DESIGN.md"
+IOS_THEME = "apps/ios/Sources/FireflyTheme.swift"
+ANDROID_THEME = "apps/android/app/src/main/java/dev/smallnext/app/progress/FireflyTheme.kt"
+# DESIGN.md section: (Swift enum, Kotlin object)
+THEME_TYPES = {
+    "colors": ("FireflyColor", "FireflyColors"),
+    "typography": ("FireflyType", "FireflyType"),
+    "rounded": ("FireflyRadius", "FireflyShapes"),
+    "spacing": ("FireflySpacing", "FireflySpacing"),
+    "motion": ("FireflyMotion", "FireflyMotion"),
+}
+# App icon colors live in the icon assets, not in the theme files.
+TOKENS_OUTSIDE_THEMES = {"icon-ground", "icon-firefly"}
+NUMBER = r"(\d+(?:\.\d+)?)"
 
 
 def trailing_whitespace_lines(text):
@@ -92,6 +106,121 @@ def codeql_source_drift(root):
     if len(set(re.findall(r"uses:\s*github/codeql-action/[\w-]+@([0-9a-f]{40})", text))) > 1:
         return [f"{path}: every github/codeql-action step must use one commit"]
     return []
+
+
+def design_tokens(text):
+    """Read {section: {token: value}} for THEME_TYPES from the frontmatter; typography keeps only fontSize."""
+    frontmatter = re.match(r"---\n(.*?)\n---\n", text, re.DOTALL)
+    if not frontmatter:
+        raise ValueError("missing frontmatter")
+    tokens = {section: {} for section in THEME_TYPES}
+    section = token = token_indent = None
+    for line in frontmatter[1].split("\n"):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line[0].isspace():
+            section, token, token_indent = line.split(":")[0].strip(), None, None
+            continue
+        if section not in THEME_TYPES:
+            continue
+        entry = re.fullmatch(r"""( +)([\w-]+):\s*(?:"([^"]*)"|'([^']*)'|([^\s"'#][^#]*?))?\s*(?:\s#.*)?""", line)
+        if not entry:
+            raise ValueError(f"cannot read {section} line: {line.strip()}")
+        indent, key, value = len(entry[1]), entry[2], entry[3] or entry[4] or entry[5]
+        token_indent = token_indent or indent
+        if indent == token_indent:
+            if key in tokens[section]:
+                raise ValueError(f"duplicate token {section}.{key}")
+            token = key
+            tokens[section][token] = None if section == "typography" else value
+        elif section == "typography" and key == "fontSize":
+            tokens[section][token] = value or ""
+    # body and label use the system size, so they have no fontSize to compare.
+    tokens["typography"] = {name: size for name, size in tokens["typography"].items() if size is not None}
+    for section, values in tokens.items():
+        if not values:
+            raise ValueError(f"no {section} tokens in frontmatter")
+    return tokens
+
+
+def theme_block(source, name):
+    """Return the body of one Swift enum or Kotlin object, or an empty string."""
+    start = re.search(rf"\b(?:enum|object)\s+{name}\b[^{{]*{{", source)
+    depth = 1
+    for brace in re.finditer(r"[{}]", source[start.end():] if start else ""):
+        depth += 1 if brace[0] == "{" else -1
+        if not depth:
+            return source[start.end():start.end() + brace.start()]
+    return ""
+
+
+def theme_expression(block, name, swift_type_size=False):
+    """Return the source expression assigned to name, or None when it is not declared."""
+    if swift_type_size:
+        found = re.search(rf"\bcase\b[^:]*\.{name}\b[^:]*:\s*(?:return\s*)?\(\s*(?:size:\s*)?([^,]*?)\s*,", block)
+    else:
+        found = re.search(
+            rf"\b(?:let|val)\s+{name}\b[^=]*=\s*(.*?)"
+            r"(?=\s*(?:\b(?:private|internal|public|static|const)\s+)*\b(?:let|val|var|func|fun|case)\b|\s*\Z)",
+            block, re.DOTALL)
+    return found[1] if found else None
+
+
+def theme_value(expression, section, unit, kotlin):
+    """Convert an expression to DESIGN.md units; None means its shape is not one we can compare."""
+    if section == "colors":
+        if kotlin:
+            color = re.fullmatch(r"Color\(\s*0x([0-9A-Fa-f]{2})([0-9A-Fa-f]{6})\s*\)", expression)
+            return (color[2] + color[1]).upper() if color else None
+        color = re.fullmatch(rf"Color\(\s*rgb:\s*0x([0-9A-Fa-f]{{6}})\s*(?:,\s*opacity:\s*{NUMBER}\s*)?\)", expression)
+        return f"{color[1]}{int(float(color[2] or 1) * 255 + 0.5):02X}".upper() if color else None
+    if kotlin and section == "typography":
+        numbers = re.findall(rf"\bfontSize\s*=\s*{NUMBER}\.sp\b", expression)
+    elif kotlin and section == "rounded":
+        # A shape may round only some corners, but every corner it names must use the token.
+        shape = re.fullmatch(rf"RoundedCornerShape\((?:\s*(?:\w+\s*=\s*)?{NUMBER}\.dp\s*(?:,|(?=\))))+\s*\)", expression)
+        numbers = re.findall(rf"{NUMBER}\.dp", expression) if shape else []
+    else:
+        suffix = "" if not kotlin else r"\.dp" if unit == "px" else "f?"
+        numbers = re.findall(rf"\A{NUMBER}{suffix}\Z", expression)
+    values = {float(number) / (1000 if kotlin and unit == "s" else 1) for number in numbers}
+    return values.pop() if len(values) == 1 else None
+
+
+def design_token_drift(root):
+    """DESIGN.md frontmatter tokens must have the same value in both theme files."""
+    try:
+        tokens = design_tokens((root / DESIGN).read_text(encoding="utf-8"))
+        # Drop comments so that a commented-out declaration is not read as a value.
+        themes = {path: re.sub(r"/\*.*?\*/|//[^\n]*", "", (root / path).read_text(encoding="utf-8"), flags=re.DOTALL)
+                  for path in (IOS_THEME, ANDROID_THEME)}
+    except (OSError, ValueError) as error:
+        return [f"{DESIGN}: design tokens: {error}"]
+    errors = []
+    for section, values in tokens.items():
+        for token, value in values.items():
+            if token in TOKENS_OUTSIDE_THEMES:
+                continue
+            pattern = r"#([0-9A-Fa-f]{6})([0-9A-Fa-f]{2})?" if section == "colors" else rf"{NUMBER}(px|s)?"
+            parsed = re.fullmatch(pattern, value or "")
+            if not parsed:
+                errors.append(f"{DESIGN}: {section}.{token}: cannot read value {value}")
+                continue
+            unit = None if section == "colors" else parsed[2]
+            expected = (parsed[1] + (parsed[2] or "FF")).upper() if section == "colors" else float(parsed[1])
+            for path, type_name in zip(themes, THEME_TYPES[section]):
+                kotlin = path == ANDROID_THEME
+                name = re.sub(r"-(\w)", lambda match: match[1].upper(), token)
+                if kotlin and section == "motion" and unit != "px":
+                    # Kotlin keeps plain numbers as const val; dp values cannot be const.
+                    name = token.replace("-", "_").upper() + ("_MILLIS" if unit == "s" else "")
+                expression = theme_expression(theme_block(themes[path], type_name), name,
+                                              swift_type_size=section == "typography" and not kotlin)
+                if expression is None:
+                    errors.append(f"{path}: {section}.{token}: missing {type_name}.{name} ({DESIGN} has {value})")
+                elif theme_value(expression, section, unit, kotlin) != expected:
+                    errors.append(f"{path}: {section}.{token}: {type_name}.{name} is {expression}, but {DESIGN} has {value}")
+    return errors
 
 
 def main():
@@ -165,12 +294,13 @@ def main():
     except (OSError, ValueError) as error:
         errors.append(f"Feature flags: {error}")
     errors.extend(codeql_source_drift(ROOT))
+    errors.extend(design_token_drift(ROOT))
 
     if errors:
         print("FAIL: repository hygiene")
         print("\n".join(errors))
         return 1
-    print(f"PASS: {checked} repository text files; whitespace, local links, action pins, feature flags.")
+    print(f"PASS: {checked} repository text files; whitespace, local links, action pins, feature flags, design tokens.")
     return 0
 
 
