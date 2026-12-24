@@ -408,14 +408,16 @@ docker compose --env-file infra/production/.env.production --env-file infra/prod
 1. Supabase SQL Editor에서 날짜 범위를 바꿔 후보를 찾는다. 시각은 UTC다. `user_agent`는 휴대폰 종류를 가늠하는 참고값이다.
 
    ```sql
-   SELECT u.id, u.created_at, max(s.refreshed_at) AS last_refreshed, array_agg(DISTINCT s.user_agent) AS agents
+   SELECT u.id, u.created_at,
+     greatest(u.created_at, u.last_sign_in_at, max(s.created_at), max(s.updated_at), max(s.refreshed_at) AT TIME ZONE 'UTC') AS last_used,
+     array_agg(DISTINCT s.user_agent) AS agents
    FROM auth.users u LEFT JOIN auth.sessions s ON s.user_id = u.id
    WHERE u.is_anonymous IS TRUE
      AND u.created_at >= '2026-01-01' AND u.created_at < '2026-01-08'
-   GROUP BY u.id, u.created_at ORDER BY u.created_at;
+   GROUP BY u.id, u.created_at, u.last_sign_in_at ORDER BY u.created_at;
    ```
 
-2. 후보가 정확히 하나일 때만 `SELECT smallnext_delete_anonymous_user('<id>');`를 실행하고 `true`를 확인한다. 세션도 함께 지워진다. 그 계정의 일일 사용 횟수는 최대 31일 뒤 자동으로 지워진다.
+2. 처음 쓴 날(`created_at`), 마지막으로 쓴 날(`last_used`), 휴대폰 종류(`agents`)가 모두 요청과 맞는 계정만 후보로 남긴다. 후보가 정확히 하나일 때만 `SELECT smallnext_delete_anonymous_user('<id>');`를 실행하고 `true`를 확인한다. 세션도 함께 지워진다. 그 계정의 일일 사용 횟수는 보통 31일 안에 자동으로 지워진다.
 3. 후보가 없거나 둘 이상이면 지우지 않는다. 날짜를 한 번 더 묻고, 그래도 좁혀지지 않으면 찾지 못했다고 답장한다. 찾지 못한 계정도 마지막 사용 뒤 180일이 지나면 자동으로 지워진다고 함께 알린다.
 
 ## 7. 직전 이미지로 되돌린다

@@ -209,7 +209,11 @@ class SupabaseAnonymousIdentity internal constructor(
             } catch (error: Exception) {
                 // 204를 잃은 뒤 계정이 이미 지워졌다면 갱신은 거절된다. 아직 만료되지 않은 토큰이면 서버와 Auth가 정하게 한다(삭제·`user_not_found` 확인).
                 // 만료된 토큰은 Auth도 계정 유무를 알려 주지 않으므로 삭제로 보지 않고 사용 불가로 끝낸다.
-                if (current.expiresAt <= Clock.System.now()) throw error
+                if (current.expiresAt <= Clock.System.now()) {
+                    // 서버에 없는 세션을 남기면 다시 시도해도 계속 실패한다. iOS SDK처럼 세션을 버려 다음 시도가 끝나게 한다.
+                    if (error is AuthRestException && error.errorCode in SESSION_GONE) dropGoneSession(error)
+                    throw error
+                }
             }
         }
         if (session.user?.isAnonymous != true) throw SuggestionException(SuggestionFailure.UNAVAILABLE)

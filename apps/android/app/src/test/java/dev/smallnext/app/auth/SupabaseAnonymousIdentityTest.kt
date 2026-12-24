@@ -96,17 +96,17 @@ class SupabaseAnonymousIdentityTest {
         }
     }
 
-    /** 없어진 계정이어도 삭제와 신고는 가입하지 않고 세션을 남긴다. 그 뒤의 제안 요청은 새로 가입한다. */
+    /** 없어진 계정이어도 삭제와 신고는 가입하지 않는다. 처음에는 사용 불가로 끝나며 세션을 버리고, 다시 누른 삭제는 끝난다. 그 뒤의 제안 요청은 새로 가입한다. */
     @Test
     fun goneAccountIsNotReplacedByDeletionOrExistingSessionToken() = runBlocking {
         for (code in listOf("refresh_token_not_found", "session_not_found")) {
             val f = fixture()
             f.transport.refreshRejection = 400 to code
-            val stored = StoreSessionManager.encode(session(expired = true))
-            f.store.value = stored
-            assertFailure(SuggestionFailure.UNAVAILABLE) { f.identity.existingSessionToken() }
+            f.store.value = StoreSessionManager.encode(session(expired = true))
             assertFailure(SuggestionFailure.UNAVAILABLE) { f.identity.deleteAccount { fail("an expired token must not be sent") } }
-            assertEquals(stored, f.store.value)
+            assertNull(code, f.store.value)
+            f.identity.deleteAccount { fail("no session means no account to delete") }
+            assertFailure(SuggestionFailure.UNAVAILABLE) { f.identity.existingSessionToken() }
             assertFalse(f.transport.paths.contains("/auth/v1/signup"))
             delay(50)
             assertEquals(code, "synthetic-access", f.identity.idToken())
@@ -316,7 +316,7 @@ class SupabaseAnonymousIdentityTest {
 
     /**
      * 204를 잃은 뒤 다시 시도하면 계정이 이미 지워져 갱신이 거절될 수 있다. 토큰이 아직 만료되지 않았으면(갱신 여유 60초 안)
-     * 갱신 실패로 멈추지 않고 서버와 `user_not_found` 확인까지 간다. 이미 만료된 토큰은 삭제로 볼 수 없어 사용 불가로 끝나고 세션을 남긴다.
+     * 갱신 실패로 멈추지 않고 서버와 `user_not_found` 확인까지 간다. 이미 만료된 토큰은 삭제로 볼 수 없어 사용 불가로 끝난다. 서버에 세션이 없다는 답이면 세션만 버린다.
      */
     @Test
     fun refreshRejectionNearExpiryStillReachesTheDeletionCheck() = runBlocking {
@@ -339,7 +339,7 @@ class SupabaseAnonymousIdentityTest {
         expired.store.value = StoreSessionManager.encode(session(expired = true))
         expired.transport.userGone = true
         assertFailure(SuggestionFailure.UNAVAILABLE) { expired.identity.deleteAccount { fail("an expired token must not be sent") } }
-        assertNotNull(expired.store.value)
+        assertNull(expired.store.value)
         assertFalse(expired.transport.paths.contains("/auth/v1/signup"))
     }
 
