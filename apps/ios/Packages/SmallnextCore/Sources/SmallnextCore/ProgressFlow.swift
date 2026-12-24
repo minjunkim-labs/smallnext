@@ -180,7 +180,7 @@ public enum GoalContextField: Sendable {
     case availableMinutes
 }
 
-public enum ProgressFlowError: Error {
+public enum ProgressFlowError: Error, Equatable {
     case emptyGoal
     case goalNotFound
     case emptyAnswer

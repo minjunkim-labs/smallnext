@@ -544,10 +544,10 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[replacement].waitForExistence(timeout: 10))
 
         app.buttons["목표"].tap()
-        XCTAssertTrue(app.navigationBars["목표"].waitForExistence(timeout: 10))
+        XCTAssertTrue(sheetTitle(app, "목표").waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["목표 보기"].exists)
-        XCTAssertFalse(app.navigationBars["목표 목록"].exists)
-        XCTAssertFalse(app.navigationBars["목표 보기"].exists)
+        XCTAssertFalse(app.staticTexts["목표 목록"].exists)
+        XCTAssertFalse(app.staticTexts["목표 보기"].exists)
         // 선택한 목표는 맨 위에 한 번만 나온다. 다른 목표의 줄로 되풀이하지 않는다.
         XCTAssertTrue(app.staticTexts[goal].exists)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", goal + ",")).count, 0)
@@ -567,7 +567,7 @@ final class ScreenTimingTests: XCTestCase {
         add(tree)
         scrollTo(app, app.buttons["다시 시작: \(first)"]).tap()
         XCTAssertTrue(app.staticTexts[first].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.navigationBars["목표"].exists)
+        XCTAssertFalse(sheetTitle(app, "목표").exists)
         XCTAssertEqual(resultValue(app), "첫 행동 메모")
 
         startLocalGoal(app, goal: other, firstAction: first)
@@ -625,7 +625,9 @@ final class ScreenTimingTests: XCTestCase {
         app.buttons["첫 행동 받기"].tap()
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         XCTAssertFalse(declined.exists)
-        title.swipeDown(velocity: .fast)
+        // 60pt와 200pt를 끌어서는 닫히지 않는다. 화면 아래까지 충분히 끈다.
+        let grip = title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        grip.press(forDuration: 0.1, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: 450)))
         XCTAssertTrue(declined.waitForExistence(timeout: 10))
         XCTAssertFalse(title.exists)
         XCTAssertEqual(field.value as? String, goal)
@@ -956,6 +958,9 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         XCTAssertEqual(field.value as? String, "시험 공부하기")
         XCTAssertFalse(app.buttons["방 청소하기"].exists)
+        app.terminate()
+        // 남은 초안이 다음 테스트의 목표 입력에 섞이지 않게 지운다.
+        deleteLocalData()
     }
 
     /// `더 작게` 힌트는 처음 받은 행동에서 한 번만 보인다. 닫거나 막대의 명령을 쓰면 다시 나오지 않고, 기록을 모두 지우면 처음으로 돌아간다.
@@ -1041,9 +1046,14 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertTrue(app.buttons["목표"].waitForExistence(timeout: 10))
         return app
     }
+    /// `목표` 시트 머리줄의 제목이다. 같은 이름의 버튼 속 글자와 섞이지 않게 식별자로 찾는다.
+    private func sheetTitle(_ app: XCUIApplication, _ title: String) -> XCUIElement {
+        app.staticTexts.matching(identifier: "sheet-title").matching(NSPredicate(format: "label == %@", title)).firstMatch
+    }
+
     private func openGoalSheet(_ app: XCUIApplication) {
         app.buttons["목표"].tap()
-        XCTAssertTrue(app.navigationBars["목표"].waitForExistence(timeout: 10))
+        XCTAssertTrue(sheetTitle(app, "목표").waitForExistence(timeout: 10))
     }
 
     /// `목표` 시트 맨 아래 줄로 `AI와 내 정보` 화면을 연다.
@@ -1051,12 +1061,13 @@ final class ScreenTimingTests: XCTestCase {
         let row = scrollTo(app, app.buttons["AI와 내 정보"])
         assertTouchTarget(row, "AI와 내 정보")
         row.tap()
-        XCTAssertTrue(app.navigationBars["AI와 내 정보"].waitForExistence(timeout: 10))
+        XCTAssertTrue(sheetTitle(app, "AI와 내 정보").waitForExistence(timeout: 10))
     }
 
     private func backToGoalList(_ app: XCUIApplication) {
-        app.navigationBars["AI와 내 정보"].buttons.firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["목표"].waitForExistence(timeout: 10))
+        assertTouchTarget(app.buttons["뒤로"], "뒤로")
+        app.buttons["뒤로"].tap()
+        XCTAssertTrue(sheetTitle(app, "목표").waitForExistence(timeout: 10))
     }
 
     /// 기기의 목표와 기록을 모두 지워 처음 쓰는 상태로 만든다. 지우는 버튼은 서버 AI를 켰을 때만 있다.
@@ -1078,7 +1089,7 @@ final class ScreenTimingTests: XCTestCase {
     /// `목표` 시트 맨 위의 선택한 목표와 완료한 행동 수를 본다.
     private func assertSelectedGoal(_ app: XCUIApplication, goal: String, completed: Int,
                                     file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(app.navigationBars["목표"].waitForExistence(timeout: 10), file: file, line: line)
+        XCTAssertTrue(sheetTitle(app, "목표").waitForExistence(timeout: 10), file: file, line: line)
         XCTAssertTrue(app.staticTexts[goal].waitForExistence(timeout: 10), file: file, line: line)
         XCTAssertTrue(app.staticTexts["완료한 행동 \(completed)개"].exists, file: file, line: line)
     }
@@ -1108,6 +1119,7 @@ final class ScreenTimingTests: XCTestCase {
         let withdraw = app.buttons["AI 전송 동의 철회"]
         if withdraw.exists { scrollTo(app, withdraw).tap() }
         XCTAssertTrue(app.staticTexts[Self.notConsented].waitForExistence(timeout: 10))
+        backToGoalList(app)
         app.buttons["닫기"].tap()
         return app
     }
