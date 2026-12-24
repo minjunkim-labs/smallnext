@@ -75,14 +75,14 @@ struct AIConsentSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: FireflySpacing.content) {
-                Text("목표를 AI에 보내도 될까요?")
+                koreanText("목표를 AI에 보내도 될까요?")
                     .fireflyFont(.sheetTitle)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 row("보내는 것", "목표와 완료 조건, 답, 행동 기록, 보탠 정보(기한·현재 상태·막힌 점·시간·자료·새 정보)")
                 row("받는 곳", "Anthropic의 AI(Claude). Smallnext 서버를 거쳐요.")
                 row("쓰는 곳", "지금 할 작은 행동을 제안할 때")
-                Text("이름과 연락처 대신 익명 계정을 써요. 동의는 ‘목표’에서 언제든 철회할 수 있어요.")
+                koreanText("이름과 연락처 대신 익명 계정을 써요. 동의는 ‘목표’에서 언제든 철회할 수 있어요.")
                     .fireflyFont(.secondary)
                     .foregroundStyle(FireflyColor.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -114,12 +114,12 @@ struct AIConsentSheet: View {
             ? AnyLayout(HStackLayout(spacing: FireflySpacing.command))
             : AnyLayout(VStackLayout(spacing: FireflySpacing.command))
         return layout {
-            Button(agreeTitle, action: agree)
+            Button(action: agree) { koreanText(agreeTitle) }
                 .buttonStyle(FireflyButtonStyle(kind: .primary, height: FireflySpacing.barButton))
                 .accessibilityHint("목표와 자료를 Anthropic으로 보내는 데 동의해요.")
             Button(action: later) {
                 // 동의 버튼의 이름이 두 줄이 돼도 높이가 같게 그 이름만큼 자리를 잡는다.
-                Text(agreeTitle).hidden().overlay { Text("나중에") }
+                koreanText(agreeTitle).hidden().overlay { koreanText("나중에") }
             }
             .accessibilityLabel("나중에")
             .buttonStyle(FireflyButtonStyle(kind: .outline, height: FireflySpacing.barButton))
@@ -132,11 +132,11 @@ struct AIConsentSheet: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: FireflySpacing.command))
         return layout {
-            Text(label)
+            koreanText(label)
                 .fireflyFont(.secondary)
                 .foregroundStyle(FireflyColor.inkSecondary)
                 .frame(minWidth: labelWidth, alignment: .leading)
-            Text(value)
+            koreanText(value)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -149,7 +149,7 @@ struct PrivacyPolicyLink: View {
     var body: some View {
         if let url = AIConsent.privacyPolicyURL() {
             Link(destination: url) {
-                Text("개인정보 처리방침")
+                koreanText("개인정보 처리방침")
                     .underline()
                     .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
                     .contentShape(Rectangle())
@@ -177,32 +177,32 @@ struct AIInfoSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: FireflySpacing.content) {
-            Text(consented
+            koreanText(consented
                  ? "목표를 AI에 보내는 데 동의했어요"
                  : "목표를 AI에 보내는 데 동의하지 않았어요")
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityFocused($statusFocused)
             PrivacyPolicyLink()
             if consented {
-                Button("AI 전송 동의 철회", role: .destructive) {
+                Button(role: .destructive) {
                     withdraw()
                     // 누른 버튼이 사라지므로 바뀐 상태 문장으로 초점을 옮긴다.
                     DispatchQueue.main.async { statusFocused = true }
-                }
+                } label: { koreanText("AI 전송 동의 철회") }
                 .disabled(deleting)
                 .buttonStyle(.fireflyDestructive)
                 .accessibilityHint("이후 목표와 자료를 AI로 보내지 않아요. 적어 둔 목표와 기록은 그대로 있어요.")
             }
             if hasLocalData || hasAccount {
-                Button(hasAccount ? "목표·기록과 익명 계정 삭제" : "이 기기의 목표와 기록 삭제", role: .destructive) {
+                Button(role: .destructive) {
                     confirmingDeletion = true
-                }
+                } label: { koreanText(hasAccount ? "목표·기록과 익명 계정 삭제" : "이 기기의 목표와 기록 삭제") }
                 .disabled(deleting)
                 .buttonStyle(.fireflyDestructive)
             }
             if deleting { ProgressView("삭제하는 중") }
             if let deletionMessage {
-                Text(deletionMessage)
+                koreanText(deletionMessage)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityFocused($deletionMessageFocused)
             }

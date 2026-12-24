@@ -132,6 +132,11 @@ extension View {
             .contentShape(RoundedRectangle(cornerRadius: FireflyRadius.chip))
     }
 
+    /// 비어 있는 입력란에 예시를 보인다. 입력란의 글꼴·초점·이름을 정한 다음, 테두리 전에 붙인다.
+    func fireflyExample(_ example: String, isEmpty: Bool) -> some View {
+        modifier(FireflyExample(example: example, isEmpty: isEmpty))
+    }
+
     /// 입력란이다. 선 색 테두리는 시트 위나 화면 아래쪽에서 3:1을 넘는다(DESIGN Colors).
     func fireflyField() -> some View {
         padding(FireflySpacing.command)
@@ -157,9 +162,62 @@ struct FireflyIcon: View {
     }
 }
 
-/// 입력란의 예시(`TextField`의 `prompt:`)이다. 제목이나 이름을 되풀이하지 않고 `예: …`로 쓴다(DESIGN 입력란). 시스템 기본 placeholder 색은 밤 바탕 대비가 2.4:1이라 보조 글자 색(8.7:1)을 쓴다.
+/// 한글 낱말 가운데에서 줄을 바꾸지 않는 글이다(DESIGN `keep-all`). SwiftUI의 `Text`에는 한글 줄바꿈 설정이 없다.
+/// 보이는 글에만 표시 없는 문자를 넣으므로 스크린리더와 테스트는 `spoken`(없으면 원래 글)을 읽는다.
+func koreanText(_ text: String, spoken: String? = nil) -> Text {
+    Text(verbatim: KoreanWords.joined(text)).accessibilityLabel(Text(verbatim: spoken ?? text))
+}
+
+enum KoreanWords {
+    /// 한글이 낀 글자·숫자 사이에 단어 결합자(U+2060)를 넣는다. 띄어쓰기와 문장부호의 줄바꿈 자리는 그대로다.
+    static func joined(_ text: String) -> String {
+        var result = ""
+        var previous: Character?
+        for character in text {
+            if let previous, isWord(previous), isWord(character), isHangul(previous) || isHangul(character) {
+                result.append("\u{2060}")
+            }
+            result.append(character)
+            previous = character
+        }
+        return result
+    }
+
+    private static func isWord(_ character: Character) -> Bool { character.isLetter || character.isNumber }
+
+    private static func isHangul(_ character: Character) -> Bool {
+        character.unicodeScalars.first.map { (0xAC00...0xD7A3).contains($0.value) || (0x1100...0x11FF).contains($0.value) || (0x3130...0x318F).contains($0.value) } ?? false
+    }
+}
+
+/// 입력란의 예시다. 제목이나 이름을 되풀이하지 않고 `예: …`로 쓴다(DESIGN 입력란).
+/// `TextField`의 `prompt:`는 한 줄 높이에서 잘리므로 접힌 글을 따로 그려 입력란을 그만큼 키운다. 스크린리더는 `fireflyPrompt`로 준 예시를 읽는다.
+private struct FireflyExample: ViewModifier {
+    let example: String
+    let isEmpty: Bool
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        ZStack(alignment: .topLeading) {
+            content.focused($focused)
+            if isEmpty {
+                koreanText(example)
+                    .foregroundStyle(FireflyColor.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        // 예시가 여러 줄이면 입력란보다 높다. 예시 아래쪽을 눌러도 입력을 시작한다.
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .onTapGesture { focused = true }
+    }
+}
+
+/// `TextField`의 `prompt:`다. 보이는 예시는 `fireflyExample`이 그리므로 투명하다.
 func fireflyPrompt(_ text: String) -> Text {
-    Text(text).foregroundStyle(FireflyColor.inkSecondary)
+    Text(verbatim: text).foregroundStyle(.clear)
 }
 
 /// 주·윤곽·삭제 버튼이다. 높이를 라벨 안에 두어 보이는 크기와 터치 영역이 같다.
@@ -169,6 +227,10 @@ struct FireflyButtonStyle: ButtonStyle {
     var height = FireflySpacing.touchMin
     var horizontalPadding = FireflySpacing.content
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.fireflyEffectRunning) private var effectRunning
+
+    /// 연출 중에는 버튼 묶음이 통째로 흐려지므로 평소 모양을 유지한다.
+    private var looksEnabled: Bool { isEnabled || effectRunning }
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: FireflyRadius.button)
@@ -178,13 +240,33 @@ struct FireflyButtonStyle: ButtonStyle {
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, FireflySpacing.compact)
             .frame(maxWidth: .infinity, minHeight: height)
-            .foregroundStyle(kind == .primary ? FireflyColor.onFirefly
+            .foregroundStyle(kind == .primary ? (looksEnabled ? FireflyColor.onFirefly : FireflyColor.inkSecondary)
                              : kind == .destructive ? FireflyColor.danger : FireflyColor.ink)
-            .background(kind == .primary ? FireflyColor.firefly : .clear, in: shape)
+            .background(kind == .primary ? (looksEnabled ? FireflyColor.firefly : FireflyColor.chip) : .clear, in: shape)
             .overlay { if kind != .primary { shape.strokeBorder(FireflyColor.line, lineWidth: 1) } }
             .contentShape(shape)
-            // 연출 중이거나 쓸 수 없는 버튼은 DESIGN대로 투명도 0.4로 둔다.
-            .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+            // 쓸 수 없는 주 버튼은 흐리지 않고 칩 바탕에 보조 글자로 읽히게 둔다(6.8:1). 나머지는 투명도 0.4다(DESIGN Buttons).
+            .opacity(looksEnabled || kind == .primary ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+    }
+}
+
+private struct FireflyEffectRunningKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var fireflyEffectRunning: Bool {
+        get { self[FireflyEffectRunningKey.self] }
+        set { self[FireflyEffectRunningKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// 완료·더 작게 연출이 도는 동안 명령 묶음을 누를 수 없게 하고 투명도 0.4로 보인다(DESIGN).
+    func fireflyPaused(_ running: Bool) -> some View {
+        disabled(running)
+            .environment(\.fireflyEffectRunning, running)
+            .opacity(running ? 0.4 : 1)
     }
 }
 
@@ -192,13 +274,15 @@ struct FireflyButtonStyle: ButtonStyle {
 /// 조용한 버튼(`목표`, `정보 더하기`, `되돌리기`, `설명·메모`)은 본문색이다. 행동 글 근처는 그러데이션이 밝아 선 색 테두리를 두지 않는다.
 struct FireflyTextButtonStyle: ButtonStyle {
     var color = FireflyColor.firefly
+    /// 터치 영역보다 짧은 글자가 놓일 쪽이다. 화면 가장자리의 버튼은 글자를 본문 가장자리에 맞춘다.
+    var alignment = Alignment.center
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
             .foregroundStyle(color)
-            .frame(minWidth: FireflySpacing.touchMin, minHeight: FireflySpacing.touchMin)
+            .frame(minWidth: FireflySpacing.touchMin, minHeight: FireflySpacing.touchMin, alignment: alignment)
             .contentShape(Rectangle())
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
     }
@@ -227,6 +311,9 @@ extension ButtonStyle where Self == FireflyButtonStyle {
 extension ButtonStyle where Self == FireflyTextButtonStyle {
     static var fireflyText: FireflyTextButtonStyle { FireflyTextButtonStyle() }
     static var fireflyQuiet: FireflyTextButtonStyle { FireflyTextButtonStyle(color: FireflyColor.ink) }
+    /// 왼쪽 가장자리의 `목표`·`닫기`와 오른쪽 가장자리의 글자 버튼이다.
+    static var fireflyLeading: FireflyTextButtonStyle { FireflyTextButtonStyle(color: FireflyColor.ink, alignment: .leading) }
+    static var fireflyTrailing: FireflyTextButtonStyle { FireflyTextButtonStyle(alignment: .trailing) }
 }
 
 private extension Color {

@@ -166,7 +166,7 @@ struct CompletionText: View {
     @State private var shown = false
 
     var body: some View {
-        Text("하나 끝났어요.")
+        koreanText("하나 끝났어요.")
             .fireflyFont(.completion)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

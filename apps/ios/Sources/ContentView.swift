@@ -6,7 +6,7 @@ struct ContentView: View {
     var storageFailed = false
 
     var body: some View {
-        Text(storageFailed
+        koreanText(storageFailed
              ? "저장 공간을 열 수 없어요. 앱을 다시 실행해 주세요."
              : "작은 다음 행동을 준비하고 있어요.")
             .font(.body)

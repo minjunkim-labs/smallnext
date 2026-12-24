@@ -81,4 +81,12 @@ final class FireflyMathTests: XCTestCase {
         XCTAssertEqual(twoRows.size, CGSize(width: 198, height: 116))
         XCTAssertEqual(WrapLayout.frames([], width: 210, spacing: 8).size, .zero)
     }
+
+    /// 한글 낱말 가운데에서만 줄바꿈을 막고, 결합자를 빼면 원래 글이다.
+    func testKoreanWordsStayTogetherAndKeepTheirSpaces() {
+        XCTAssertEqual(KoreanWords.joined("AI에 3분 정리"), "AI\u{2060}에 3\u{2060}분 정\u{2060}리")
+        XCTAssertEqual(KoreanWords.joined("https://example.com"), "https://example.com")
+        let text = "‘이력서 정리하기’를 마쳤다고 확인한다."
+        XCTAssertEqual(KoreanWords.joined(text).replacingOccurrences(of: "\u{2060}", with: ""), text)
+    }
 }
