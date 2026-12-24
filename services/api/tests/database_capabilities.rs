@@ -120,6 +120,8 @@ async fn runtime_and_backup_capabilities_allow_only_required_budget_operations()
     assert!(!table_select, "backup has column grants only");
     let active: bool = sqlx::query_scalar("SELECT smallnext_session_active('11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333')").fetch_one(&runtime).await.unwrap();
     assert!(!active, "ordinary PostgreSQL has no managed Auth session");
+    let purged = smallnext_api::user_ai::budget::purge_unused_accounts(&runtime).await;
+    assert_eq!(purged.unwrap(), 0, "ordinary PostgreSQL has no accounts");
     let kept: i64 = {
         // Runtime inserts and purges reports. The day of a report counts as the first of the 90 days.
         for days in [0, 89, 90] {
@@ -166,6 +168,7 @@ async fn runtime_and_backup_capabilities_allow_only_required_budget_operations()
         "INSERT INTO ai_suggestion_reports(kind,reason,text) VALUES('action','wrong','x')",
         "DELETE FROM ai_suggestion_reports",
         "SELECT smallnext_session_active('a','b')",
+        "SELECT smallnext_purge_unused_anonymous_users()",
     ] {
         assert!(
             sqlx::query(denied).execute(&backup).await.is_err(),

@@ -1,3 +1,4 @@
+use smallnext_api::user_ai::budget::purge_unused_accounts;
 use sqlx::{PgPool, postgres::PgPoolOptions};
 
 async fn delete(pool: &PgPool, user: &str) -> Result<bool, sqlx::Error> {
@@ -14,6 +15,219 @@ async fn active(pool: &PgPool, user: &str, session: &str) -> bool {
         .fetch_one(pool)
         .await
         .unwrap()
+}
+
+/// Purges as the API role. Column types follow the Supabase Auth migrations: every date is nullable
+/// and only `refreshed_at` has no time zone.
+async fn unused_accounts_expire_after_180_days(admin: &PgPool, pool: &PgPool, api: &PgPool) {
+    // name, is_anonymous, account age, then the ages of each session (created, updated, refreshed), kept.
+    type Session = (Option<i32>, Option<i32>, Option<i32>);
+    type Case = (
+        &'static str,
+        Option<bool>,
+        Option<i32>,
+        &'static [Session],
+        bool,
+    );
+    let cases: [Case; 14] = [
+        (
+            "new account without a session",
+            Some(true),
+            Some(0),
+            &[],
+            true,
+        ),
+        (
+            "179 days without a session",
+            Some(true),
+            Some(179),
+            &[],
+            true,
+        ),
+        (
+            "181 days without a session",
+            Some(true),
+            Some(181),
+            &[],
+            false,
+        ),
+        ("no date at all", Some(true), None, &[], true),
+        (
+            "refreshed 179 days ago",
+            Some(true),
+            Some(400),
+            &[(Some(400), Some(400), Some(179))],
+            true,
+        ),
+        (
+            "refreshed 181 days ago",
+            Some(true),
+            Some(400),
+            &[(Some(400), Some(400), Some(181))],
+            false,
+        ),
+        (
+            "never refreshed, session 179 days old",
+            Some(true),
+            Some(400),
+            &[(Some(179), None, None)],
+            true,
+        ),
+        (
+            "never refreshed, session 181 days old",
+            Some(true),
+            Some(400),
+            &[(Some(181), Some(181), None)],
+            false,
+        ),
+        (
+            "session updated 179 days ago",
+            Some(true),
+            Some(400),
+            &[(Some(400), Some(179), None)],
+            true,
+        ),
+        (
+            "session without dates",
+            Some(true),
+            Some(181),
+            &[(None, None, None)],
+            false,
+        ),
+        (
+            "one of two sessions is recent",
+            Some(true),
+            Some(400),
+            &[(Some(400), Some(400), Some(300)), (Some(9), Some(9), None)],
+            true,
+        ),
+        ("permanent account", Some(false), Some(400), &[], true),
+        ("unknown account type", None, Some(400), &[], true),
+        (
+            "permanent account with an old session",
+            Some(false),
+            Some(400),
+            &[(Some(400), Some(400), Some(400))],
+            true,
+        ),
+    ];
+    let mut ids = Vec::new();
+    for (name, anonymous, age, sessions, kept) in cases {
+        let id: String = sqlx::query_scalar(
+            "INSERT INTO auth.users(id,is_anonymous,created_at,last_sign_in_at)
+             SELECT gen_random_uuid(),$1,t,t FROM (SELECT now()-make_interval(days => $2) AS t) d RETURNING id::text",
+        )
+        .bind(anonymous)
+        .bind(age)
+        .fetch_one(admin)
+        .await
+        .unwrap();
+        for (created, updated, refreshed) in sessions {
+            sqlx::query(
+                "INSERT INTO auth.sessions(id,user_id,created_at,updated_at,refreshed_at) VALUES(gen_random_uuid(),$1::uuid,
+                 now()-make_interval(days => $2),now()-make_interval(days => $3),(now()-make_interval(days => $4)) AT TIME ZONE 'UTC')",
+            )
+            .bind(&id)
+            .bind(created)
+            .bind(updated)
+            .bind(refreshed)
+            .execute(admin)
+            .await
+            .unwrap();
+        }
+        ids.push((name, id, kept));
+    }
+    // A later sign-in counts even when the account is old.
+    let signed_in: String = sqlx::query_scalar("INSERT INTO auth.users(id,is_anonymous,created_at,last_sign_in_at) VALUES(gen_random_uuid(),TRUE,now()-interval '400 days',now()-interval '179 days') RETURNING id::text")
+        .fetch_one(admin).await.unwrap();
+    ids.push(("signed in 179 days ago", signed_in, true));
+    assert_eq!(purge_unused_accounts(api).await.unwrap(), 4);
+    for (name, id, kept) in &ids {
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM auth.users WHERE id=$1::uuid)")
+                .bind(id)
+                .fetch_one(admin)
+                .await
+                .unwrap();
+        assert_eq!(exists, *kept, "{name}");
+    }
+
+    // refreshed_at is UTC whatever the session time zone is: one hour inside the limit is kept.
+    let mut far = api.begin().await.unwrap();
+    for (hours, zone, deleted) in [
+        (-1, "Pacific/Kiritimati", 0),
+        (-1, "Etc/GMT+12", 0),
+        (1, "Pacific/Kiritimati", 1),
+        (1, "Etc/GMT+12", 1),
+    ] {
+        sqlx::query("WITH u AS (INSERT INTO auth.users(id,is_anonymous,created_at) VALUES(gen_random_uuid(),TRUE,now()-interval '400 days') RETURNING id)
+             INSERT INTO auth.sessions(id,user_id,refreshed_at) SELECT gen_random_uuid(),id,(now()-interval '180 days'-make_interval(hours => $1)) AT TIME ZONE 'UTC' FROM u")
+            .bind(hours).execute(admin).await.unwrap();
+        sqlx::query("SELECT set_config('TimeZone',$1,TRUE)")
+            .bind(zone)
+            .execute(&mut *far)
+            .await
+            .unwrap();
+        let count: i64 = sqlx::query_scalar("SELECT smallnext_purge_unused_anonymous_users()")
+            .fetch_one(&mut *far)
+            .await
+            .unwrap();
+        assert_eq!(count, deleted, "{hours} {zone}");
+        far.commit().await.unwrap();
+        far = api.begin().await.unwrap();
+    }
+    far.rollback().await.unwrap();
+
+    // An owner that RLS hides sessions from must fail instead of deleting an account in use.
+    sqlx::raw_sql("INSERT INTO auth.users(id,is_anonymous,created_at) VALUES(gen_random_uuid(),TRUE,now()-interval '181 days');
+         ALTER TABLE auth.sessions ENABLE ROW LEVEL SECURITY; CREATE ROLE smallnext_test_owner NOLOGIN;
+         GRANT USAGE ON SCHEMA auth TO smallnext_test_owner; GRANT SELECT, DELETE ON auth.users TO smallnext_test_owner; GRANT SELECT ON auth.sessions TO smallnext_test_owner;")
+        .execute(admin).await.unwrap();
+    let function = "smallnext_purge_unused_anonymous_users()";
+    let schema: String = sqlx::query_scalar("SELECT current_schema()")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "GRANT USAGE, CREATE ON SCHEMA {schema} TO smallnext_test_owner; ALTER FUNCTION {function} OWNER TO smallnext_test_owner"
+    )))
+    .execute(pool)
+    .await
+    .unwrap();
+    assert!(purge_unused_accounts(api).await.is_err());
+    // SELECT and DELETE are enough for an owner that bypasses RLS, like the managed `postgres` role.
+    sqlx::raw_sql("ALTER ROLE smallnext_test_owner BYPASSRLS")
+        .execute(admin)
+        .await
+        .unwrap();
+    assert_eq!(purge_unused_accounts(api).await.unwrap(), 1);
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "ALTER FUNCTION {function} OWNER TO CURRENT_USER; ALTER TABLE auth.sessions DISABLE ROW LEVEL SECURITY; DROP OWNED BY smallnext_test_owner; DROP ROLE smallnext_test_owner"
+    )))
+    .execute(pool)
+    .await
+    .unwrap();
+
+    // One call is bounded; the next one continues.
+    sqlx::query("INSERT INTO auth.users(id,is_anonymous,created_at) SELECT gen_random_uuid(),TRUE,now()-interval '181 days' FROM generate_series(1,1001)")
+        .execute(admin).await.unwrap();
+    assert_eq!(purge_unused_accounts(api).await.unwrap(), 1000);
+    assert_eq!(purge_unused_accounts(api).await.unwrap(), 1);
+
+    let orphans: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.sessions s WHERE NOT EXISTS(SELECT 1 FROM auth.users u WHERE u.id=s.user_id)")
+        .fetch_one(admin).await.unwrap();
+    assert_eq!(orphans, 0);
+    for (_, id, _) in &ids {
+        sqlx::query("DELETE FROM auth.users WHERE id=$1::uuid")
+            .bind(id)
+            .execute(admin)
+            .await
+            .unwrap();
+    }
+    sqlx::query("DELETE FROM auth.users WHERE created_at < now()-interval '180 days'")
+        .execute(admin)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -112,6 +326,18 @@ async fn session_and_client_privileges_fail_closed_without_changing_auth_schema(
                 .unwrap();
         assert!(!permission, "client role must not delete accounts");
     }
+    for role in ["anon", "authenticated", "service_role", "smallnext_backup"] {
+        let permission: bool =
+            sqlx::query_scalar("SELECT has_function_privilege($1, $2, 'EXECUTE')")
+                .bind(role)
+                .bind(format!("{schema}.smallnext_purge_unused_anonymous_users()"))
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(!permission, "{role} must not purge accounts");
+    }
+    // Without the managed Auth tables nothing is deleted and nothing fails.
+    assert_eq!(purge_unused_accounts(&pool).await.unwrap(), 0);
     for table in [
         "ai_daily_usage",
         "ai_request_metrics",
@@ -139,7 +365,7 @@ async fn session_and_client_privileges_fail_closed_without_changing_auth_schema(
     assert_eq!(protected, 7);
 
     // Synthetic managed Auth schema, never executed against a remote Supabase project.
-    sqlx::raw_sql("CREATE SCHEMA auth; CREATE TABLE auth.users(id UUID PRIMARY KEY, deleted_at TIMESTAMPTZ, banned_until TIMESTAMPTZ, is_anonymous BOOLEAN); CREATE TABLE auth.sessions(id UUID PRIMARY KEY, user_id UUID, not_after TIMESTAMPTZ)")
+    sqlx::raw_sql("CREATE SCHEMA auth; CREATE TABLE auth.users(id UUID PRIMARY KEY, deleted_at TIMESTAMPTZ, banned_until TIMESTAMPTZ, is_anonymous BOOLEAN, created_at TIMESTAMPTZ, last_sign_in_at TIMESTAMPTZ); CREATE TABLE auth.sessions(id UUID PRIMARY KEY, user_id UUID REFERENCES auth.users ON DELETE CASCADE, not_after TIMESTAMPTZ, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ, refreshed_at TIMESTAMP)")
         .execute(&admin).await.unwrap();
     sqlx::query("INSERT INTO auth.users VALUES($1::text::uuid,NULL,NULL,TRUE)")
         .bind(user)
@@ -218,6 +444,7 @@ async fn session_and_client_privileges_fail_closed_without_changing_auth_schema(
         .await
         .unwrap();
     assert_eq!(remaining, 2);
+    unused_accounts_expire_after_180_days(&admin, &pool, &api).await;
     api.close().await;
     for mutation in [
         "UPDATE auth.sessions SET not_after=now()-interval '1 second'",

@@ -259,3 +259,20 @@ pub async fn purge_expired(pool: &PgPool) -> Result<(), sqlx::Error> {
     .await?;
     super::reports::purge_expired(pool).await
 }
+
+/// Deletes anonymous accounts unused for 180 days, at most 1,000 per call in batches of 100.
+/// Separate from `purge_expired`: a failure here must not stop startup or the other purges.
+/// Returns 0 on ordinary PostgreSQL without the managed Auth tables.
+pub async fn purge_unused_accounts(pool: &PgPool) -> Result<i64, sqlx::Error> {
+    let mut total = 0;
+    for _ in 0..10 {
+        let deleted: i64 = sqlx::query_scalar("SELECT smallnext_purge_unused_anonymous_users()")
+            .fetch_one(pool)
+            .await?;
+        if deleted == 0 {
+            break;
+        }
+        total += deleted;
+    }
+    Ok(total)
+}

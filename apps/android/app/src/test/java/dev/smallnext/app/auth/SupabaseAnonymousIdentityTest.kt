@@ -57,19 +57,75 @@ class SupabaseAnonymousIdentityTest {
         assertEquals(listOf("/auth/v1/token", "/auth/v1/token"), f.transport.paths)
     }
 
-    /** SDK는 `session_not_found` 갱신 거부에 세션을 지운다. 그래도 저장한 세션을 남겨 새 계정을 만들지 않는다. 재시작 뒤도 같다. */
+    /** 서버가 지운 계정의 세션은 버리고, 같은 요청에서 기존 경로(CAPTCHA 포함)로 한 번만 새로 가입한다. */
     @Test
-    fun revokedSessionRefreshNeverCreatesAnotherAccount() = runBlocking {
-        val f = fixture(status = 403, errorCode = "session_not_found")
-        f.store.value = StoreSessionManager.encode(session(expired = true))
-        repeat(2) { assertFailure(SuggestionFailure.UNAVAILABLE) { f.identity.idToken() } }
-        assertNotNull(f.store.value)
-        val restarted = SupabaseAnonymousIdentity.create(
-            "https://auth.example.invalid", "sb_publishable_synthetic", f.store,
-            OkHttpClient.Builder().addInterceptor(f.transport).build(),
+    fun goneAccountIsReplacedByOneNewSignUp() = runBlocking {
+        for (code in listOf("refresh_token_not_found", "session_not_found", "user_not_found")) {
+            var asked = 0
+            val f = fixture(captchaToken = { asked += 1; "synthetic-captcha" })
+            f.transport.refreshRejection = 400 to code
+            f.store.value = StoreSessionManager.encode(session(expired = true))
+            val tokens = listOf(async { f.identity.idToken() }, async { f.identity.idToken() }).awaitAll()
+            assertEquals(code, listOf("synthetic-access", "synthetic-access"), tokens)
+            // SDK가 뒤늦게 세션을 지워도 새 세션을 계속 쓴다.
+            delay(50)
+            assertEquals(code, "synthetic-access", f.identity.idToken())
+            assertEquals(code, listOf("/auth/v1/token", "/auth/v1/signup"), f.transport.paths)
+            assertEquals(1, asked)
+            assertTrue(f.transport.bodies.last().contains("\"captcha_token\":\"synthetic-captcha\""))
+            assertEquals("synthetic-access", StoreSessionManager.decode(f.store.value!!).accessToken)
+        }
+    }
+
+    /** 계정이 없어졌다는 답이 아니면 저장한 세션을 그대로 두고 가입하지 않는다. */
+    @Test
+    fun otherRefreshRejectionsKeepTheSessionAndNeverSignUp() = runBlocking {
+        val rejections = listOf(
+            400 to "session_expired", 400 to "refresh_token_already_used", 400 to "user_banned", 400 to "validation_failed",
+            400 to "some_future_code", 400 to null, 401 to "bad_jwt", 403 to null, 404 to null,
+            429 to "over_request_rate_limit", 500 to "unexpected_failure", 502 to null, 503 to null, 504 to "request_timeout",
         )
-        assertFailure(SuggestionFailure.UNAVAILABLE) { restarted.idToken() }
-        assertEquals(listOf("/auth/v1/token", "/auth/v1/token", "/auth/v1/token"), f.transport.paths)
+        for (rejection in rejections) {
+            val f = fixture(captchaToken = { error("must not ask for CAPTCHA") })
+            f.transport.refreshRejection = rejection
+            val stored = StoreSessionManager.encode(session(expired = true))
+            f.store.value = stored
+            repeat(2) { assertFailure(SuggestionFailure.UNAVAILABLE) { f.identity.idToken() } }
+            assertEquals("$rejection", listOf("/auth/v1/token", "/auth/v1/token"), f.transport.paths)
+            assertEquals("$rejection", stored, f.store.value)
+        }
+    }
+
+    /** 없어진 계정이어도 삭제와 신고는 가입하지 않는다. 처음에는 사용 불가로 끝나며 세션을 버리고, 다시 누른 삭제는 끝난다. 그 뒤의 제안 요청은 새로 가입한다. */
+    @Test
+    fun goneAccountIsNotReplacedByDeletionOrExistingSessionToken() = runBlocking {
+        for (code in listOf("refresh_token_not_found", "session_not_found")) {
+            val f = fixture()
+            f.transport.refreshRejection = 400 to code
+            f.store.value = StoreSessionManager.encode(session(expired = true))
+            assertFailure(SuggestionFailure.UNAVAILABLE) { f.identity.deleteAccount { fail("an expired token must not be sent") } }
+            assertNull(code, f.store.value)
+            f.identity.deleteAccount { fail("no session means no account to delete") }
+            assertFailure(SuggestionFailure.UNAVAILABLE) { f.identity.existingSessionToken() }
+            assertFalse(f.transport.paths.contains("/auth/v1/signup"))
+            delay(50)
+            assertEquals(code, "synthetic-access", f.identity.idToken())
+            assertEquals(1, f.transport.paths.count { it == "/auth/v1/signup" })
+        }
+    }
+
+    /** 없어진 세션을 버린 뒤에도 키·저장소·CAPTCHA가 실패하면 가입하지 않는다. */
+    @Test
+    fun goneAccountIsNotReplacedWhenStorageOrCaptchaFails() = runBlocking {
+        for (failure in listOf("prepare", "delete", "captcha")) {
+            val f = fixture(captchaToken = { if (failure == "captcha") throw SuggestionException(SuggestionFailure.UNAVAILABLE) else "synthetic-captcha" })
+            f.transport.refreshRejection = 400 to "refresh_token_not_found"
+            f.store.failPrepare = failure == "prepare"
+            f.store.ignoreDeletes = failure == "delete"
+            f.store.value = StoreSessionManager.encode(session(expired = true))
+            assertFailure(SuggestionFailure.UNAVAILABLE) { f.identity.idToken() }
+            assertEquals(failure, listOf("/auth/v1/token"), f.transport.paths)
+        }
     }
 
     /** 가입·갱신이 서버에 닿지 못하면 사용 불가가 아니라 연결 끊김이다. 저장소의 IOException과 Auth 거절은 사용 불가로 남는다. */
@@ -260,7 +316,7 @@ class SupabaseAnonymousIdentityTest {
 
     /**
      * 204를 잃은 뒤 다시 시도하면 계정이 이미 지워져 갱신이 거절될 수 있다. 토큰이 아직 만료되지 않았으면(갱신 여유 60초 안)
-     * 갱신 실패로 멈추지 않고 서버와 `user_not_found` 확인까지 간다. 이미 만료된 토큰은 삭제로 볼 수 없어 사용 불가로 끝나고 세션을 남긴다.
+     * 갱신 실패로 멈추지 않고 서버와 `user_not_found` 확인까지 간다. 이미 만료된 토큰은 삭제로 볼 수 없어 사용 불가로 끝난다. 서버에 세션이 없다는 답이면 세션만 버린다.
      */
     @Test
     fun refreshRejectionNearExpiryStillReachesTheDeletionCheck() = runBlocking {
@@ -283,7 +339,7 @@ class SupabaseAnonymousIdentityTest {
         expired.store.value = StoreSessionManager.encode(session(expired = true))
         expired.transport.userGone = true
         assertFailure(SuggestionFailure.UNAVAILABLE) { expired.identity.deleteAccount { fail("an expired token must not be sent") } }
-        assertNotNull(expired.store.value)
+        assertNull(expired.store.value)
         assertFalse(expired.transport.paths.contains("/auth/v1/signup"))
     }
 
@@ -373,6 +429,9 @@ class SupabaseAnonymousIdentityTest {
 
         @Volatile var logoutFails = false
 
+        /** 갱신 요청만 이 상태와 `error_code`(null이면 JSON이 아닌 본문)로 거절한다. 가입은 [status]를 따른다. */
+        @Volatile var refreshRejection: Pair<Int, String?>? = null
+
         /** 가입·갱신 요청이 서버에 닿지 못한 것처럼 던질 예외다. */
         @Volatile var networkFailure: java.io.IOException? = null
 
@@ -393,6 +452,9 @@ class SupabaseAnonymousIdentityTest {
                 }
             }
             networkFailure?.let { throw it }
+            refreshRejection?.takeIf { request.url.encodedPath == "/auth/v1/token" }?.let { (code, error) ->
+                return response(chain, code, error?.let { """{"code":$code,"msg":"synthetic","error_code":"$it"}""" } ?: "<html></html>")
+            }
             if (delayMillis > 0) Thread.sleep(delayMillis)
             val body = if (status == 200) {
                 """{"access_token":"synthetic-access","token_type":"bearer","expires_in":3600,"refresh_token":"synthetic-refresh-new",""" +
@@ -421,6 +483,8 @@ class SupabaseAnonymousIdentityTest {
 
         @Volatile var failPrepare = false
 
+        @Volatile var ignoreDeletes = false
+
         override fun prepare() {
             if (failPrepare) error("synthetic key failure")
         }
@@ -436,7 +500,7 @@ class SupabaseAnonymousIdentityTest {
         }
 
         override fun delete() {
-            value = null
+            if (!ignoreDeletes) value = null
         }
     }
 }

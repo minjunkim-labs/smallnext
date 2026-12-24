@@ -32,7 +32,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let maintenance_stopping = stopping.clone();
     let maintenance = tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(60));
-        loop {
+        for round in 0u64.. {
             // Stop only between rounds: an aborted flush would lose its counts.
             tokio::select! {
                 _ = interval.tick() => {},
@@ -43,6 +43,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .is_err()
             {
                 tracing::warn!("expired AI budget purge failed");
+            }
+            // 180 days does not need minute precision; the first round and then once an hour.
+            if round % 60 == 0
+                && smallnext_api::user_ai::budget::purge_unused_accounts(&maintenance_database)
+                    .await
+                    .is_err()
+            {
+                tracing::warn!("unused anonymous account purge failed");
             }
             flush(maintenance_rejections.as_ref(), &maintenance_database).await;
         }
