@@ -981,8 +981,8 @@ struct CoreFlowView: View {
 
     /// 아이콘, 보조 글자 이름, 굵은 값이 한 줄이다. 이름과 값은 한 글로 이어져 읽히고 함께 줄을 바꾼다.
     private func metaRow(_ icon: String, _ name: String, _ value: String) -> some View {
-        let label = Text(verbatim: KoreanWords.joined(name) + " ").foregroundStyle(FireflyColor.inkSecondary)
-        let text = Text(verbatim: KoreanWords.joined(value)).fontWeight(.semibold)
+        let label = KoreanWords.text(name + " ").foregroundStyle(FireflyColor.inkSecondary)
+        let text = KoreanWords.text(value).fontWeight(.semibold)
         return HStack(alignment: .firstTextBaseline, spacing: FireflySpacing.compact) {
             FireflyIcon(name: icon)
             (label + text).fixedSize(horizontal: false, vertical: true)

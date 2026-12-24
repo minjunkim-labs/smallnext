@@ -86,7 +86,44 @@ final class FireflyMathTests: XCTestCase {
     func testKoreanWordsStayTogetherAndKeepTheirSpaces() {
         XCTAssertEqual(KoreanWords.joined("AI에 3분 정리"), "AI\u{2060}에 3\u{2060}분 정\u{2060}리")
         XCTAssertEqual(KoreanWords.joined("https://example.com"), "https://example.com")
+        XCTAssertEqual(KoreanWords.joined("‘할 일’을 (AI)로 써요"), "‘할 일’\u{2060}을 (AI)\u{2060}로 써\u{2060}요")
         let text = "‘이력서 정리하기’를 마쳤다고 확인한다."
         XCTAssertEqual(KoreanWords.joined(text).replacingOccurrences(of: "\u{2060}", with: ""), text)
+    }
+
+    /// 기기 언어가 한국어일 때처럼 구 단위 줄바꿈이 켜져도, 줄보다 짧은 낱말은 가운데에서 갈라지지 않는다.
+    @MainActor
+    func testKoreanTextBreaksLinesBetweenWords() throws {
+        guard #available(iOS 18.0, *) else { throw XCTSkip("TextRenderer는 iOS 18부터 있다") }
+        for text in ["Smallnext 서버를 거쳐요.", "앞에서 고른 한 자료로 이어서 진행해요.", "원래 목표와 관련된 첫 자료 하나 열기", "동의는 ‘목표’에서 언제든 철회할 수 있어요."] {
+            let drawn = Array(KoreanWords.joined(text).utf16)
+            for width in stride(from: 90.0, through: 300, by: 6) {
+                let starts = LineStarts()
+                let view = koreanText(text)
+                    .font(.body) // 구 단위 줄바꿈은 글자 스타일 글꼴에만 걸린다. 크기를 직접 정한 글꼴로는 이 문제가 나타나지 않는다.
+                    .textRenderer(LineStartReader(starts: starts))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: width, alignment: .leading)
+                    .typesettingLanguage(.init(languageCode: .korean))
+                XCTAssertNotNil(ImageRenderer(content: view).uiImage)
+                XCTAssertFalse(starts.offsets.isEmpty)
+                for start in starts.offsets.dropFirst() {
+                    XCTAssertEqual(drawn[start - 1], 0x20, "\(text) 폭 \(width)")
+                }
+            }
+        }
+    }
+}
+
+private final class LineStarts { var offsets: [Int] = [] }
+
+/// 그린 글의 줄마다 첫 글자 자리를 적는다.
+@available(iOS 18.0, *)
+private struct LineStartReader: TextRenderer {
+    let starts: LineStarts
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        let first = layout.compactMap { line in line.flatMap { run in run.flatMap(\.characterIndices) }.min() }
+        starts.offsets = first.map { first[0].distance(to: $0) }
     }
 }

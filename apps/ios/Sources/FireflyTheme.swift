@@ -151,6 +151,8 @@ private struct FireflyField: ViewModifier {
             .padding(.horizontal, FireflySpacing.command)
             .padding(.vertical, verticalPadding)
             .frame(minHeight: FireflySpacing.touchMin)
+            // 최소 높이만 정한 틀은 세로로 눌릴 수 있어, 큰 글자가 테두리에 붙지 않게 내용 높이를 지킨다.
+            .fixedSize(horizontal: false, vertical: true)
             .background {
                 RoundedRectangle(cornerRadius: FireflyRadius.button)
                     .strokeBorder(FireflyColor.line, lineWidth: 1)
@@ -175,16 +177,22 @@ struct FireflyIcon: View {
 /// 한글 낱말 가운데에서 줄을 바꾸지 않는 글이다(DESIGN `keep-all`). SwiftUI의 `Text`에는 한글 줄바꿈 설정이 없다.
 /// 보이는 글에만 표시 없는 문자를 넣으므로 스크린리더와 테스트는 `spoken`(없으면 원래 글)을 읽는다.
 func koreanText(_ text: String, spoken: String? = nil) -> Text {
-    Text(verbatim: KoreanWords.joined(text)).accessibilityLabel(Text(verbatim: spoken ?? text))
+    KoreanWords.text(text).accessibilityLabel(Text(verbatim: spoken ?? text))
 }
 
 enum KoreanWords {
-    /// 한글이 낀 글자·숫자 사이에 단어 결합자(U+2060)를 넣는다. 띄어쓰기와 문장부호의 줄바꿈 자리는 그대로다.
+    /// 화면에 그릴 글이다. 기기 언어가 한국어면 `.body` 같은 글자 스타일의 `Text`는 구 단위 줄바꿈을 쓰고, 이때 U+2060을 넣은 낱말도 가운데에서 갈라진다.
+    /// 조판 언어만 영어로 고정해 띄어쓰기와 U+2060을 따르게 한다. 글꼴과 줄 높이는 그대로다.
+    static func text(_ text: String) -> Text {
+        Text(verbatim: joined(text)).typesettingLanguage(.init(languageCode: .english))
+    }
+
+    /// 한글이 낀 글자·숫자 사이에 단어 결합자(U+2060)를 넣는다. 닫는 따옴표·괄호 뒤의 조사도 앞말에 붙인다. 띄어쓰기와 다른 문장부호의 줄바꿈 자리는 그대로다.
     static func joined(_ text: String) -> String {
         var result = ""
         var previous: Character?
         for character in text {
-            if let previous, isWord(previous), isWord(character), isHangul(previous) || isHangul(character) {
+            if let previous, isWord(character), isWord(previous) && (isHangul(previous) || isHangul(character)) || "’”)」".contains(previous) && isHangul(character) {
                 result.append("\u{2060}")
             }
             result.append(character)
