@@ -361,6 +361,45 @@ final class UserServerAITests: XCTestCase {
         } catch { XCTAssertEqual(error as? SuggestionFailure, .unavailable) }
     }
 
+    /// 신고 때문에 새 익명 계정을 만들거나 CAPTCHA를 열지 않는다.
+    func testExistingTokenNeverSignsUp() async throws {
+        let empty = fixture(captchaToken: { XCTFail("must not ask for CAPTCHA"); return "synthetic" })
+        do { _ = try await empty.identity.existingToken(); XCTFail("no session means no token") }
+        catch { XCTAssertEqual(error as? SuggestionFailure, .unavailable) }
+        let emptyPaths = await empty.transport.paths
+        XCTAssertEqual(emptyPaths, [])
+
+        let f = fixture()
+        try f.storage.store(key: "test-session", value: JSONEncoder().encode(session()))
+        let token = try await f.identity.existingToken()
+        XCTAssertEqual(token, "synthetic-old")
+
+        let locked = fixture()
+        try locked.storage.store(key: "test-session", value: JSONEncoder().encode(session()))
+        locked.storage.failReads = true
+        do { _ = try await locked.identity.existingToken(); XCTFail("locked Keychain must not send") }
+        catch { XCTAssertEqual(error as? SuggestionFailure, .unavailable) }
+    }
+
+    func testReportIsNotSentWithoutConsent() async throws {
+        let previous = UserDefaults.standard.object(forKey: AIConsent.key)
+        defer {
+            if let previous { UserDefaults.standard.set(previous, forKey: AIConsent.key) }
+            else { UserDefaults.standard.removeObject(forKey: AIConsent.key) }
+        }
+        UserDefaults.standard.set(false, forKey: AIConsent.key)
+        let f = fixture()
+        // 만료된 세션이라 토큰을 얻으려 했다면 갱신 요청이 남는다.
+        try f.storage.store(key: "test-session", value: JSONEncoder().encode(session(expired: true)))
+        let account = AnonymousAccount(baseURL: URL(string: "https://api.example.invalid")!, identity: f.identity)
+        do {
+            try await account.report(ReportableSuggestion(kind: .action, text: "펜 하나 옮기기"), reason: .wrong)
+            XCTFail("must not send")
+        } catch { XCTAssertEqual(error as? SuggestionFailure, .unavailable) }
+        let paths = await f.transport.paths
+        XCTAssertEqual(paths, [])
+    }
+
     private func session(expired: Bool = false, anonymous: Bool = true) -> Session {
         Session(accessToken: "synthetic-old", tokenType: "bearer", expiresIn: 3600,
                 expiresAt: Date().timeIntervalSince1970 + (expired ? -60 : 3600), refreshToken: "synthetic-refresh",

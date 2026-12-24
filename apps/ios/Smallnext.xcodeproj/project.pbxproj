@@ -34,6 +34,8 @@
 		F1F1F1A10000000000000003 /* FireflyJar.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F1F1A10000000000000004 /* FireflyJar.swift */; };
 		F1F1F1A10000000000000007 /* FireflyEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F1F1A10000000000000008 /* FireflyEffects.swift */; };
 		FA0B797F5754B485E6090D2A /* TurnstileAuthenticationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD7D94471284A7FC66F95BE7 /* TurnstileAuthenticationTests.swift */; };
+		F1F1F1A10000000000000009 /* SuggestionReports.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F1F1A10000000000000010 /* SuggestionReports.swift */; };
+		F1F1F1A10000000000000011 /* SuggestionReportsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F1F1A10000000000000012 /* SuggestionReportsTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -83,6 +85,8 @@
 		E6A9C340844AB41ABE13DB14 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 		F69EB006835546EE382DA65E /* FeatureFlagsBundleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureFlagsBundleTests.swift; sourceTree = "<group>"; };
 		FD181E27E6503C6DAF49C1F4 /* TurnstileAuthentication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurnstileAuthentication.swift; sourceTree = "<group>"; };
+		F1F1F1A10000000000000010 /* SuggestionReports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionReports.swift; sourceTree = "<group>"; };
+		F1F1F1A10000000000000012 /* SuggestionReportsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionReportsTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -129,6 +133,7 @@
 				D404FD8D96A7865FE4901A10 /* CrashReporting.swift */,
 				23FF829BA7D4678913A15AE8 /* FirebaseClientConfiguration.swift */,
 				DF3E8B07B08AD16D7D946A22 /* SmallnextApp.swift */,
+				F1F1F1A10000000000000010 /* SuggestionReports.swift */,
 				913B89E90870C631E7623A67 /* SuggestionTimingMarker.swift */,
 				FD181E27E6503C6DAF49C1F4 /* TurnstileAuthentication.swift */,
 				BEEFE074524634331CB3B0BC /* UserServerAI.swift */,
@@ -152,6 +157,7 @@
 				288EEEA59C7E1B88F7F39D8A /* CrashReportingTests.swift */,
 				F69EB006835546EE382DA65E /* FeatureFlagsBundleTests.swift */,
 				34ACD3C29C635C972AB64317 /* ReleaseAuthValidationTests.swift */,
+				F1F1F1A10000000000000012 /* SuggestionReportsTests.swift */,
 				CD7D94471284A7FC66F95BE7 /* TurnstileAuthenticationTests.swift */,
 				A1FB7FB815872124737BBD11 /* UserServerAITests.swift */,
 			);
@@ -375,6 +381,7 @@
 				5CAD65A62B31DE1BA6FA24EB /* CrashReportingTests.swift in Sources */,
 				00B432C73AA8BDD3A211E9E4 /* FeatureFlagsBundleTests.swift in Sources */,
 				9C1D4954A3522A542337C631 /* ReleaseAuthValidationTests.swift in Sources */,
+				F1F1F1A10000000000000011 /* SuggestionReportsTests.swift in Sources */,
 				FA0B797F5754B485E6090D2A /* TurnstileAuthenticationTests.swift in Sources */,
 				2FA2B0B084303CD0EEE1916F /* UserServerAITests.swift in Sources */,
 			);
@@ -393,6 +400,7 @@
 				7FC526E773F035A32359426D /* CrashReporting.swift in Sources */,
 				7A5BE289278F6095E7EF0BCF /* FirebaseClientConfiguration.swift in Sources */,
 				30A8576C772C36E2E2FC18A4 /* SmallnextApp.swift in Sources */,
+				F1F1F1A10000000000000009 /* SuggestionReports.swift in Sources */,
 				59FAA074D5AE15B56A5C0A42 /* SuggestionTimingMarker.swift in Sources */,
 				75C537B078842D900AE578AC /* TurnstileAuthentication.swift in Sources */,
 				0C88E7DCF1E546EDF1AD735D /* UserServerAI.swift in Sources */,
