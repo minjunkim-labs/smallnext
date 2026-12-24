@@ -24,7 +24,7 @@ import tempfile
 import time
 from urllib.parse import quote
 
-VERSION = "2.14.1"
+VERSION = "2.15.1"
 START, END = b"<!-- baseline:start -->\n", b"<!-- baseline:end -->\n"
 ENV_IGNORE = (".env", ".env.*", "!.env.example", "*.pem", "*.key", "*.p12")  # the v1 core gitignore had the same
 ENV_SAMPLES = (".env", ".env.local", "a.pem", "a.key", "a.p12")
@@ -74,6 +74,11 @@ CORE_DENY = (
     "Bash(gh api *--input* 'graphql*)", 'Bash(gh api *--input* "graphql*)',
     "Bash(gh api *--input* /graphql*)", "Bash(gh api *--input* '/graphql*)", 'Bash(gh api *--input* "/graphql*)',
     "Bash(gh api *--input*api.github.com/graphql*)",
+    # The same DELETE with the method in quotes.
+    "Bash(gh api *X*'DELETE'*)", "Bash(gh api *X*'delete'*)",
+    'Bash(gh api *X*"DELETE"*)', 'Bash(gh api *X*"delete"*)',
+    "Bash(gh api *method*'DELETE'*)", "Bash(gh api *method*'delete'*)",
+    'Bash(gh api *method*"DELETE"*)', 'Bash(gh api *method*"delete"*)',
 )
 # The `gh api` lines of the v1 profile's ask list (removed in #256) that core deny replaces. A consumer that merged the
 # v2 fields into its v1 settings.json kept them, and an ask stops unattended work in auto mode. The first five match
@@ -100,11 +105,11 @@ OLD_ASK = (
 # lines at the top, seed_sha256 everything (written only when missing, never checked or upgraded).
 MANAGED = {
     ".gitattributes": {"prefix_sha256": "f01ccd20df59eeae0218ed8481f7f5674731d2f9ff22a8c0b7f0193359bc3f8b"},
-    "AGENTS.md": {"block_sha256": "7b74de9d3c8b57bbaf9621e7f6f7b87a3374c5dd4995e658f30ae76d8aeeb588"},
+    "AGENTS.md": {"block_sha256": "11c11d39459d9d668dd8fd798fa8e2fd18a46d985db1e60ed2290fb522502563"},
     "CLAUDE.md": {"sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"},
-    "REVIEW.md": {"block_sha256": "12c242d9401ef946001ad68dc2cf84769a10517f4f583414dacff01db8c0ced1"},
-    ".github/pull_request_template.md": {"sha256": "aef8593d614584e0ca349e65fd8b301a97d6908a88d4e6a6a98ba880c9b53511"},
-    ".claude/hooks/allow_enqueue.py": {"sha256": "3ae75d0eed6fa26a512c1dc891a7d76120bd0bec86881fde3a13a6d8daa6aae4"},
+    "REVIEW.md": {"block_sha256": "8315bca503bb24a81e8d6a3cf68cf5977c41898b04c6ab6ff07352d9c2a6a662"},
+    ".github/pull_request_template.md": {"sha256": "cddc144a2122f56e0745789dbc9ea27a3bbcb8b6b88f71962dd33dd27694c6c8"},
+    ".claude/hooks/allow_enqueue.py": {"sha256": "68bb4cf05ea598b71e120f4aef9bdad9914b928d23daf174b35461a9392f145b"},
     ".claude/hooks/check.py": {"sha256": "6b27ea25423c46e4cd0acd2510b7b4b1d0ee6ae6f38f8f4307a37ce6b1b3b758"},
     "docs/agents/issue-tracker.md": {"seed_sha256": "6fdb3e9b00b7b0b115ecac3b1c00e3790f637f190abf598815368722c0a94692"},
     "docs/agents/triage-labels.md": {"seed_sha256": "c628a76f84db7988ac9a98806cb3a8b8da690aa884b20da07a6f2dd3511dab05"},
@@ -919,9 +924,9 @@ MANAGED = {
 # does not need them. upgrade swaps a copy that still has these bytes for the tag's. test_baseline.py keeps them equal to github/.
 WORKFLOWS = {
     ".github/workflows/ci.yml": "c38fcd970d47fa11437a188dabaf49298f56adcd21aeb57e1b2b5f34a98fa381",
-    ".github/workflows/claude-review.yml": "6b8bff12dae8e860f97b7cbd6c986dddf67b7b4d7252cf7eb9166079d4bdf23d",
-    ".github/workflows/enqueue.yml": "57ee176b7a481d985763e1ada9f423650a4ee0d15227eacf6f43aaf087ce8818",
-    ".github/workflows/merge-queue-dequeued.yml": "a82c84646edf1a13eefaa48778d91090a96e3eae4a8a4866d72c85e6fd9b0ce6",
+    ".github/workflows/enqueue.yml": "37350a91f67fdb3b21269bfeea2674725dab3f7169dd78ed1657a86907225343",
+    ".github/workflows/merge-queue-dequeued.yml": "0c27c393032d8a158cd02510917a155e0788c22505195630571564d99f7e4f7b",
+    ".github/workflows/rerun-unacquired.yml": "bdba7ed94af89854a1c66a09f3193a9ec6d132852ca2d7ebb07c5a626b63a955",
 }
 SKILLS = ".claude/skills/"  # skill copies: managed files whose source is skills/ (skills-bump)
 # Codex, Antigravity and Gemini CLI read skills from .agents/skills/, not .claude/skills/. One link keeps one copy.
@@ -938,7 +943,7 @@ DEFAULT_COMMANDS = {
 }
 # Shell syntax only through `sh -c`, so every command runs the same on macOS, Linux and WSL2.
 OTHER_SHELLS = {"bash", "zsh", "fish", "ksh", "dash", "csh", "tcsh"}
-# What an easy-PR reviewer reads before the diff. prompts/review.md lives in repo-baseline only.
+# What a security reviewer reads before the diff (POLICY §3). prompts/review.md lives in repo-baseline only.
 REVIEW_READ = ("AGENTS.md", "REVIEW.md", "prompts/review.md")
 # Each file must stay under the limit an official doc gives for that kind of file (checked
 # 2026-11-25, issue #175). No doc gives a limit for the reviewer's total, so it is printed only,
@@ -971,14 +976,14 @@ MANIFESTS = {
     "pubspec.yaml", "pubspec.lock", "mix.exs", "mix.lock", "packages.lock.json", "Directory.Packages.props",
 }
 # enqueue
-GRADES = ("문서", "쉬움", "일반", "어려움")
-# POLICY §3: ordinary code. Reviewed exactly like a hard PR; the agent may queue it when ordinary_problems() finds nothing.
-FULL_REVIEW = ("일반", "어려움")
-ORDINARY_STANDING = "- 상시 지시(일반 등급):"  # a repo opts in with this line in its base AGENTS.md
-ORDINARY_LINES, ORDINARY_FILES = 300, 15  # added + removed lines, and files, outside docs and binary assets
-# POLICY §3: the reviewer's model tier and effort per grade. Never model names (ADR 0002).
-REVIEW_TIERS = {"문서": None, "쉬움": {"model": "보통", "effort": "보통"}, "일반": {"model": "무거움", "effort": "보통"},
-                "어려움": {"model": "무거움", "effort": "보통"}}
+# POLICY §3: who puts the PR in the merge queue. The agent queues AUTO with `enqueue`; the owner reads and queues OWNER.
+GRADES = AUTO, OWNER = "자동 병합", "소유자 병합"
+# What each kind of change needs before that: docs only CI, light one review (assets, upgrade and Dependabot exceptions),
+# code one review at this very head (auto_code_problems), owner a review and a security review.
+PR_KINDS = {"docs": (AUTO, "없음(필수 CI만)"), "light": (AUTO, "code-review"), "code": (AUTO, "code-review(지금 head)"),
+            "owner": (OWNER, "code-review와 보안 리뷰")}
+CODE_STANDING = "- 상시 지시(자동 병합):"  # a repo opts its ordinary code in with this line in its base AGENTS.md
+CODE_LINES, CODE_FILES = 300, 15  # added + removed lines, and files, outside docs and binary assets
 STANDING = "- 상시 지시:"
 STANDING_COMMAND = "`python3 -I .baseline/baseline.py enqueue <PR> <리뷰한 head>`"
 SHA_RE = re.compile(r"[0-9a-f]{40}")
@@ -998,17 +1003,17 @@ PASSED = {"success", "neutral", "skipped"}
 PR_QUERY = ("query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest("
             "number:$number){id body createdAt userContentEdits(last:100){nodes{editedAt editor{__typename}}} "
             "reviewThreads(first:100){totalCount nodes{id isResolved comments(first:100){nodes{databaseId}}}}}}}")
-REVIEW_FIX_FIELD = "리뷰어 수정 커밋:"
-REPORT_FIELDS = ("리뷰어", "리뷰한 head:", "리뷰한 모델:", "검토 범위:", "등급:", "고친 것:", REVIEW_FIX_FIELD,
-                 "남은 지적:", "외부 리뷰 판정:", "재리뷰 예외:")
-# The Review section shows 「등급」 and 「남은 지적」; review-report folds the other fields into this block. section()
+REPORT_FIELDS = ("구현:", "리뷰:", "리뷰한 head:", "검토 범위:", "보안 리뷰:", "등급:", "버린 지적:", "남은 지적:", "재리뷰 예외:")
+SHOWN_FIELDS = ("등급:", "버린 지적:", "남은 지적:")  # review-report shows these and folds the others into this block. section()
 # drops the two wrapper lines, so every parser reads a folded section and an older unfolded one alike.
 REVIEW_FOLD = ("<details><summary>리뷰 기록</summary>", "</details>")
-# POLICY §5: a commit after the reviewed head of a hard PR that is not re-reviewed (docs only, or a reported finding fixed
+# POLICY §5: a commit after the reviewed head of an owner-merge PR that is not re-reviewed (docs only, or a reported finding fixed
 # as written) is recorded as one `재리뷰 예외: <sha> <까닭>` line in the Review section, by `review-report --exception`.
+# The same lines cover the commits after the head the security review saw.
 EXCEPTION_RE = re.compile(r"재리뷰 예외: `?([0-9a-f]{7,40})`? +(\S.*)")
+SECURITY_RE = re.compile(r"([0-9a-f]{40})`? · (?:없음|지적 [1-9][0-9]*개)")  # 「보안 리뷰」 of an owner-merge PR (POLICY §3)
 SCOPE_RE = re.compile(r"(\d+)/(\d+)(?: \(건너뜀: (.+)\))?")
-# Binary or generated files: an easy PR may be made of them (POLICY §3), and 「검토 범위」 may skip a whole extension at once
+# Binary or generated files: a light PR may be made of them (POLICY §3), and 「검토 범위」 may skip a whole extension at once
 # (`*.png 25개`, `*.png.import 25개`). An allow list, so an extension that can hold logic is read file by file. svg is XML a
 # viewer can run: not here.
 ASSET_SUFFIXES = frozenset(
@@ -1603,41 +1608,6 @@ def cmd_migrate(args):
     return 0
 
 
-def coderabbit_problems(root):
-    """`.coderabbit.yaml`, when there is one, turns the automatic review off (POLICY §3). Read line by line: stdlib only."""
-    data, refused = repo_bytes(root, ".coderabbit.yaml")
-    if refused:
-        return [".coderabbit.yaml: 일반 파일이 아니거나 읽을 수 없다(symlink는 안 된다)"]
-    if data is None:
-        return []
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
-        return [".coderabbit.yaml: UTF-8이 아니다"]
-    stack, enabled = [], None
-    for raw in text.splitlines():
-        if not raw.strip() or raw.lstrip().startswith("#"):
-            continue
-        indent = len(raw) - len(raw.lstrip(" "))
-        while stack and stack[-1][0] >= indent:  # a line at this depth closes the keys that are as deep or deeper
-            stack.pop()
-        found = re.match(r" *([A-Za-z0-9_.-]+):[ \t]*(.*)", raw)
-        if not found:
-            continue
-        key, value = found[1], re.sub(r"\s+#.*", "", found[2]).strip()
-        path = [k for _, k in stack] + [key]
-        if path == ["reviews", "auto_review", "enabled"]:
-            enabled = value  # exactly `false`: a quoted "false" is a string, not the boolean
-        elif path == ["reviews", "auto_review"] and value.startswith("{"):
-            flow = re.search(r"\benabled:\s*([^,}\s]+)", value)
-            enabled = flow[1] if flow else enabled
-        stack.append((indent, key))
-    if enabled != "false":
-        return [".coderabbit.yaml: reviews.auto_review.enabled가 false가 아니다. 키가 없으면 CodeRabbit이 모든 PR을 리뷰해 "
-                "문서·쉬움 PR에도 스레드가 남는다(POLICY §3). `reviews:`는 줄을 바꿔 쓰고 그 아래 `auto_review:`에 따옴표 없는 `enabled: false`(또는 `{enabled: false}`)를 합친다"]
-    return []
-
-
 CI_CHECK = re.compile(r"\s*(?:-\s*)?(?:run:\s*)?python3 -I \.baseline/baseline\.py check\s*(?:#.*)?")
 
 
@@ -1704,7 +1674,6 @@ def cmd_check(args):
     elif link:
         problems.append(f"{AGENTS_SKILLS}: {link}")
     problems += ignore_problems(root)
-    problems += coderabbit_problems(root)
     problems += settings_problems(root)
     # A file added to a skill copy changes the skill too. Other folders in .claude/skills/ are the project's.
     for name in sorted({rel[len(SKILLS):].split("/")[0] for rel in MANAGED if rel.startswith(SKILLS)}):
@@ -1969,7 +1938,7 @@ def is_plain_path(path):
 
 
 def is_doc(path, anywhere=False):
-    """POLICY §3: only listed doc paths grade 문서. Callers also rule out sensitive paths (base REVIEW.md).
+    """POLICY §3: only listed doc paths need no review. Callers also rule out sensitive paths (base REVIEW.md).
 
     anywhere: any plain markup file at the root counts, listed or not (GLOSSARY.md, NOTICES.md). A deeper one can be code
     (a prompt a build compiles in), so it is not. Instructions, skills, prompts, docs/agents and managed files never do."""
@@ -1985,18 +1954,24 @@ def is_doc(path, anywhere=False):
 
 
 def needs_no_review(path):
-    """POLICY §3: markup docs (listed or not) and binary assets, which an easy PR may be made of. Callers rule out sensitive paths first."""
+    """POLICY §3: markup docs (listed or not) and binary assets, which a light PR may be made of. Callers rule out sensitive paths first."""
     return is_doc(path, anywhere=True) or (is_plain_path(path) and asset_key(path) is not None)
 
 
-def ordinary_on(agents):
-    """Did the repo opt in to the 일반 grade? agents: the base AGENTS.md bytes, or None."""
-    return any(line.startswith(ORDINARY_STANDING) and STANDING_COMMAND in line
+def auto_code_on(agents):
+    """Did the repo opt its ordinary code in to 자동 병합? agents: the base AGENTS.md bytes, or None."""
+    return any(line.startswith(CODE_STANDING) and STANDING_COMMAND in line
                for line in (outside(agents) or b"").decode("utf-8", "replace").splitlines())
 
 
-def not_ordinary(logic, files):
-    """Why a PR that touches no sensitive file is still 어려움 and not 일반 (POLICY §3). Empty: it is 일반.
+def standing_on(agents):
+    """Does the repo let agents queue PRs at all? agents: the base AGENTS.md bytes, or None."""
+    return any(line.startswith(STANDING) and STANDING_COMMAND in line
+               for line in (agents or b"").decode("utf-8", "replace").splitlines())
+
+
+def not_auto_code(logic, files):
+    """Why code that touches no sensitive file is still 소유자 병합 in a repo that opted in (POLICY §3). Empty: 자동 병합.
 
     logic: its paths outside docs and binary assets. files: the REST file list, whose patches are counted. A file with
     no patch (binary, too large) was not readable in the diff, so it stays the owner's."""
@@ -2016,8 +1991,8 @@ def not_ordinary(logic, files):
         else:
             lines += sum(line.startswith(("+", "-")) for line in item["patch"].splitlines())
     count = len({listed[p]["filename"] for p in logic if p in listed})
-    if lines > ORDINARY_LINES or count > ORDINARY_FILES:
-        why.append(f"일반 등급 크기({ORDINARY_LINES}줄·파일 {ORDINARY_FILES}개)를 넘는다: {lines}줄·파일 {count}개")
+    if lines > CODE_LINES or count > CODE_FILES:
+        why.append(f"자동 병합 크기({CODE_LINES}줄·파일 {CODE_FILES}개)를 넘는다: {lines}줄·파일 {count}개")
     return why
 
 
@@ -2498,7 +2473,11 @@ def upgrade(root, tag_name, worktree=False):
             continue
         if have == want:
             continue
-        if have != old_flows.get(rel):
+        if rel not in old_flows:  # the recorded version had no such file, so this is no copy of it
+            print(f"upgrade: {rel}: 판 {recorded.get('version')}에는 없던 이름이라 그대로 둔다. 이 저장소가 만든 파일이면 그대로 쓰고, "
+                  f"github/{rel.rsplit('/', 1)[1]}의 사본이면 손으로 맞춘다", file=sys.stderr)
+            continue
+        if have != old_flows[rel]:
             print(f"upgrade: {rel}: 판 {recorded.get('version')}의 사본과 달라 그대로 둔다. 손으로 맞춘다", file=sys.stderr)
             continue
         data = fetch("github/" + rel.rsplit("/", 1)[1])
@@ -2712,7 +2691,7 @@ def dependabot_problem(repo, pr, fork, files):
 
 
 # The same pattern is in core/.claude/hooks/allow_enqueue.py: keep the two in step.
-GITHUB_REMOTE = re.compile(r"github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$")
+GITHUB_REMOTE = re.compile(r"^(?:(?:https?|ssh)://(?:[^\s/@?#\\]*@)?github\.com/|(?:[\w.-]+@)?github\.com:)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$")
 
 
 def remote_repo(remote="origin", cwd=None):
@@ -2733,9 +2712,10 @@ def pr_target(pr, remote):
         return match.group(1), match.group(2)
     if not pr.isdigit():
         raise ValueError("PR은 번호나 https://github.com/<owner>/<repo>/pull/<번호>다")
-    repo, url = remote_repo(remote)
+    repo, _ = remote_repo(remote)
     if not repo:
-        raise ValueError(f"remote {remote}가 GitHub 저장소가 아니다: {url!r}")
+        raise ValueError(f"remote {remote}가 GitHub 저장소가 아니다. https://github.com/<owner>/<repo>나 "
+                         "git@github.com:<owner>/<repo> 꼴이어야 한다")  # the URL can hold a token
     return repo, pr
 
 
@@ -3001,7 +2981,7 @@ def preflight(snap, remote):
                     if q in linked})
     report = {"pr": int(number), "fork": fork, "head": head, "base": base, "branch": pr["head"]["ref"],
               "author": pr["user"]["login"], "base_branch": pr["base"]["ref"],
-              "env_file_hits": hits, "unreviewed_examples": examples, "grade": None, "review_tier": None, "reasons": [],
+              "env_file_hits": hits, "unreviewed_examples": examples, "grade": None, "kind": None, "reasons": [],
               "fetch_argv": None, "diff_argv": None}
     if not hits:
         # Grade inputs come from base: the PR cannot list itself out of the sensitive paths.
@@ -3050,19 +3030,19 @@ def preflight(snap, remote):
                                if len(files) < 3000 and paths <= listed else "변경 파일 목록을 다 읽지 못했다(REST 한도 3000개)"))
         passed = [name for name, problem in exceptions if problem is None and not links]
         if passed:
-            report["grade"], reasons = "쉬움", [f"{passed[0]} 예외"]
+            kind, reasons = "light", [f"{passed[0]} 예외"]
         else:
             logic = sorted(p for p in paths if not needs_no_review(p))
-            report["grade"] = "어려움" if reasons else "문서" if all(map(is_doc, paths)) else "쉬움" if not logic else "어려움"
+            kind = "owner" if reasons else "docs" if all(map(is_doc, paths)) else "owner" if logic else "light"
             if not reasons:
                 reasons += [f"검토 불필요 목록(문서·바이너리 에셋)에 없는 파일: {p}" for p in logic]
-                if logic and ordinary_on(old("AGENTS.md")):
-                    bigger = not_ordinary(logic, snap.files())
-                    report["grade"] = "어려움" if bigger else "일반"
-                    reasons += [f"일반 등급 아님: {why}" for why in bigger]
+                if logic and auto_code_on(old("AGENTS.md")):
+                    bigger = not_auto_code(logic, snap.files())
+                    kind = "owner" if bigger else "code"
+                    reasons += [f"자동 병합 아님: {why}" for why in bigger]
             reasons += [f"{name} 예외 아님: {problem}" for name, problem in exceptions]
         report["reasons"] = reasons
-        report["review_tier"] = REVIEW_TIERS[report["grade"]]
+        report["kind"], report["grade"] = kind, PR_KINDS[kind][0]
         report["fetch_argv"] = ["git", "fetch", "--no-tags", remote, base,
                                 f"+refs/pull/{number}/head:refs/review-preflight/{remote}/pr/{number}"]
         report["diff_argv"] = ["git", "diff", f"{base}...{head}", "--", ".", ":!.env*", ":!**/.env*"]
@@ -3091,8 +3071,7 @@ def cmd_review_preflight(args):
         print("리뷰 미완(비밀값 파일): " + show(report["env_file_hits"]))
         return code
     print(f"등급: {report['grade']}")
-    tier = report["review_tier"]
-    print("리뷰 층: " + (f"{tier['model']}·{tier['effort']}" if tier else "없음"))
+    print(f"필요한 리뷰: {PR_KINDS[report['kind']][1]}")
     for reason in report["reasons"]:
         print(f"이유: {show([reason])}")
     print("fetch: " + shlex.join(report["fetch_argv"]))
@@ -3111,9 +3090,12 @@ def checked_preflight(repo, number, remote):
     return snap, report
 
 
-def pr_grade(report, fields):
-    """The PR's grade: preflight's, raised by the Review section's 「등급」 when that names a grade."""
-    return max(report["grade"], fields["등급"] if fields["등급"] in GRADES else "문서", key=GRADES.index)
+def pr_kind(report, fields):
+    """Preflight's kind, raised by the Review section: 「등급: 소유자 병합」 makes it owner, and a docs PR that carries a
+    report is held to that report. A word outside GRADES raises nothing here: enqueue and review-status refuse it."""
+    if fields["등급"] == OWNER:
+        return "owner"
+    return "light" if report["kind"] == "docs" and fields["리뷰한 head"] else report["kind"]
 
 
 def gh_graphql(query, token=None, **fields):
@@ -3132,12 +3114,12 @@ def gh_graphql(query, token=None, **fields):
 
 
 def review_fields(body):
-    """The `## Review` fields enqueue reads, each from exactly one `name: value` line.
+    """The `## Review` fields enqueue and review-status read, each from exactly one `name: value` line.
 
     None: no line, or one line left blank as the PR template has it. "": two lines, so neither is read."""
     lines = section(body.encode("utf-8"), "Review")
     fields = {}
-    for name in ("리뷰한 head", "등급", "남은 지적"):
+    for name in ("리뷰한 head", "보안 리뷰", "등급", "남은 지적"):
         at = [i for i, line in enumerate(lines) if line.startswith(f"{name}:")]
         if len(at) != 1:
             fields[name] = None if not at else ""
@@ -3151,19 +3133,19 @@ def review_fields(body):
 
 
 BOT_MARK = re.compile(r"<!--(?:(?!-->).)*coderabbit(?:(?!-->).)*-->\s*")  # a bot's one-line marker; findings_block skips it
-OWNER_ITEM = re.compile(r"\[소유자 판단\] P1:")  # a hard PR's P1 left to the owner (POLICY §3): not 예, not 아니요
+OWNER_ITEM = re.compile(r"\[소유자 판단\] P1:")  # an owner-merge PR's P1 left to the owner (POLICY §3): not 예, not 아니요
 
 
-# A P2 whose handling is written down: `… (처리: #12로 옮김)` or `… (처리: 넘김, <까닭>)` at the end of the item (POLICY §3 일반).
+# A P2 whose handling is written down: `… (처리: #12로 옮김)` or `… (처리: 넘김, <까닭>)` at the end of the item (POLICY §3).
 HANDLED = re.compile(r"\(처리: *(?!<)[^()\s][^()]*\)$")
 
 
 def findings_block(body, relax=False, required=False, owner=False):
     """(blocks, soft): whether the 「남은 지적」 keeps the PR from merging, and the items that print but do not.
 
-    Only `- [Spec|Standards] P2:` items do not block (REVIEW.md: P2 is a suggestion). With relax (a hard PR whose later
-    commits all carry a 재리뷰 예외, POLICY §5) `P1` items do not block either. With owner (hard PRs only, which the
-    owner merges) `- [소유자 판단] P1:` items do not block: the caller reports them as 소유자 판단 대기. P0, 보안 지적, 외부 리뷰 미판정 and
+    Only `- [Spec|Standards] P2:` items do not block (REVIEW.md: P2 is a suggestion). With relax (an owner-merge PR whose later
+    commits all carry a 재리뷰 예외, POLICY §5) `P1` items do not block either. With owner (owner-merge
+    PRs only) `- [소유자 판단] P1:` items do not block: the caller reports them as 소유자 판단 대기. P0, 보안 지적, 외부 리뷰 미판정 and
     items without a recognizable severity always do. required: a missing line blocks too. A line right after the list
     that is not the next field (or the `---` or `🤖` footer line) blocks: `보안 지적(비공개 전달)` written without `- `
     is still a finding, and so is `- [Spec] P2: 보안 지적(비공개 전달)`. Blank lines and one-line HTML comments that
@@ -3199,7 +3181,7 @@ def required_checks(repo, branch):
 
 
 def sha_checks(repo, sha):
-    """(check runs, commit statuses) of sha: ci_problems and bot_review_runs both read them, so read them once."""
+    """(check runs, commit statuses) of sha: what ci_problems reads."""
     return (pages(f"repos/{repo}/commits/{sha}/check-runs?filter=latest", "check_runs"),
             pages(f"repos/{repo}/commits/{sha}/status", "statuses"))
 
@@ -3303,12 +3285,11 @@ def external_reviews(repo, number, reported, reviews, settled=frozenset(), comme
             if path == "issues" and enqueue_traffic(c):  # the cloud's request and the workflow's answer hold no finding
                 continue
             if path == "issues" and (c.get("user") or {}).get("login") == ACTIONS_BOT \
-                    and (c.get("body") or "").startswith(("<!-- claude-review-state:v1 ", "<!-- merge-queue-dequeued:v1 -->\n")):
-                # the claude-review workflow's state comment and the merge-queue-dequeued workflow's notice (the
-                # marker is the whole first line) hold no finding (claude[bot]'s tracking comment may)
+                    and (c.get("body") or "").startswith("<!-- merge-queue-dequeued:v1 -->\n"):
+                # the merge-queue-dequeued workflow's notice (the marker is the whole first line) holds no finding
                 continue
             if path == "issues" and bot_notice(c):
-                continue  # "review skipped", "rate limit": the bot says it did not review, so there is nothing to judge
+                continue  # "review skipped", "rate limit", "review finished": the bot's status, so there is nothing to judge
             # shortcut: a finding added only by editing a bot's old comment (by the bot, or by a person with
             # write access) goes unseen, e.g. a pre-merge check turning red; count those edits if that happens.
             items.append((c["created_at"] if is_bot(c.get("user")) else max(c["created_at"], c.get("updated_at") or ""), c))
@@ -3316,63 +3297,32 @@ def external_reviews(repo, number, reported, reviews, settled=frozenset(), comme
 
 
 HAND_WRITTEN = "(Review 칸은 손으로 쓰지 않고 `review-report`로 쓴다)"
-BOT_REVIEW = "coderabbit"  # shortcut: the check's name is matched, not its app id (not checked against the app's docs)
-BOT_WAIT = timedelta(minutes=15)  # a bot review running longer than this is no longer waited for
-CROSS_WAIT = timedelta(minutes=30)  # a cross-family review app silent this long after the ask has failed (POLICY §3)
-# A bot's own status notice (review skipped, rate limit) holds no finding. The first marker is read from a real
-# comment (2026-11-29); the second is from memory and not confirmed.
-BOT_NOTICE = re.compile(r"<!-- This is an auto-generated comment: (?P<why>skip review|rate limited) by coderabbit\.ai -->")
+# A bot's own status notice (review skipped, rate limit) and its answer to a review request (finished, skipped, not
+# completed) hold no finding. Both are read from real comments (2026-12-24). The whole answer, without its frame, must be
+# one known status line: any other text in it makes it a finding.
+BOT_NOTICE = re.compile(r"<!-- This is an auto-generated comment: (?:skip review|rate limited) by coderabbit\.ai -->")
+BOT_REPLY = "<!-- This is an auto-generated reply by CodeRabbit -->"
+BOT_FRAME = re.compile(r"<!-- (?:coderabbit-ai-generated:v\d+|CodeRabbit review command invocation: [^\s<>]*) -->|</?(?:details|summary|dl|dd|br)>")
+BOT_STATUS = re.compile(
+    r"(?:(?:✅ )?Action (?:performed|not completed) )?"
+    r"(?:(?:Full review|Review|Reviews resumed and review) finished\.|Review skipped\.|Review skipped: \d+ files exceed the limit of \d+\."
+    r"|Review rate limited\.(?: More included reviews will be available in \d+ \w+\.)?|Head commit changed\.|Pull request is closed\."
+    r"|Already reviewed the last commit\. Use `@coderabbitai full review` to rerun a review of the entire changeset\.)"
+    r"(?: > Note: CodeRabbit is an incremental review system and does not re-review already reviewed commits\."
+    r" This command is applicable only when automatic reviews are paused\.)?")
+
+# Gemini Code Assist's whole comment when its quota is used up (BGLike PR 1159, 2026-12-24).
+GEMINI_QUOTA = re.compile(r"> \[!WARNING\]\s+> You have reached your daily quota limit\. Please wait up to \d+ hours"
+                          r" and I will start processing your requests again!")
 
 
 def bot_notice(comment):
-    """Why a bot's status notice says it did not review ("skip review", "rate limited"), or None for any other comment."""
-    found = is_bot(comment.get("user")) and BOT_NOTICE.search(comment.get("body") or "")
-    return found.group("why") if found else None
-
-
-def parse_time(text):
-    try:
-        return datetime.strptime(text or "", "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    except ValueError:
-        return None
-
-
-def bot_review_runs(repo, sha, checks=None):
-    """[(name, state, since)] of the CodeRabbit check runs and commit statuses of sha. state: 진행 중, 통과, 건너뜀, 리뷰 없음, 실패.
-
-    A skipped or neutral check (auto review off, rate limit) is not a review: it never counts as 통과."""
-    found = []
-    runs, statuses = checks or sha_checks(repo, sha)
-    for run in runs:
-        if BOT_REVIEW in (run.get("name") or "").lower():
-            found.append((run["name"], "진행 중" if run.get("status") != "completed"
-                          else "건너뜀" if run.get("conclusion") == "skipped"
-                          else "리뷰 없음" if run.get("conclusion") == "neutral"  # the bot did not review (seen on a rate limit)
-                          else "통과" if run.get("conclusion") in PASSED else "실패", parse_time(run.get("started_at"))))
-    for status in statuses:
-        if BOT_REVIEW in (status.get("context") or "").lower():
-            found.append((status["context"], {"pending": "진행 중", "success": "통과"}.get(status.get("state"), "실패"),
-                          parse_time(status.get("created_at"))))
-    return found
-
-
-def waiting_for_bot(runs, now=None):
-    """The bot reviews that are still worth waiting for: running, and started less than BOT_WAIT ago.
-
-    No start time: not waited for, since nothing says when the wait would end."""
-    now = now or datetime.now(timezone.utc)
-    return [name for name, state, since in runs if state == "진행 중" and since is not None and now - since < BOT_WAIT]
-
-
-BOT_REQUEST = re.compile(r"^\s*@coderabbitai\s+(?:full\s+)?review\s*$", re.MULTILINE | re.IGNORECASE)
-# A run that passed, is running, did not review (neutral) or failed shows the bot was asked (a request by checkbox
-# leaves no comment): only a missing or skipped check can mean nobody asked. A failure (a free plan's limit) never holds the PR.
-BOT_RAN = ("통과", "진행 중", "리뷰 없음", "실패")
-
-
-def bot_review_requested(comments):
-    """True when a person asked the bot for a review (a PR comment line `@coderabbitai review`)."""
-    return any(BOT_REQUEST.search(c.get("body") or "") for c in comments if not is_bot(c.get("user")))
+    """True when a bot's comment only says how its review went (skipped, rate limited, finished): nothing to judge."""
+    body = comment.get("body") or ""
+    if not is_bot(comment.get("user")):
+        return False
+    return bool(BOT_NOTICE.search(body) or GEMINI_QUOTA.fullmatch(body.strip())
+                or (BOT_REPLY in body and BOT_STATUS.fullmatch(" ".join(BOT_FRAME.sub(" ", body.replace(BOT_REPLY, " ")).split()))))
 
 
 def open_review_threads(repo, number, comments=None, node=None):
@@ -3397,10 +3347,46 @@ def open_review_threads(repo, number, comments=None, node=None):
             for c in firsts if resolved[c["id"]] is False]
 
 
-def cmd_review_status(args):
-    """Read only: what is left before the PR can be called ready to merge (POLICY §3). 0 when nothing is left.
+def auto_code_problems(snap, fields, body):
+    """Why a code PR is not ready for 자동 병합 (POLICY §3); enqueue and review-status share it.
 
-    A bot review that fails, never starts or runs longer than BOT_WAIT never holds the PR (a free plan's limit)."""
+    No person reads this diff, so nothing here rests on 「the owner sees it」: the report is on this very head, with no
+    재리뷰 예외 and no P2 without a written handling. The report is text the PR's own session writes."""
+    why = []
+    if not auto_code_on(snap.read(snap.base, "AGENTS.md")):
+        why.append(f"base의 AGENTS.md에 `{CODE_STANDING}` 줄이 없다")
+    if fields["등급"] is None:
+        why.append("리뷰 보고에 「등급」이 없다" + HAND_WRITTEN)
+    if fields["리뷰한 head"] != snap.head:
+        why.append(f"리뷰 보고의 「리뷰한 head」가 지금 head {snap.head}가 아니다(자동 병합하는 코드는 재리뷰 예외를 받지 않는다)" + HAND_WRITTEN)
+    blocks, soft = findings_block(body, required=True)
+    waiting = [item for item in soft if not (m := HANDLED.search(item.strip())) or "소유자" in m[0]]
+    if blocks or waiting:
+        why.append("「남은 지적」에 처리를 적지 않았거나 소유자가 정할 항목이 있다(P2 끝에 `(처리: <Issue 번호나 넘기는 까닭>)`을 적는다)")
+    return why
+
+
+def security_problem(snap, fields, body, same):
+    """Why the 「보안 리뷰」 of an owner-merge PR does not stand at head (POLICY §3), or None. The head it saw counts as the
+    reviewed head does (POLICY §5). same: a reviewed head whose own change is already known to equal head's, or None."""
+    match = SECURITY_RE.fullmatch(fields["보안 리뷰"] or "")
+    if not match:
+        return ("Review 칸의 「보안 리뷰」가 없거나 `<본 head의 40자 SHA> · 없음`·`<SHA> · 지적 <N>개` 꼴이 아니다. "
+                "prompts/review.md로 보안 리뷰를 한 뒤 `review-report`로 쓴다" + HAND_WRITTEN)
+    seen = match[1]
+    if seen in (snap.head, same) or snap.same_change(seen):
+        return None
+    commits, why = snap.compare(seen)
+    if why:
+        return f"「보안 리뷰」가 본 {seen[:7]} 뒤의 커밋을 확인하지 못했다. 지금 head로 보안 리뷰를 다시 한다"
+    named = excepted(commits, exception_reasons(section(body.encode("utf-8"), "Review")))
+    missing = [sha[:7] for sha in commits if sha not in named]
+    return (f"「보안 리뷰」가 본 {seen[:7]} 뒤 커밋의 `재리뷰 예외:` 줄이 Review 칸에 없다: " + ", ".join(missing)
+            + ". POLICY §5의 재리뷰 예외이면 `review-report <PR> --exception <SHA>=<까닭>`으로 쓰고, 아니면 보안 리뷰를 다시 한다") if missing else None
+
+
+def cmd_review_status(args):
+    """Read only: what is left before the PR can be called ready to merge (POLICY §3). 0 when nothing is left."""
     try:
         repo, number = pr_target(args.pr, args.remote)
         snap, report = checked_preflight(repo, number, args.remote)
@@ -3408,36 +3394,34 @@ def cmd_review_status(args):
         node = None if os.environ.get("CLAUDE_CODE_REMOTE") == "true" else gh_graphql(  # the proxy blocks GraphQL
             PR_QUERY, owner=repo.split("/")[0], name=repo.split("/")[1], number=int(number))["repository"]["pullRequest"]
         checks, line_comments = sha_checks(repo, head), pages(f"repos/{repo}/pulls/{number}/comments")
-        runs, threads = bot_review_runs(repo, head, checks), open_review_threads(repo, number, line_comments, node)
+        threads = open_review_threads(repo, number, line_comments, node)
         ci = ci_problems(repo, head, required_checks(repo, report["base_branch"]), checks)
         reviews = pages(f"repos/{repo}/pulls/{number}/reviews")
         blocked = changes_requested(reviews)
         issue_comments = pages(f"repos/{repo}/issues/{number}/comments")
-        commits = snap.commits()
-        shas = {c["sha"] for c in commits}
-        crossed, failed, earlier = cross_counted(head, shas, issue_comments, reviews)  # a failed app is not counted (POLICY §3)
-        fields = review_fields(pr.get("body") or "")
-        grade = pr_grade(report, fields)
+        body = pr.get("body") or ""
+        fields = review_fields(body)
+        kind = pr_kind(report, fields)
         reported, extra = fields["리뷰한 head"], None  # extra: the commits after the reviewed head (POLICY §5 exception check below)
-        docs = None  # easy PRs: why the commits after the reviewed head are not docs only; None counts as reviewed (POLICY §5)
-        same = grade in FULL_REVIEW and reported != head and snap.same_change(reported)
+        docs = None  # light PRs: why the commits after the reviewed head are not docs only; None counts as reviewed (POLICY §5)
+        same = kind == "owner" and reported != head and snap.same_change(reported)
         if same:  # POLICY §5: only merges of the base branch came after the review, so the review stands at head
             same, reported = reported, head
-        if grade in FULL_REVIEW and reported != head:
+        if kind == "owner" and reported != head:
             extra, _ = snap.compare(reported)
-        if grade == "쉬움" and reported != head:
+        if kind == "light" and reported != head:
             docs = docs_after_review(snap, reported)
-        requested, bot_config = False, False
-        if grade in FULL_REVIEW and not any(state in BOT_RAN for _, state, _ in runs):
-            bot_config = snap.read(report["base"], ".coderabbit.yaml") is not None
-            requested = bot_review_requested(issue_comments)
+        unready = auto_code_problems(snap, fields, body) if kind == "code" else []
+        if kind == "owner":
+            unready += [problem for problem in [security_problem(snap, fields, body, same)] if problem]
+        by_owner = kind == "owner" or report["fork"] or not standing_on(snap.read(snap.base, "AGENTS.md"))  # enqueue refuses these
         moved = snap.moved()  # read again after the last call: a push during the reads above is caught too
         last = snap.pr
         if last["head"]["sha"] != head:
             raise OSError(f"실행 중에 head가 {last['head']['sha']}로 바뀌었다. 다시 실행한다")
         if moved or last["base"]["ref"] != report["base_branch"]:
             raise OSError(f"실행 중에 base가 {last['base']['ref']}로 바뀌었다({last['base']['sha']}). 다시 실행한다")
-        if (last.get("body") or "") != (pr.get("body") or ""):
+        if (last.get("body") or "") != body:
             raise OSError("실행 중에 PR 본문이 바뀌었다. 다시 실행한다")
         pr = last  # its state and draft are the latest
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
@@ -3453,92 +3437,24 @@ def cmd_review_status(args):
         left.append("draft PR이다. 리뷰를 맡길 준비가 되면 ready로 바꾼다")
     if blocked:
         left.append("사람의 변경 요청이 남아 있다: " + ", ".join(blocked))
-    heard, wait = cross_heard_on(head, issue_comments, reviews), int(CROSS_WAIT.total_seconds() // 60)
-    for app, sha, cid, state in earlier:  # POLICY §3: an app asked on an earlier head counts for the PR; never blocks
-        said = f"다른 모델 패밀리 리뷰({app})를 앞 head {sha[:7]}에 요청했다(표시 댓글 {cid}): "
-        if state in ("실패", "무응답") and app in crossed:  # the same app answered on another head: it counts there
-            notes.append(said + f"이 head에서는 {'실패했다' if state == '실패' else f'{wait}분 안에 답이 없었다'}. "
-                         f"이 PR의 리뷰로 센다({crossed[app]}). 다른 앱을 부르지 않는다(POLICY §3)")
-            continue
-        notes.append(said + {
-            "완료": "끝났다. 이 PR의 리뷰로 센다. 뒤 커밋은 소유자가 diff로 본다. 다시 부르지 않는다",
-            "대기": f"요청한 지 {wait}분 안이다. 이 PR의 리뷰로 센다. 기다리되 막지 않는다. 다시 부르지 않는다",
-            "실패": "실패했다. 세지 않는다. 다음 순서의 앱을 지금 head에 `cross-review`로 부를 수 있다",
-            "무응답": f"{wait}분이 넘도록 끝나지 않았다(진행 중에 멈췄거나 답이 없다). 실패로 보고 세지 않는다. "
-                    "다음 순서의 앱을 지금 head에 `cross-review`로 부를 수 있다"}[state] + "(POLICY §3)")
-    for app in sorted(failed - {app for app, _, _, _ in earlier}):
-        notes.append(f"다른 모델 패밀리 리뷰({app})가 이 head에서 실패했거나 요청한 지 {wait}분이 넘도록 답이 없다. 세지 않는다. "
-                     "다음 순서의 앱을 `cross-review`로 부를 수 있다(POLICY §3)")
-    for app in sorted({app for app, _ in cross_marks_on(head, issue_comments)} - heard - failed):  # never holds the PR
-        notes.append(f"다른 모델 패밀리 리뷰({app})를 이 head에 요청했고 앱 리뷰가 아직 없다. 요청한 지 "
-                     f"{wait}분 안이면 기다린다. 넘도록 답이 없으면 실패로 보고 다음 순서 앱을 지금 head에 "
-                     "`cross-review`로 부른다. 쓸 수 있는 앱을 다 썼을 때만 「외부 리뷰 판정」에 "
-                     "「다른 회사 모델 리뷰 없음: <이유>」를 적는다. 막지 않는다")
-    active_crossed = ({a: h for a, h in crossed.items() if a not in cross_failed_on(head, issue_comments, reviews)}
-                      if grade == "일반" else crossed)
-    if len(active_crossed) > 1:
-        left.append("다른 모델 패밀리 리뷰가 이 PR에 둘 이상이다: " + ", ".join(f"{app}({how})" for app, how in sorted(active_crossed.items()))
-                    + ". PR마다 앱 하나만 `cross-review`로 부른다(POLICY §3)")
-    if grade in FULL_REVIEW:  # POLICY §3: a reviewer of an implementer's family needs a review app or the 「없음」 line
-        lines = section((pr.get("body") or "").encode("utf-8"), "Review")
-        none_line = has_no_cross_reason(lines)
-        families = implementation_families(commits, lines)
-        known, whole = set().union(*(f for f in families if f)), all(families)  # whole: cmd_cross_review's rule
-        reviewer = reviewer_family(lines)
-        if reviewer is None or not whole:
-            notes.append("리뷰어나 구현자의 모델 패밀리를 알 수 없다(Review 칸 「리뷰한 모델」이나 커밋 trailer에서 가리지 못했다). "
-                         "막지 않는다(POLICY §3)")
-        elif reviewer in known and not crossed and not none_line:
-            left.append(f"리뷰어의 모델 패밀리({reviewer})가 구현자 패밀리와 같은데 이 PR에 다른 모델 패밀리 리뷰 앱이 없다. "
-                        "남은 첫 앱을 `cross-review`로 부르거나, 쓸 수 있는 앱을 다 썼으면 「외부 리뷰 판정」에 "
-                        "「다른 회사 모델 리뷰 없음: <이유>」를 적는다(POLICY §3)" + HAND_WRITTEN)
-        if none_line:
-            asked = {app for sha in cross_pr_heads(head, shas, issue_comments) for app, _ in cross_marks_on(sha, issue_comments)}
-            unasked = [app for app, (f, _, _, _) in CROSS_APPS.items() if f not in known and app not in asked | set(crossed) | failed]
-            if unasked:
-                notes.append("「다른 회사 모델 리뷰 없음」이 적혀 있는데 이 PR에서 아직 부르지 않은 앱이 있다: " + ", ".join(unasked)
-                             + ". 설치되지 않았거나 쓸 수 없는 앱이면 이유에 적는다. 막지 않는다(POLICY §3)")
-    print(f"review-status: {repo}#{number} head {head} 등급 {grade}")
-    if runs:
-        # The bot edits an old comment into a notice too: the notice updated last says why there was no review.
-        latest = max((c for c in issue_comments if bot_notice(c)), default=None,
-                     key=lambda c: c.get("updated_at") or c.get("created_at") or "")
-        limited = latest is not None and bot_notice(latest) == "rate limited"
-        print("CodeRabbit: " + ", ".join(f"{name} {state}" + ("(한도 초과)" if state == "리뷰 없음" and limited else "") for name, state, _ in runs))
-    else:
-        print("CodeRabbit: 이 head에 check가 없다(자동 리뷰가 꺼져 있고 요청하지 않았으면 정상이다)")
-    if waiting_for_bot(runs):
-        left.append(f"CodeRabbit이 아직 리뷰 중이다. 시작한 지 {int(BOT_WAIT.total_seconds() // 60)}분 안이면 기다린다. 10분 뒤에 다시 본다")
-    elif any(state == "진행 중" for _, state, _ in runs):
-        notes.append("CodeRabbit이 15분 넘게 끝나지 않았거나 시작 시각을 알 수 없다. 기다리지 않는다")
-    if any(state == "실패" for _, state, _ in runs):
-        notes.append("CodeRabbit이 실패로 끝났다(무료 계정 한도일 수 있다). 막지 않는다")
-    if any(state == "리뷰 없음" for _, state, _ in runs):
-        notes.append("CodeRabbit이 리뷰하지 않았다(한도 초과일 수 있다). 막지 않는다. 리뷰 없이 병합 준비여도 봇 리뷰를 거친 것은 아니다")
-    if grade in FULL_REVIEW and not any(state in BOT_RAN for _, state, _ in runs):
-        if bot_config and not requested:  # .coderabbit.yaml turns the automatic review off: the bot runs only when asked
-            left.append(f"{grade} PR인데 CodeRabbit 리뷰 요청이 없다. `python3 -I .baseline/baseline.py bot-review <PR>`로 "
-                        "`@coderabbitai review` 한 줄을 한 번 단다(POLICY §3)")
-        else:
-            notes.append("CodeRabbit이 이 head를 리뷰하지 않았다(check가 없거나 건너뜀). 요청했는데도 리뷰가 없으면 "
-                         "봇이 막힌 것이다. 기다리지 않는다")
+    print(f"review-status: {repo}#{number} head {head} 등급 {PR_KINDS[kind][0]}")
     print(f"열린 리뷰 스레드: {len(threads)}개")
     for cid, path, line, login, url in threads:
         print(f"  댓글 {cid} {show(path)}:{line} {show(login)} {url}".rstrip())
     if threads:
         left.append("열린 스레드가 있다. 판정마다 `review-report <PR> --file <git rev-parse --git-path baseline-review.md가 출력한 경로> --thread "
                     f"{threads[0][0]}=<판정>`(판정한 스레드마다 `--thread`를 더한다)으로 답하고 해결한다")
-    if grade == "문서":
-        print("Review 칸: 문서 등급이라 필요 없다")
+    if kind == "docs":
+        print("Review 칸: 문서 PR이라 필요 없다")
     else:
-        if grade == "쉬움" and reported != head and docs is None:
+        if kind == "light" and reported != head and docs is None:
             print(f"Review 칸의 리뷰한 head: 다름({show(reported)}). 그 뒤 커밋이 문서만 바꿨거나 PR 자신의 변경이 같아 "
                   "지금 head를 리뷰한 것으로 본다(POLICY §5)")
         else:
             print("Review 칸의 리뷰한 head: " + ("일치" if reported == head else "비어 있음" if not reported else f"다름({show(reported)})"))
         if reported != head and docs is not None:
             left.append(f"Review 칸의 「리뷰한 head」가 지금 head가 아니다({show(docs)}). 리뷰한 뒤 `review-report`로 쓴다" + HAND_WRITTEN)
-        elif reported != head and grade != "쉬움":
+        elif reported != head and kind == "owner":
             if extra is not None:  # POLICY §5: after the review only docs changed or the reported findings were fixed
                 named = excepted(extra, exception_reasons(section((pr.get("body") or "").encode("utf-8"), "Review")))
                 missing = [sha[:7] for sha in extra if sha not in named]
@@ -3551,13 +3467,13 @@ def cmd_review_status(args):
                     notes.append(f"리뷰한 head 뒤에 커밋이 있고 Review 칸에 적혀 있다. 재리뷰 예외인지 소유자가 `git diff {reported}..{head}`로 본다")
             else:
                 left.append("Review 칸의 「리뷰한 head」가 지금 head가 아니다. 리뷰한 뒤 `review-report`로 쓴다" + HAND_WRITTEN)
-        if grade == "쉬움" and fields["등급"] is None:  # the same rules as enqueue: an easy PR needs the field and 「없음」
+        if kind == "light" and fields["등급"] is None:  # the same rule as enqueue
             left.append("Review 칸에 「등급」이 없다" + HAND_WRITTEN)
-    # enqueue checks these for every grade, docs included
+    # enqueue checks these for every kind, docs included
     if fields["등급"] is not None and fields["등급"] not in GRADES:
         left.append(f"Review 칸의 「등급」이 {'·'.join(GRADES)} 중 하나가 아니다" + HAND_WRITTEN)
-    left += body_problems(pr.get("body"), report)
-    if grade in ("쉬움", "일반"):  # the same check as enqueue: a review nobody judged after the report
+    left += body_problems(body, report) + unready
+    if kind in ("light", "code"):  # the same check as enqueue: a review nobody judged after the report
         if node is None:
             notes.append("클라우드는 본문 수정 시각을 읽지 못해 보고 뒤의 외부 리뷰를 판정하지 않는다. enqueue workflow가 판정한다")
         else:
@@ -3568,22 +3484,19 @@ def cmd_review_status(args):
                 return 2
             if late:
                 left.append("리뷰 보고 뒤의 판정하지 않은 외부 리뷰: " + ", ".join(late))
-    blocks, soft = findings_block(pr.get("body") or "", covered, grade == "쉬움", grade in FULL_REVIEW)
+    blocks, soft = (False, []) if kind == "code" else findings_block(body, covered, kind == "light", kind == "owner")
     owner = [] if blocks else [item for item in soft if OWNER_ITEM.match(item)]
     if blocks:
         left.append("Review 칸의 「남은 지적」이 「남은 지적: 없음」 한 줄이 아니다(막지 않는 지적 P2"
-                    + (", 재리뷰 예외가 덮은 P1" if covered else "") + (", 어려움 PR의 `[소유자 판단] P1`" if grade in FULL_REVIEW else "")
+                    + (", 재리뷰 예외가 덮은 P1" if covered else "") + (", 소유자 병합 PR의 `[소유자 판단] P1`" if kind == "owner" else "")
                     + "뿐인 목록도 아니다). 고친 뒤 `review-report`로 다시 쓴다" + HAND_WRITTEN)
     elif len(soft) > len(owner):
         notes.append(f"「남은 지적」에 막지 않는 지적이 {len(soft) - len(owner)}개 있다(P2는 개선 제안이다. 재리뷰 예외가 덮은 P1은 소유자가 diff로 고쳤는지 본다)")
     for note in notes:
         print(f"알림: {note}")
     print("병합 준비: " + ("아니요" if left else "소유자 판단 대기" if owner else "예"))
-    if grade == "일반" and not left and not owner:  # ready like a hard PR; who queues it is another question
-        why = ordinary_problems(snap, fields, pr.get("body") or "", commits, reviews, issue_comments)
-        print("큐에 넣는 사람: " + ("소유자(GitHub 화면)" if why else f"에이전트(`enqueue {number} {head}`)"))
-        for item in why:
-            print(f"  - 에이전트가 넣지 못하는 까닭: {show(item)}")
+    if not left and not owner:
+        print("큐에 넣는 사람: " + ("소유자(GitHub 화면)" if by_owner else f"에이전트(`enqueue {number} {head}`)"))
     for item in left:
         print(f"  - {show(item)}")
     if owner and not left:  # POLICY §3: the owner decides these, reads the diff and merges; the session reports this state
@@ -3591,410 +3504,6 @@ def cmd_review_status(args):
         for item in owner:
             print(f"  - {show(item)}")
     return 1 if left or owner else 0
-
-
-# The cross-family review apps in priority order (POLICY §3): app -> (family, trigger, bot login, efforts below the top one).
-# Bugbot's model is set in Cursor and not seen here: it is taken as xai (the owner sets Grok there). Its effort is only
-# recorded in the marker:
-# shortcut: the trigger comment does not set Bugbot's effort (unverified whether a comment can); set it in Cursor too.
-CROSS_APPS = {"claude": ("anthropic", "@claude review", "claude[bot]", ()),
-              "codex": ("openai", "@codex review", "chatgpt-codex-connector[bot]", ()),
-              "gemini": ("google", "/gemini review", "gemini-code-assist[bot]", ()),
-              "cursor": ("xai", "@cursor review", "cursor[bot]", ("low", "default"))}
-CROSS_TOP_EFFORT = {"cursor": "high"}
-CROSS_MARK = re.compile(r"<!-- baseline:cross-review head=([0-9a-f]{40}) app=(\w+)[^>]*-->")
-# Model families, read only from model names and session links in commit trailers (not the message text, which may
-# name an app it is about, nor email domains or the author, whose names may be a person's). A trailer from a bot,
-# Cursor or Grok Build without a model name leaves the family unknown.
-FAMILY_SIGNS = {"anthropic": re.compile(r"\bclaude(?:-|\s+(?:opus|sonnet|haiku|fable|mythos|code)\b)|claude\.ai/", re.I),
-                "openai": re.compile(r"\bgpt-|\bcodex\b|chatgpt\.com/codex", re.I),
-                "google": re.compile(r"\bgemini\b", re.I),
-                "xai": re.compile(r"\bgrok[\s-]*\d", re.I)}
-MULTI_FAMILY_TOOL = re.compile(r"cursor|grok build", re.I)
-TRAILER = re.compile(r"^(?:co-authored-by|generated-by|assisted-by|made-with|[\w-]*-session):.*$", re.I | re.M)
-EMAIL = re.compile(r"<[^<>\s]*@[^<>\s]*>|\S+@\S+")
-
-
-def commit_families(commit):
-    """The model families that wrote a PR commit (a REST pulls/<n>/commits item). None when a bot, Cursor or
-    Grok Build wrote it and no model name shows the family. A commit with no model name or session link adds none."""
-    info = commit.get("commit") or {}
-    who = info.get("author") or {}
-    trailers = "\n".join(EMAIL.sub("", line) for line in TRAILER.findall(info.get("message") or ""))
-    families = {f for f, sign in FAMILY_SIGNS.items() if sign.search(trailers)}
-    tool = MULTI_FAMILY_TOOL.search(trailers + "\n" + (who.get("name") or ""))
-    bot = is_bot(commit.get("author")) or (who.get("name") or "").endswith("[bot]")
-    return None if (tool or bot) and not families else families
-
-
-def implementation_families(commits, review_lines):
-    """Read implementation families after excluding the reviewer's named fix commits (POLICY §3)."""
-    fixes = [i for i, line in enumerate(review_lines) if line.startswith("고친 것:")]
-    recorded = (itertools.takewhile(lambda line: line.startswith(REVIEW_FIX_FIELD), review_lines[fixes[0] + 1:])
-                if len(fixes) == 1 else ())
-    reviewed_fixes = {line[len(REVIEW_FIX_FIELD):].strip() for line in recorded}
-    families = [(commit["sha"], commit_families(commit)) for commit in commits]
-    implementers = [models for sha, models in families if sha not in reviewed_fixes or len(models or ()) != 1]
-    return implementers or [models for _, models in families]
-
-
-def ordinary_problems(snap, fields, body, commits, reviews, comments):
-    """Why an agent may not queue a 일반 PR (POLICY §3). The owner then queues it like a hard PR.
-
-    No person reads this diff, so nothing here rests on 「the owner sees it」: no 재리뷰 예외, no P2 without a written
-    handling, and at this very head both the independent reviewer's report and a review by an app of a model family other
-    than the implementer's. The report is text the PR's session can write; the app's account it cannot. CodeRabbit is an
-    optional bot, not an independent review: it never counts. An app's review of an earlier commit does not count: the
-    real change may have come after it. The Claude app does not count: its state comment is written by
-    github-actions[bot], as any workflow can."""
-    why = []
-    if not ordinary_on(snap.read(snap.base, "AGENTS.md")):
-        why.append(f"base의 AGENTS.md에 `{ORDINARY_STANDING}` 줄이 없다")
-    if fields["등급"] != "일반":
-        why.append("리뷰 보고의 「등급」이 일반이 아니다")
-    if fields["리뷰한 head"] != snap.head:
-        why.append("리뷰 보고의 「리뷰한 head」가 지금 head가 아니다(일반 등급은 재리뷰 예외를 받지 않는다)")
-    blocks, soft = findings_block(body, required=True)
-    waiting = [item for item in soft if not (m := HANDLED.search(item.strip())) or "소유자" in m[0]]
-    if blocks or waiting:
-        why.append("「남은 지적」에 처리를 적지 않았거나 소유자가 정할 항목이 있다(P2 끝에 `(처리: <Issue 번호나 넘기는 까닭>)`을 적는다)")
-    families = implementation_families(commits, section(body.encode("utf-8"), "Review"))
-    if not families or not all(families):
-        why.append("구현자의 모델 패밀리를 알 수 없다(커밋 trailer에 모델 이름이 없다)")
-    elif not {CROSS_APPS[app][0] for app in cross_heard_on(snap.head, comments, reviews) - {"claude"}} - set().union(*families):
-        why.append("지금 head를 리뷰한 다른 모델 패밀리 앱이 없다(`cross-review`로 부른다. 리뷰 봇의 리뷰는 세지 않는다)")
-    return why
-
-
-NO_CROSS = re.compile(r"(?:[-*] )?다른 회사 모델 리뷰 없음:\s*(\S.*)")
-
-
-def has_no_cross_reason(lines):
-    """Whether the Review section's one 「외부 리뷰 판정」 field gives a reason why no app reviewed (POLICY §3)."""
-    field = "외부 리뷰 판정:"
-    starts = [i for i, line in enumerate(lines) if line.startswith(field)]
-    if len(starts) != 1:
-        return False
-    at = starts[0]
-    boundary = REPORT_FIELDS + ("---", "🤖", "<!--", "```", "~~~")
-    rest = itertools.takewhile(lambda line: not line.startswith(boundary), lines[at + 1:])
-    for line in itertools.chain((lines[at][len(field):].lstrip(),), rest):
-        match = NO_CROSS.fullmatch(line)
-        if not match:
-            continue
-        reason = match[1].strip().strip("`*_'\"‘’“”「」").strip()
-        if reason and reason != "<이유>":
-            return True
-    return False
-
-
-def reviewer_family(lines):
-    """The model family of the Review section's one 「리뷰한 모델」 line (lines: section(body, "Review")), read with the
-    commit trailers' FAMILY_SIGNS. None: no line, two lines, or not exactly one family named."""
-    found = [line for line in lines if line.startswith("리뷰한 모델:")]
-    families = {f for f, sign in FAMILY_SIGNS.items() if len(found) == 1 and sign.search(found[0])}
-    return families.pop() if len(families) == 1 else None
-
-
-# Apps that answer with a state comment (Codex when it has no findings; the claude-review workflow always, because
-# its review is a tracking comment): app -> (pattern, login that writes it). Both carry {"code_review": {"commit_sha", "status"}}.
-STATE_COMMENTS = {"codex": (re.compile(r"<!-- codex-review-state:v1 (\{.*?\}) -->", re.S), CROSS_APPS["codex"][2]),
-                  "claude": (re.compile(r"<!-- claude-review-state:v1 (\{.*?\}) -->", re.S), ACTIONS_BOT)}
-
-
-def state_comment_apps(head, comments, status):
-    """{app: what shows it} of the apps whose bot comment holds a state JSON naming the full head with this
-    code review status (completed or failed). Only the writing login's comments count."""
-    found = {}
-    for app, c in state_comments(head, comments, status):
-        found.setdefault(app, f"댓글 {c.get('id')}")
-    return found
-
-
-def state_comments(head, comments, status):
-    """(app, comment) of each app bot comment that holds a state JSON naming the full head with this status."""
-    for c in comments:
-        for app, (pattern, bot) in STATE_COMMENTS.items():
-            if (c.get("user") or {}).get("login") != bot:
-                continue
-            for state in pattern.finditer(c.get("body") or ""):
-                try:
-                    review = json.loads(state[1]).get("code_review")
-                except (ValueError, AttributeError):
-                    continue
-                if isinstance(review, dict) and review.get("commit_sha") == head and review.get("status") == status:
-                    yield app, c
-
-
-def cross_bot_reviews(head, reviews):
-    """(app, review) of each review of head by an app's bot."""
-    return [(app, r) for r in reviews for app, (_, _, bot, _) in CROSS_APPS.items()
-            if r.get("commit_id") == head and (r.get("user") or {}).get("login") == bot]
-
-
-def cross_heard_on(head, comments, reviews):
-    """The apps that answered head: an app bot's review of head or a completed state comment."""
-    return {app for app, _ in cross_bot_reviews(head, reviews)} | set(state_comment_apps(head, comments, "completed"))
-
-
-def cross_answer_times(head, comments, reviews):
-    """{app: the earliest time it answered head, or None}: its bot's review of head (submitted_at), or a state comment
-    completed for head (updated_at: the app edits it from running to completed). None: no answer has a readable time."""
-    found = {}
-    answers = [(app, r.get("submitted_at")) for app, r in cross_bot_reviews(head, reviews)]
-    answers += [(app, c.get("updated_at") or c.get("created_at")) for app, c in state_comments(head, comments, "completed")]
-    for app, at in answers:
-        at, was = parse_time(at), found.get(app)
-        found[app] = at if was is None else was if at is None else min(at, was)
-    return found
-
-
-def cross_marks_on(head, comments):
-    """[(app, comment)] of the `cross-review` markers naming head. Markers count only in comments by OWNER, MEMBER or
-    COLLABORATOR, the same rule enqueue.yml applies to /enqueue."""
-    return [(mark[2], c) for c in comments if c.get("author_association") in ("OWNER", "MEMBER", "COLLABORATOR")
-            for mark in CROSS_MARK.finditer(c.get("body") or "") if mark[1] == head and mark[2] in CROSS_APPS]
-
-
-# shortcut: this wording is matched as seen in minjunkim-labs/repo-baseline#401 (2026-12-10); if it changes, the 30-minute silence rule still
-# fails the app, so match the new wording only when waiting that long hurts. The full sentence, not the bare phrase:
-# the bot's own summary of a PR may quote "daily quota limit".
-GEMINI_QUOTA = re.compile(r"you have reached your daily quota limit", re.I)
-
-
-def gemini_quota_on(head, comments):
-    """{"gemini"} when its bot posted the daily quota warning CROSS_WAIT or less after a gemini marker on head, else set().
-    The warning names no commit, so only its time ties it to the ask; one posted before the ask does not count."""
-    bot = CROSS_APPS["gemini"][2]
-    warned = [parse_time(c.get("created_at")) for c in comments
-              if (c.get("user") or {}).get("login") == bot and GEMINI_QUOTA.search(c.get("body") or "")]
-    asked = (parse_time(c.get("created_at")) for app, c in cross_marks_on(head, comments) if app == "gemini")
-    return {"gemini"} if any(a and w and a <= w <= a + CROSS_WAIT for a in asked for w in warned) else set()
-
-
-def cross_said_failed(head, comments):
-    """The apps that said they failed on head: a failed state comment, or Gemini's daily quota warning."""
-    return set(state_comment_apps(head, comments, "failed")) | gemini_quota_on(head, comments)
-
-
-def cross_failed_on(head, comments, reviews, now=None, pr_marks=None):
-    """The apps that failed on head and gave no review of it: a state comment says so (e.g. a usage limit), Gemini's
-    daily quota warning came within CROSS_WAIT after its ask (gemini_quota_on), or the app
-    was asked CROSS_WAIT or more ago and did not answer within CROSS_WAIT of the ask (missing, blocked or stuck
-    running; an answer with no readable time is not in time). Once a later app in priority has a marker on the PR
-    (pr_marks: [(app, comment)] of every head of the PR; head's own markers when not given), such a silent app stays
-    failed even if it answers late, and a Gemini that got the quota warning stays failed whenever it answers. Any
-    other answer in time is never overridden by a later marker.
-    POLICY §3: the next app in priority may be asked and a failed one is not counted."""
-    now = now or datetime.now(timezone.utc)
-    marks, answered = cross_marks_on(head, comments), cross_answer_times(head, comments, reviews)
-
-    def silent(app, asked):
-        return asked is not None and now - asked >= CROSS_WAIT and (answered.get(app) is None or answered[app] > asked + CROSS_WAIT)
-    silent = {app for app, c in marks if silent(app, parse_time(c.get("created_at")))}
-    order = list(CROSS_APPS)
-    quota = gemini_quota_on(head, comments)
-    passed = {app for app in silent | quota if any(order.index(o) > order.index(app) for o, _ in (pr_marks or marks))}
-    said = set(state_comment_apps(head, comments, "failed")) | quota
-    return ((said | silent) - cross_heard_on(head, comments, reviews)) | passed
-
-
-def cross_pr_heads(head, shas, comments):
-    """head, then the earlier heads of the PR that a `cross-review` marker names. shas: the PR's commits. A marker
-    naming any other sha (a foreign one, or a head a force-push dropped) is ignored."""
-    named = (mark[1] for c in comments for mark in CROSS_MARK.finditer(c.get("body") or ""))
-    return [head] + [sha for sha in dict.fromkeys(named) if sha != head and sha in shas]
-
-
-def cross_earlier(heads, pr_marks, shas, comments, reviews, now=None):
-    """[(app, sha, comment id, state)] of the markers on earlier heads of the PR: cross_failed_on, plus a failed state
-    comment updated after the ask on any commit of the PR.
-    state: 완료, 실패 (the app said so, on that head or, after the ask, on another commit of the PR: a push before the
-    app ran), 무응답 (no answer within CROSS_WAIT of the ask, and none at all or a later app in priority has a marker on
-    the PR), 대기 (asked less than CROSS_WAIT ago, no answer yet). heads: cross_pr_heads; pr_marks: their markers."""
-    failures = [(app, parse_time(c.get("updated_at") or c.get("created_at")))
-                for sha in shas for app, c in state_comments(sha, comments, "failed")]
-    found = []
-    for sha in heads[1:]:
-        gone, heard = cross_failed_on(sha, comments, reviews, now, pr_marks), cross_heard_on(sha, comments, reviews)
-        said = cross_said_failed(sha, comments)
-        for app, c in cross_marks_on(sha, comments):
-            asked = parse_time(c.get("created_at"))
-            later = asked is not None and any(a == app and at is not None and at >= asked for a, at in failures)
-            found.append((app, sha, c.get("id"), ("실패" if app in said or later else "무응답") if app in gone
-                          else "완료" if app in heard else "실패" if later else "대기"))
-    return found
-
-
-def cross_counted(head, shas, comments, reviews, now=None):
-    """({app: what shows it}, failed apps, cross_earlier): POLICY §3 counts one cross-family review app per PR.
-
-    An app counts when it was asked or heard on head, or asked on an earlier head of the PR and not failed there
-    (finished, or still within CROSS_WAIT): the commits after it are the owner's diff, so it is not asked again.
-    A failed app is not counted, and is skipped on every head of the PR unless it also counts."""
-    now = now or datetime.now(timezone.utc)  # one clock for this head and the earlier ones
-    heads = cross_pr_heads(head, shas, comments)
-    pr_marks = [m for sha in heads for m in cross_marks_on(sha, comments)]
-    failed = cross_failed_on(head, comments, reviews, now, pr_marks)
-    counted = {app: how for app, how in cross_reviews_on(head, comments, reviews).items() if app not in failed}
-    earlier = cross_earlier(heads, pr_marks, shas, comments, reviews, now)
-    for app, sha, cid, state in earlier:
-        if state in ("완료", "대기"):
-            counted.setdefault(app, f"앞 head {sha[:7]}의 표시 댓글 {cid}")
-        else:
-            failed.add(app)
-    return counted, failed - set(counted), earlier
-
-
-def cross_reviews_on(head, comments, reviews):
-    """{app: what shows it} of the cross-family review apps asked or heard on head: a `cross-review` marker naming
-    head, an app bot's review of head, or a state comment that finished head (state_comment_apps). Trigger
-    lines without a marker do not count (triggers go only through it)."""
-    found = {}
-    for app, c in cross_marks_on(head, comments):
-        found.setdefault(app, f"표시 댓글 {c.get('id')}")
-    for app, r in cross_bot_reviews(head, reviews):
-        found.setdefault(app, f"리뷰 {r.get('id')}")
-    for app, shown in state_comment_apps(head, comments, "completed").items():
-        found.setdefault(app, shown)
-    return found
-
-
-def cmd_cross_review(args):
-    """POLICY §3: post the one cross-family review trigger of a hard PR, on its head, for the app the PR's session chose.
-    It does not pick the app: it refuses any app but the first in CROSS_APPS priority whose family is not an
-    implementer's and that has not failed on the PR, and refuses any app once one counts on the PR (cross_counted)."""
-    family, trigger, _, efforts = CROSS_APPS[args.app]
-    effort = (args.effort or "").lower()
-    if effort and effort == CROSS_TOP_EFFORT.get(args.app):
-        print(f"cross-review: 달지 않는다: {effort}는 {args.app}의 최상위 effort다(POLICY §3)", file=sys.stderr)
-        return 1
-    if effort and effort not in efforts:
-        print(f"cross-review: 달지 않는다: {args.app}는 "
-              + (f"effort로 {'·'.join(efforts)}만 받는다" if efforts else "effort를 고를 수 없다"), file=sys.stderr)
-        return 1
-    why = " ".join(args.why.split())
-    if not why or "--" in why or ">" in why:  # the reason goes inside an HTML comment that CROSS_MARK ends at ">"
-        print("cross-review: --why는 `--`·`>`가 없는 빈칸 아닌 한 줄이다", file=sys.stderr)
-        return 2
-    try:
-        repo, number = pr_target(args.pr, args.remote)
-        login = gh_api("user")["login"]  # fails when gh is not logged in
-        snap, report = checked_preflight(repo, number, args.remote)
-        head = report["head"]
-        pr = snap.pr  # preflight's last read
-        body = pr.get("body") or ""
-        fields = review_fields(body)
-        grade = pr_grade(report, fields)
-        commits = snap.commits()
-        families = implementation_families(commits, section(body.encode("utf-8"), "Review"))
-        comments, reviews = pages(f"repos/{repo}/issues/{number}/comments"), pages(f"repos/{repo}/pulls/{number}/reviews")
-        found, failed, _ = cross_counted(head, {c["sha"] for c in commits}, comments, reviews)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
-        print(f"cross-review: 실행 실패: {error}", file=sys.stderr)
-        return 2
-    if grade not in FULL_REVIEW:
-        print(f"cross-review: 달지 않는다: {grade} 등급이다. 다른 모델 패밀리 리뷰는 일반·어려움 PR만 한다(POLICY §3)", file=sys.stderr)
-        return 1
-    if None in families:
-        print("cross-review: 달지 않는다: 구현자 패밀리를 알 수 없다(봇이나 Cursor·Grok Build 커밋에 모델 표시가 없다). "
-              "「다른 회사 모델 리뷰 없음: 구현자 패밀리를 알 수 없다」를 적는다", file=sys.stderr)
-        return 1
-    # A commit with no model sign is unknown, not a person's: an agent that adds no trailer (or only "Claude <...>")
-    # would otherwise drop out of the implementers in a PR where other commits name a model.
-    unsigned = sum(1 for f in families if not f)
-    if bool(unsigned) != (args.implementer == "human"):
-        print("cross-review: 달지 않는다: " + ("모든 커밋에 모델 표시가 있어 --implementer human을 받지 않는다" if not unsigned else
-              f"구현자 패밀리를 알 수 없다(커밋 {unsigned}개의 trailer에 모델 이름이나 세션 링크가 없다). 그 커밋을 모두 사람이 "
-              "썼으면 --implementer human을 준다. 아니면 「다른 회사 모델 리뷰 없음: 구현자 패밀리를 알 수 없다」를 적는다"),
-              file=sys.stderr)
-        return 1
-    implementers = sorted(set().union(*families)) + (["human"] if unsigned else [])
-    if family in implementers:
-        print(f"cross-review: 달지 않는다: {args.app}의 패밀리({family})가 구현자 패밀리({', '.join(implementers)})와 같다(POLICY §3)",
-              file=sys.stderr)
-        return 1
-    if args.app == "cursor" and pr["user"]["login"] != login:
-        print(f"cross-review: 달지 않는다: Bugbot은 PR 작성자가 트리거를 다는 gh 계정({login})일 때만 부른다(작성자 {pr['user']['login']})",
-              file=sys.stderr)
-        return 1
-    # 일반: only a review of the last head counts (ordinary_problems), so a new head may ask the same app again (max 3 rounds)
-    # or fall back if it failed on head. Claude's state comment is written by github-actions[bot], so 일반 skips claude.
-    shas = {c["sha"] for c in commits}
-    heads = cross_pr_heads(head, shas, comments)
-    pr_marks = [m for sha in heads for m in cross_marks_on(sha, comments)]
-    head_failed = cross_failed_on(head, comments, reviews, pr_marks=pr_marks)
-    head_active = {app: how for app, how in cross_reviews_on(head, comments, reviews).items()
-                   if app not in head_failed and (grade != "일반" or app != "claude")}
-    if found and (grade != "일반" or head_active):
-        print("cross-review: 달지 않는다: 이 PR에 이미 다른 모델 패밀리 리뷰가 있다(PR마다 앱 하나. 앞 head에서 끝났거나 "
-              "기다리는 앱도 센다. 뒤 커밋은 소유자가 diff로 본다): " + ", ".join(f"{app}({how})" for app, how in sorted(found.items())))
-        return 0
-    skip = (failed | head_failed | {"claude"}) if grade == "일반" else failed
-    order = [app for app, (f, _, _, _) in CROSS_APPS.items() if f not in implementers and app not in skip]
-    if not order:
-        print("cross-review: 달지 않는다: 네 앱이 모두 안 된다(구현자 패밀리 " + ", ".join(implementers) + (
-              "를 건너뛰었고, 실패한 앱: " + ", ".join(sorted(failed | head_failed)) if (failed | head_failed) else "를 건너뛰었다") + "). "
-              "「다른 회사 모델 리뷰 없음: <이유>」를 적는다", file=sys.stderr)
-        return 1
-    if args.app != order[0]:
-        print(f"cross-review: 달지 않는다: 우선순위상 이 PR의 앱은 {order[0]}이다(순서 {' → '.join(CROSS_APPS)}, "
-              "구현자 패밀리와 이 PR에서 실패한 앱은 건너뛴다, POLICY §3)", file=sys.stderr)
-        return 1
-    if grade == "일반" and sum(1 for sha in heads for app, _ in cross_marks_on(sha, comments) if app == args.app) >= 3:
-        print(f"cross-review: 달지 않는다: 일반 PR에서 같은 앱({args.app})은 최대 3라운드까지만 다시 부른다(POLICY §3)", file=sys.stderr)
-        return 1
-    marker = (f"<!-- baseline:cross-review head={head} app={args.app} effort={effort or '-'} "
-              f"implementers={','.join(implementers)} why={json.dumps(why, ensure_ascii=False)} -->")
-    body = f"{trigger}\n\n{marker}"
-    if args.dry_run:
-        print(f"cross-review: --dry-run이라 달지 않는다. 달 댓글:\n{body}")
-        return 0
-    try:
-        if snap.moved(head_only=True):
-            raise OSError("실행 중에 head가 바뀌었다. 다시 실행한다")
-        posted = github_post(f"repos/{repo}/issues/{number}/comments", {"body": body})
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-        print(f"cross-review: 실행 실패: {error}", file=sys.stderr)
-        return 2
-    print(f"cross-review: {args.app}(`{trigger}`)를 head {head}에 요청했다(댓글 {posted.get('id')})")
-    return 0
-
-
-def cmd_bot_review(args):
-    """POLICY §3: ask the review bot once on a hard PR with the one comment line `@coderabbitai review`. It refuses a PR
-    that is not hard, and posts nothing when the PR already has a request by OWNER, MEMBER or COLLABORATOR: the bot is
-    asked once per PR, not again from round 2 (a request by anyone else does not count, so nobody can block it)."""
-    try:
-        repo, number = pr_target(args.pr, args.remote)
-        snap, report = checked_preflight(repo, number, args.remote)
-        fields = review_fields(snap.pr.get("body") or "")
-        grade = pr_grade(report, fields)
-        asked = [c.get("id") for c in pages(f"repos/{repo}/issues/{number}/comments")
-                 if c.get("author_association") in ("OWNER", "MEMBER", "COLLABORATOR") and BOT_REQUEST.search(c.get("body") or "")]
-        # A checkbox request leaves no comment: a bot run on this head is the request (review-status reads it the same way).
-        ran = any(state in BOT_RAN for _, state, _ in bot_review_runs(repo, report["head"]))
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
-        print(f"bot-review: 실행 실패: {error}", file=sys.stderr)
-        return 2
-    if grade not in FULL_REVIEW:
-        print(f"bot-review: 달지 않는다: {grade} 등급이다. 리뷰 봇은 일반·어려움 PR만 요청한다(POLICY §3)", file=sys.stderr)
-        return 1
-    if asked:
-        print(f"bot-review: 달지 않는다: 이 PR에 이미 요청이 있다(댓글 {asked[0]}). 리뷰 봇은 PR마다 한 번만 요청한다(POLICY §3)")
-        return 0
-    if ran:
-        print("bot-review: 달지 않는다: 리뷰 봇이 이 head에서 이미 돌았다(체크박스 요청 등). 리뷰 봇은 PR마다 한 번만 요청한다(POLICY §3)")
-        return 0
-    try:
-        if snap.moved(head_only=True):
-            raise OSError("실행 중에 head가 바뀌었다. 다시 실행한다")
-        posted = github_post(f"repos/{repo}/issues/{number}/comments", {"body": "@coderabbitai review"})
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-        print(f"bot-review: 실행 실패: {error}", file=sys.stderr)
-        return 2
-    print(f"bot-review: head {report['head']}에 `@coderabbitai review`를 달았다(댓글 {posted.get('id')})")
-    return 0
 
 
 def body_problems(body, report):
@@ -4014,7 +3523,7 @@ def body_problems(body, report):
 
 
 def late_external_reviews(repo, number, pr, reviews, comments=None):
-    """Easy PRs: who reviewed after the report (the last body edit by a person) without a judged thread. pr: PR_QUERY's node.
+    """자동 병합 PRs with a report: who reviewed after it (the last body edit by a person) without a judged thread. pr: PR_QUERY's node.
 
     enqueue and review-status share it, so both give the same verdict (#286)."""
     threads = pr["reviewThreads"]["nodes"]
@@ -4024,19 +3533,17 @@ def late_external_reviews(repo, number, pr, reviews, comments=None):
     return external_reviews(repo, number, max(edits, default=pr["createdAt"]), reviews, settled, comments)
 
 
-def enqueue_problems(repo, number, sha, remote, notes=None):
-    """(PR node id, reasons not to queue). The checks POLICY §5 lists, all recomputed now.
-
-    notes: a list that gets what does not stop the queue but the session should know (a bot review still running)."""
+def enqueue_problems(repo, number, sha, remote):
+    """(PR node id, reasons not to queue). The checks POLICY §5 lists, all recomputed now."""
     first = gh_api(f"repos/{repo}/pulls/{number}")  # the cheap refusals first: they need no grading
     written = review_fields(first.get("body") or "")
-    # Not when the reviewed head is sha on an easy body: grading decides if the docs-only hint below applies.
-    hinted = written["등급"] == "쉬움" and written["리뷰한 head"] == sha
+    # Not when the reviewed head is sha on a 자동 병합 body: grading decides if the docs-only hint below applies.
+    hinted = written["등급"] == AUTO and written["리뷰한 head"] == sha
     early = [] if first["head"]["sha"] == sha or hinted else [f"head가 {sha}가 아니라 {first['head']['sha']}다"]
     if (first["head"].get("repo") or {}).get("full_name") != first["base"]["repo"]["full_name"]:
         early.append("fork PR이다")
-    if written["등급"] == "어려움":
-        early.append("어려움 등급이다(소유자가 GitHub 화면에서 넣는다)")
+    if written["등급"] == OWNER:
+        early.append("소유자 병합 등급이다(소유자가 GitHub 화면에서 넣는다)")
     if early:
         return None, early
     snap = PRSnapshot(repo, number, first)
@@ -4050,26 +3557,27 @@ def enqueue_problems(repo, number, sha, remote, notes=None):
     problems = [] if report["head"] == sha else [f"head가 {sha}가 아니라 {report['head']}다"]
     if report["fork"]:
         problems.append("fork PR이다")
-    agents = (snap.read(snap.base, "AGENTS.md") or b"").decode("utf-8", "replace").splitlines()
-    if not any(line.startswith(STANDING) and STANDING_COMMAND in line for line in agents):
+    if not standing_on(snap.read(snap.base, "AGENTS.md")):
         problems.append("base의 AGENTS.md에 상시 지시 줄이 없다")
     problems += account_problems(repo, report, snap.commits())
     fields = review_fields(pr["body"] or "")
     if fields["등급"] is not None and fields["등급"] not in GRADES:
         problems.append(f"「등급」이 {'·'.join(GRADES)} 중 하나가 아니다")
-    grade = pr_grade(report, fields)
-    if grade == "어려움":
-        problems.append("어려움 등급이다(소유자가 GitHub 화면에서 넣는다)")
-    if grade == "쉬움" and fields["등급"] is None:
+    kind = pr_kind(report, fields)
+    if kind == "owner":
+        problems.append("소유자 병합 등급이다(소유자가 GitHub 화면에서 넣는다)")
+    if kind == "light" and fields["등급"] is None:
         problems.append("리뷰 보고에 「등급」이 없다" + HAND_WRITTEN)
-    if grade == "쉬움" and fields["리뷰한 head"] != sha:
-        # POLICY §5: only docs changed after the reviewed head, so the easy PR counts as reviewed at sha (the head).
+    if kind == "light" and fields["리뷰한 head"] != sha:
+        # POLICY §5: only docs changed after the reviewed head, so the PR counts as reviewed at sha (the head).
         why = docs_after_review(snap, fields["리뷰한 head"]) if report["head"] == sha else "head가 다르다"
         if why:
             problems.append(f"리뷰 보고의 「리뷰한 head」가 {sha}가 아니다({why})" + HAND_WRITTEN)
-    elif grade == "쉬움" and report["head"] != sha and docs_after_review(snap, sha) is None:
+    elif kind == "light" and report["head"] != sha and docs_after_review(snap, sha) is None:
         problems.append(f"리뷰한 head 뒤 커밋이 문서만 바꿨다. 지금 head {report['head']}로 다시 부른다(POLICY §5)")
-    if findings_block(pr["body"] or "", required=grade == "쉬움")[0]:
+    if kind == "code":
+        problems += auto_code_problems(snap, fields, pr["body"] or "")
+    elif findings_block(pr["body"] or "", required=kind == "light")[0]:
         problems.append("리뷰 보고의 「남은 지적」이 「없음」 한 줄이 아니고 P2뿐인 목록도 아니다")
     threads = pr["reviewThreads"]
     open_threads = sum(1 for t in threads["nodes"] if not t["isResolved"]) + threads["totalCount"] - len(threads["nodes"])
@@ -4079,19 +3587,12 @@ def enqueue_problems(repo, number, sha, remote, notes=None):
             f"(스레드 첫 댓글 id: {', '.join(ids)}). 지적마다 수용·거절·범위 밖 이슈 중 하나로 판정해 "
             f"`review-report <PR> --file <git rev-parse --git-path baseline-review.md가 출력한 경로> --thread {ids[0]}=<판정>`으로 답하고 해결한다. 자세한 목록은 `review-status <PR>`" if ids else ""))
     problems += body_problems(pr["body"], report)
-    checks = sha_checks(repo, report["head"])
-    problems += ci_problems(repo, report["head"], required_checks(repo, report["base_branch"]), checks)
-    if notes is not None:
-        notes += [f"CodeRabbit이 아직 리뷰 중이다({name}). 기다리지 않는다. 뒤에 달리는 지적은 `review-status <PR>`로 보고 판정한다"
-                  for name, state, _ in bot_review_runs(repo, report["head"], checks) if state == "진행 중"]
+    problems += ci_problems(repo, report["head"], required_checks(repo, report["base_branch"]))
     reviews = pages(f"repos/{repo}/pulls/{number}/reviews")
     blocked = changes_requested(reviews)
     if blocked:
         problems.append("변경 요청: " + ", ".join(blocked))
-    if grade == "일반":
-        problems += [f"일반 등급: {why}(소유자가 GitHub 화면에서 넣는다)" for why in ordinary_problems(
-            snap, fields, pr["body"] or "", snap.commits(), reviews, pages(f"repos/{repo}/issues/{number}/comments"))]
-    if grade in ("쉬움", "일반"):  # docs PRs have no reviewer to judge bot comments: CI only (POLICY §3)
+    if kind in ("light", "code"):  # docs PRs have no reviewer to judge bot comments: CI only (POLICY §3)
         late = late_external_reviews(repo, number, pr, reviews)
         if late:
             problems.append("리뷰 보고 뒤의 판정하지 않은 외부 리뷰: " + ", ".join(late))
@@ -4100,17 +3601,15 @@ def enqueue_problems(repo, number, sha, remote, notes=None):
 
 def enqueue_now(repo, number, sha, remote):
     """(exit code, lines to print): the checks of POLICY §5, then the queue entry. Needs GraphQL."""
-    notes = []
-    node, problems = enqueue_problems(repo, number, sha, remote, notes)
-    heard = [f"enqueue: 알림: {note}" for note in notes]
+    node, problems = enqueue_problems(repo, number, sha, remote)
     if problems:
         return 1, [f"enqueue: 넣지 않는다: {problem if problem.isprintable() else json.dumps(problem)}"
-                   for problem in problems] + heard
+                   for problem in problems]
     # GitHub starts no workflow for an event made with the workflow's own GITHUB_TOKEN, so a queue entry made with it
     # never gets its `merge_group` run and drops out at the check timeout. The enqueue workflow passes a GitHub App
     # token here for this one call; every other call (and the answer comment) stays the Actions bot's.
     gh_graphql(ENQUEUE, token=os.environ.get("BASELINE_QUEUE_TOKEN") or None, id=node, sha=sha)
-    return 0, [f"enqueue: {repo}#{number}을 {sha}로 머지 큐에 넣었다"] + heard
+    return 0, [f"enqueue: {repo}#{number}을 {sha}로 머지 큐에 넣었다"]
 
 
 def github_post(path, body):
@@ -4196,7 +3695,8 @@ def cmd_enqueue_comment(args):
         github_post(f"repos/{repo}/issues/{number}/comments",
                     {"body": ENQUEUE_MARK.format(id=comment["id"], result=result) + "\n" + "\n".join(lines)})
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        print(f"enqueue-comment: 답 댓글을 쓰지 못했다: {error}", file=sys.stderr)
+        why = (getattr(error, "stderr", None) or "").strip()  # gh's own message: the HTTP status and the reason
+        print(f"enqueue-comment: 답 댓글을 쓰지 못했다: {error} {why}".rstrip(), file=sys.stderr)
         return 2
     return code
 
@@ -4320,7 +3820,7 @@ def review_parts(body):
 
 
 def fold_review(text):
-    """The report text as 「등급」, every other field inside REVIEW_FOLD in the order written, then 「남은 지적」 last.
+    """The report text as 「등급」, the unshown fields inside REVIEW_FOLD in the order written, 「버린 지적」, then 「남은 지적」 last.
     Last, because an older findings_block reads any line after the findings that is not a field as a finding.
     Fields are found on stripped lines, as section() reads them. GitHub renders markdown inside `<details>` only with a
     blank line after the summary line and before `</details>`."""
@@ -4342,11 +3842,10 @@ def fold_review(text):
             out += block
         return "\n".join(out).strip("\n")
     def kind(block):
-        return next((name for name in ("등급:", "남은 지적:") if block[0].strip().startswith(name)), None)
+        return next((name for name in SHOWN_FIELDS if block[0].strip().startswith(name)), None)
     folded = join([b for b in blocks if kind(b) is None])
-    parts = [join([b for b in blocks if kind(b) == "등급:"]),
-             f"{REVIEW_FOLD[0]}\n\n{folded}\n\n{REVIEW_FOLD[1]}" if folded else "",
-             join([b for b in blocks if kind(b) == "남은 지적:"])]
+    parts = [join([b for b in blocks if kind(b) == name]) for name in SHOWN_FIELDS]
+    parts.insert(1, f"{REVIEW_FOLD[0]}\n\n{folded}\n\n{REVIEW_FOLD[1]}" if folded else "")
     return "\n\n".join(part for part in parts if part)
 
 
@@ -4383,7 +3882,7 @@ def excepted(commits, written):
 
 
 def docs_after_review(snap, reported):
-    """POLICY §5: None when every file the commits after an easy PR's reviewed head touch grades as 문서, or the PR's own
+    """POLICY §5: None when every file the commits after a light PR's reviewed head touch is a doc, or the PR's own
     change is the same as at the reviewed head (PRSnapshot.same_change), else why not.
 
     Grade inputs come from base, as in preflight. Any doubt (not an ancestor, a cut list, a failed read) asks for a review."""
@@ -4440,25 +3939,30 @@ def owner_decision(text):
     return "\n".join(lines), moved
 
 
-def exception_problems(snap, text, given, grade):
+def exception_problems(snap, text, given, kind):
     """(why `review-report --exception` cannot add these lines to the report text, {full SHA: reason} to write).
 
-    given: {SHA as typed: reason}. grade: the higher of the diff's grade and the report's, as review-status reads it."""
-    if grade not in FULL_REVIEW:
-        return ["재리뷰 예외는 어려움 PR만 쓴다. 쉬움 PR은 리뷰한 head 뒤 변경이 문서뿐이면 도구가 리뷰한 것으로 보고, "
-                "아니면 새 head를 다시 리뷰받는다(POLICY §5)"], {}
-    reported = review_fields("## Review\n" + text)["리뷰한 head"]
-    commits, why = snap.compare(reported)
-    if why:
-        return [why], {}
-    if snap.same_change(reported):
+    given: {SHA as typed: reason}. kind: pr_kind's, as review-status reads it."""
+    if kind != "owner":
+        return ["재리뷰 예외는 소유자 병합 PR만 쓴다. 자동 병합 PR은 새 head를 다시 리뷰한다(POLICY §5)"], {}
+    fields = review_fields("## Review\n" + text)
+    reported, security = fields["리뷰한 head"], SECURITY_RE.fullmatch(fields["보안 리뷰"] or "")
+    seen = {reported} | ({security[1]} if security else set())  # the lines cover the commits after either review
+    commits = []
+    for start in sorted(seen - {snap.head}, key=lambda sha: sha != reported) or [reported]:
+        later, why = snap.compare(start)
+        if why:
+            return [why if start == reported else f"「보안 리뷰」가 본 {start[:7]} 뒤의 커밋을 확인하지 못했다. 지금 head로 보안 리뷰를 다시 한다"], {}
+        if not snap.same_change(start):
+            commits += [sha for sha in later if sha not in commits]
+    if not commits:
         return ["리뷰한 head 뒤 PR 자신의 변경(diff 줄)이 같아 재리뷰 예외가 필요 없다. review-status가 지금 head를 리뷰한 것으로 본다"], {}
     problems, resolved = [], {}
     for typed, reason in given.items():
         hits = [sha for sha in commits if sha.startswith(typed)]
         if len(hits) != 1:
-            problems.append(f"--exception {typed}는 리뷰한 head 뒤 커밋이 아니다" if not hits else
-                            f"--exception {typed}가 리뷰한 head 뒤 커밋 {len(hits)}개와 겹친다. 더 긴 SHA를 준다")
+            problems.append(f"--exception {typed}는 리뷰나 보안 리뷰가 본 head 뒤 커밋이 아니다" if not hits else
+                            f"--exception {typed}가 리뷰나 보안 리뷰가 본 head 뒤 커밋 {len(hits)}개와 겹친다. 더 긴 SHA를 준다")
         elif hits[0] in resolved:
             problems.append(f"--exception으로 커밋 {hits[0][:7]}를 두 번 줬다")
         else:
@@ -4466,7 +3970,7 @@ def exception_problems(snap, text, given, grade):
     written = excepted(commits, exception_reasons(section(("## Review\n" + text).encode("utf-8"), "Review")))
     missing = [sha[:7] for sha in commits if sha not in resolved and sha not in written]
     if missing:
-        problems.append("리뷰한 head 뒤 커밋마다 까닭이 있어야 한다. 빠진 커밋: " + ", ".join(missing))
+        problems.append("리뷰나 보안 리뷰가 본 head 뒤 커밋마다 까닭이 있어야 한다. 빠진 커밋: " + ", ".join(missing))
     return problems, resolved
 
 
@@ -4520,11 +4024,11 @@ def cmd_review_report(args):
             _, report, _, _ = review_parts(snap.pr.get("body") or "")
             text = "\n\n".join(report)
             fields = review_fields("## Review\n" + text)
-            grade = pr_grade(checked, fields)
-            problems, resolved = exception_problems(snap, text, given, grade) if given else ([], {})
+            kind = pr_kind(checked, fields)
+            problems, resolved = exception_problems(snap, text, given, kind) if given else ([], {})
             if args.owner_decision:
                 text, moved = owner_decision(text)
-                problems += (["소유자 판단은 어려움 PR만 쓴다(쉬움·문서 PR은 소유자가 diff를 읽지 않는다, POLICY §3)"] if grade not in FULL_REVIEW
+                problems += (["소유자 판단은 소유자 병합 PR만 쓴다(자동 병합 PR은 소유자가 diff를 읽지 않는다, POLICY §3)"] if kind != "owner"
                              else [] if moved else ["「남은 지적」에 소유자 판단으로 옮길 `- [Spec|Standards] P1:` 항목이 없다"])
             problems += [] if problems else report_problems(text, fields["리뷰한 head"])
             text = "\n".join(line for line in text.split("\n")  # a rerun replaces the line of that commit, not repeats it
@@ -6327,7 +5831,7 @@ def main(argv=None):
     preflight_parser.add_argument("pr", help="PR URL 또는 번호")
     preflight_parser.add_argument("--remote", default="origin", help="base 저장소의 remote(번호만 줄 때)")
     preflight_parser.add_argument("--json", action="store_true", help="JSON 한 개로 출력한다")
-    enqueue_parser = sub.add_parser("enqueue", help="문서·쉬움·일반 PR을 다시 확인하고 머지 큐에 넣는다(클라우드는 enqueue workflow에 댓글로 요청한다)")
+    enqueue_parser = sub.add_parser("enqueue", help="자동 병합 PR을 다시 확인하고 머지 큐에 넣는다(클라우드는 enqueue workflow에 댓글로 요청한다)")
     enqueue_parser.add_argument("pr", help="PR URL 또는 번호")
     enqueue_parser.add_argument("sha", help="리뷰한 head(40자 SHA)")
     enqueue_parser.add_argument("--remote", default="origin", help="base 저장소의 remote(번호만 줄 때)")
@@ -6337,10 +5841,10 @@ def main(argv=None):
     report_parser.add_argument("--file", help="Review 칸의 줄(「리뷰한 head:」「등급:」「남은 지적:」 등). -면 stdin에서 읽는다. "
                                "에이전트는 `git rev-parse --git-path baseline-review.md`가 가리키는 파일을 준다(POLICY §5)")
     report_parser.add_argument("--exception", action="append", default=[], metavar="SHA=까닭",
-                               help="어려움 PR의 리뷰한 head 뒤 커밋과 다시 리뷰하지 않는 까닭(POLICY §5, 여러 번). "
-                                    "리뷰어가 쓴 칸은 두고 `재리뷰 예외:` 줄만 더한다. --file과 함께 쓰지 않는다")
+                               help="소유자 병합 PR의 리뷰한 head나 보안 리뷰가 본 head 뒤 커밋과 다시 리뷰하지 않는 까닭(POLICY §5, 여러 번). "
+                                    "이미 쓴 칸은 두고 `재리뷰 예외:` 줄만 더한다. --file과 함께 쓰지 않는다")
     report_parser.add_argument("--owner-decision", action="store_true",
-                               help="어려움 PR만: 리뷰어가 쓴 칸은 두고 「남은 지적」의 `[Spec|Standards] P1:` 항목을 모두 "
+                               help="소유자 병합 PR만: 이미 쓴 칸은 두고 「남은 지적」의 `[Spec|Standards] P1:` 항목을 모두 "
                                     "`[소유자 판단] P1:`로 바꾼다(POLICY §3, 라운드 상한 뒤). --file과 함께 쓰지 않는다")
     report_parser.add_argument("--thread", action="append", default=[], metavar="ID=판정",
                                help="판정한 리뷰 스레드 댓글 id와 답글(여러 번)")
@@ -6349,20 +5853,7 @@ def main(argv=None):
     unlabel_parser.add_argument("number", help="Issue·PR 번호 또는 URL")
     unlabel_parser.add_argument("label", help="뗄 라벨")
     unlabel_parser.add_argument("--remote", default="origin", help="base 저장소의 remote(번호만 줄 때)")
-    cross_parser = sub.add_parser("cross-review", help="어려움 PR head에 고른 다른 모델 패밀리 리뷰 앱의 트리거 댓글 하나를 단다(규칙만 검사한다)")
-    cross_parser.add_argument("pr", help="PR URL 또는 번호")
-    cross_parser.add_argument("--app", required=True, choices=tuple(CROSS_APPS), help="PR을 연 세션이 POLICY §3대로 고른 앱")
-    cross_parser.add_argument("--effort", help="앱이 effort를 받을 때만(cursor: 층 표의 높음은 default, 보통은 low). "
-                              "표시 댓글에 적힐 뿐 앱의 effort를 바꾸지 않으니 앱 설정의 값과 같게 준다")
-    cross_parser.add_argument("--implementer", choices=("human",), help="모델 표시가 없는 커밋이 있을 때만: 그 커밋을 모두 사람이 썼다. "
-                              "표시에 implementers=...human이 적힌다")
-    cross_parser.add_argument("--why", required=True, help="고른 까닭 한 줄(표시 댓글에 남는다)")
-    cross_parser.add_argument("--dry-run", action="store_true", help="검사만 하고 달 댓글을 출력한다")
-    cross_parser.add_argument("--remote", default="origin", help="base 저장소의 remote(번호만 줄 때)")
-    bot_parser = sub.add_parser("bot-review", help="어려움 PR에 리뷰 봇 요청 댓글 `@coderabbitai review`를 PR마다 한 번 단다")
-    bot_parser.add_argument("pr", help="PR URL 또는 번호")
-    bot_parser.add_argument("--remote", default="origin", help="base 저장소의 remote(번호만 줄 때)")
-    status_parser = sub.add_parser("review-status", help="PR의 CodeRabbit check, 열린 리뷰 스레드, Review 칸의 head를 한 번에 보여 준다(읽기만 한다)")
+    status_parser = sub.add_parser("review-status", help="PR의 필수 CI, 열린 리뷰 스레드, Review 칸을 한 번에 보여 준다(읽기만 한다)")
     status_parser.add_argument("pr", help="PR URL 또는 번호")
     status_parser.add_argument("--remote", default="origin", help="base 저장소의 remote(번호만 줄 때)")
     bump_parser = sub.add_parser("skills-bump", help="스킬 출처마다 7일 지난 새 판으로 사본을 바꾼다(repo-baseline 전용)")
@@ -6372,7 +5863,7 @@ def main(argv=None):
                    ).add_argument("action", choices=("plan", "apply"))
     args = parser.parse_args(argv)
     return {"init": cmd_init, "migrate": cmd_migrate, "check": cmd_check, "run": cmd_run, "budget": cmd_budget, "upgrade": cmd_upgrade, "fix-settings": cmd_fix_settings,
-            "review-preflight": cmd_review_preflight, "enqueue": cmd_enqueue, "enqueue-comment": cmd_enqueue_comment, "review-report": cmd_review_report, "unlabel": cmd_unlabel, "review-status": cmd_review_status, "cross-review": cmd_cross_review, "bot-review": cmd_bot_review,
+            "review-preflight": cmd_review_preflight, "enqueue": cmd_enqueue, "enqueue-comment": cmd_enqueue_comment, "review-report": cmd_review_report, "unlabel": cmd_unlabel, "review-status": cmd_review_status,
             "skills-bump": cmd_skills_bump, "doctor": cmd_doctor, "github": cmd_github}[args.command](args)
 
 

@@ -39,7 +39,7 @@ jobs:
     permissions:
       actions: read          # list merge_group runs and their jobs
       checks: read           # read the failed jobs' annotations (the error lines that say why)
-      pull-requests: write   # the PR comment (the Issues write permission would work too; this one is enough)
+      pull-requests: write   # the PR comment (the Issues write permission alone failed on a PR, see enqueue.yml; this one is enough)
     steps:
       - name: Comment why the PR left the queue
         env:

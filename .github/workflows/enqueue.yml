@@ -37,8 +37,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read        # checkout, file reads and the collaborator permission lookup
-      pull-requests: read   # the queue call itself uses the App token
-      issues: write         # the answer comment
+      pull-requests: write  # the answer comment. With issues: write alone every answer failed (2026-12-15 to 12-24);
+                            # merge-queue-dequeued.yml comments with this one. The queue call itself uses the App token
+      issues: read
       checks: read
       statuses: read
     steps:
