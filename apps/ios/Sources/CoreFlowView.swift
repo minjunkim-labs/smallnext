@@ -321,8 +321,11 @@ struct CoreFlowView: View {
                         .fireflyField()
                     suggestionButton("답 보내기") { try flow.answerGoalQuestion(answerText) }
                         .disabled(answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                } else if criteria != nil, problem == nil {
+                    reportButton(.question, question)
+                } else if let criteria, problem == nil {
                     criteriaReview
+                    // 고친 글이 아니라 AI가 제안한 완료 조건을 보낸다.
+                    reportButton(.completionCriteria, criteria)
                 } else {
                     suggestionStatus(problem, goalStage: true)
                 }
@@ -364,6 +367,7 @@ struct CoreFlowView: View {
                     } else { showingGoals = true }
                 }
                 .accessibilityHint(notice.requestKind == .smaller ? "현재 행동으로 돌아가요. 저장한 행동과 안내를 유지해요." : "목표로 돌아가요. 저장한 목표와 안내를 유지해요.")
+                reportButton(.notice, notice.reason)
             }
             .accessibilityElement(children: .contain)
             .onAppear {
@@ -378,6 +382,7 @@ struct CoreFlowView: View {
                 questionAnswer(question, prompt: "예: 이번 주 안에 내야 해요", asTitle: true)
                 commandButton("돌아가기", prominent: false) { showingGoals = true }
                     .accessibilityHint("목표로 돌아가요. 작성 중인 답은 보존해요.")
+                reportButton(.question, question)
             }
         case .awaitingFirstAction(_, let problem):
             suggestionStatus(problem)
@@ -963,6 +968,7 @@ struct CoreFlowView: View {
                         commandButton("완료", command: barCommand { try flow.complete() })
                         smallerSection(smaller)
                         commandButton("나중에", prominent: false, command: barCommand { try flow.deferAction() })
+                        if case .question(let question) = smaller { reportButton(.question, question) }
                     }
                     .padding(.top, FireflySpacing.command)
                     // 더 작게 연출이 도는 동안 본문 명령도 막대처럼 잠시 누를 수 없다.
@@ -970,6 +976,12 @@ struct CoreFlowView: View {
                 }
             }
         }
+    }
+
+    /// AI가 보낸 글의 `제안 신고`다. 글이 바뀌면 고르던 이유도 처음으로 돌아간다.
+    private func reportButton(_ kind: ReportableSuggestion.Kind, _ text: String) -> some View {
+        let suggestion = ReportableSuggestion(kind: kind, text: text)
+        return SuggestionReportButton(suggestion: suggestion).id(suggestion)
     }
 
     /// 화면 제목이다. 마침표를 붙이지 않는다.
@@ -1033,7 +1045,7 @@ struct CoreFlowView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// `설명·메모` 시트다. 대상 이름(없으면 `설명·메모`)이 제목이고 설명, 자료 링크, 앞서 남긴 결과, 결과 메모 입력과 `남기기`가 있다.
+    /// `설명·메모` 시트다. 대상 이름(없으면 `설명·메모`)이 제목이고 설명, 자료 링크, 앞서 남긴 결과, 결과 메모 입력과 `남기기`, `제안 신고`가 있다.
     /// 입력 초안은 시트 밖 화면 상태라 시트를 닫아도 남고 자동 저장된다.
     private func notesSheet(_ card: ActionCard) -> some View {
         ScrollView {
@@ -1073,6 +1085,7 @@ struct CoreFlowView: View {
                 if storageFailed && draftText != card.draft {
                     commandButton("입력 다시 저장", prominent: false) { }
                 }
+                reportButton(.action, "\(card.task)\n\(card.doneWhen)")
             }
             .padding(FireflySpacing.screenX)
         }

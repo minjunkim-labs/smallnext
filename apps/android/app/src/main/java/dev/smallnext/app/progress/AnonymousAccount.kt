@@ -75,17 +75,17 @@ class AnonymousAccount(
         }
     }
 
-    /** 응답 본문은 읽지 않는다. 취소하면 HTTP 호출을 끝낸다. */
-    private suspend fun Call.awaitStatus(): Int = suspendCancellableCoroutine { continuation ->
-        continuation.invokeOnCancellation { cancel() }
-        enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
-
-            override fun onResponse(call: Call, response: Response) = continuation.resume(response.use { it.code })
-        })
-    }
-
     internal companion object {
         const val TIMEOUT_SECONDS = 40L
     }
+}
+
+/** 응답 본문은 읽지 않는다. 취소하면 HTTP 호출을 끝낸다. */
+internal suspend fun Call.awaitStatus(): Int = suspendCancellableCoroutine { continuation ->
+    continuation.invokeOnCancellation { cancel() }
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
+
+        override fun onResponse(call: Call, response: Response) = continuation.resume(response.use { it.code })
+    })
 }

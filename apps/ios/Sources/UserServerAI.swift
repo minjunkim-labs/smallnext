@@ -52,6 +52,14 @@ struct AnonymousAccount {
     func delete() async throws {
         try await identity.deleteAccount { try await HTTPActionSuggestionProvider.deleteAccount(baseURL: baseURL, token: $0) }
     }
+
+    /// 동의를 철회했으면 보내지 않는다. 토큰을 갱신하는 동안 철회할 수 있어 보내기 직전에 다시 확인한다.
+    func report(_ suggestion: ReportableSuggestion, reason: ReportReason) async throws {
+        guard UserDefaults.standard.bool(forKey: AIConsent.key) else { throw SuggestionFailure.unavailable }
+        let token = try await identity.existingToken()
+        guard UserDefaults.standard.bool(forKey: AIConsent.key) else { throw SuggestionFailure.unavailable }
+        try await HTTPActionSuggestionProvider.report(suggestion, reason: reason, baseURL: baseURL, token: token)
+    }
 }
 
 /// The SDK refreshes sessions and persists them in Keychain. Progress stays in GRDB.
@@ -121,6 +129,12 @@ final class SupabaseAnonymousIdentity {
         } catch {
             return false
         }
+    }
+
+    /// 이미 있는 세션의 토큰이다. 필요하면 갱신한다. 세션이 없거나 읽지 못하면 계정을 만들지 않고(CAPTCHA도 열지 않고) 사용 불가로 끝난다.
+    func existingToken() async throws -> String {
+        guard (try? storage.retrieve(key: storageKey)) != nil, auth.currentSession != nil else { throw SuggestionFailure.unavailable }
+        return try await idToken()
     }
 
     func idToken() async throws -> String {

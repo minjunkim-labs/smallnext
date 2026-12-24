@@ -1,7 +1,7 @@
 # 기능 지도
 
 앱의 기능이 어디에 있고, 무엇을 누르면 어떤 결과가 나오는지 적은 문서입니다. 에이전트가 앱을 직접 실행해 확인할 때 씁니다.
-화면 문구는 Android `apps/android/app/src/main/res/values/strings.xml`, iOS `apps/ios/Sources/CoreFlowView.swift`·`AIConsent.swift`와 같습니다. 예시 행동 문구는 `apps/android/app/src/debug/.../DebugActionSuggestionProvider.kt`와 같습니다. 문구가 바뀌면 이 문서도 함께 고칩니다.
+화면 문구는 Android `apps/android/app/src/main/res/values/strings.xml`, iOS `apps/ios/Sources/CoreFlowView.swift`·`AIConsent.swift`·`SuggestionReports.swift`와 같습니다. 예시 행동 문구는 `apps/android/app/src/debug/.../DebugActionSuggestionProvider.kt`와 같습니다. 문구가 바뀌면 이 문서도 함께 고칩니다.
 두 플랫폼은 같은 화면, 같은 버튼 이름과 위치를 씁니다. 다른 점은 [화면과 결과](#화면과-결과) 표 아래에 적습니다.
 
 ## 앱 조작 도구
@@ -38,7 +38,7 @@ python3 scripts/app_drive.py ios shot /tmp/now.png
 | 키 | 켜면 | 끄면 |
 | --- | --- | --- |
 | `android_core_flow` | 목표 입력 → 완료 조건 확인 → 현재 행동 → 완료 → 다음 행동 | 시작 화면(`welcome`)만 보임 |
-| `android_server_ai` | 동의 시트, `목표` 시트의 `AI와 내 정보`, 서버 제안 공급자 | Debug는 고정 공급자 |
+| `android_server_ai` | 동의 시트, `목표` 시트의 `AI와 내 정보`, `제안 신고`, 서버 제안 공급자 | Debug는 고정 공급자 |
 | `android_crash_reporting` | Crashlytics 전송 | 전송 없음 |
 | `ios_core_flow`, `user_server_ai`, `ios_crash_reporting` | iOS의 같은 기능 | 같음 |
 
@@ -46,7 +46,7 @@ python3 scripts/app_drive.py ios shot /tmp/now.png
 
 ## 화면과 결과
 
-`android_core_flow`(iOS는 `ios_core_flow`)를 켰을 때입니다. 동의 시트와 `AI와 내 정보`는 `android_server_ai`(iOS는 `user_server_ai`)도 켰을 때만 있습니다.
+`android_core_flow`(iOS는 `ios_core_flow`)를 켰을 때입니다. 동의 시트와 `AI와 내 정보`, `제안 신고`는 `android_server_ai`(iOS는 `user_server_ai`)도 켰을 때만 있습니다. `제안 신고`는 AI 전송에 동의한 동안만 보입니다.
 
 | 화면 | 누르는 것 | 결과 |
 | --- | --- | --- |
@@ -67,8 +67,9 @@ python3 scripts/app_drive.py ios shot /tmp/now.png
 | 실행 화면 (처음 받은 행동) | 힌트 `버거우면 ‘더 작게’를 눌러요`의 닫기(TalkBack·VoiceOver는 `힌트 닫기`) | 힌트가 사라진다. 닫거나 하단 막대의 버튼을 쓰면 다시 나오지 않는다. 기록을 모두 지우면 처음으로 돌아간다 |
 | 실행 화면 (나눈 행동) | `되돌리기` | 나누기 전 행동으로 돌아가고 작은 행동은 `나중에 할 행동`에 남는다(`나눴던 작은 행동은 나중에 할 행동에 남겼어요. 목표에서 다시 시작할 수 있어요.`) |
 | 실행 화면 하단 막대 | `나중에` | 현재 행동을 `나중에 할 행동`으로 옮기고 다른 행동을 받는다. 받을 행동이 없으면 제목 `미뤄 둔 행동만 남았어요` 화면 |
-| 실행 화면 | `설명·메모` (또는 하단 막대 위 손잡이를 끌어올림) | 대상 설명·자료 링크 칩(사이트 이름만 보임)·`앞서 남긴 결과`·`결과나 메모`가 있는 `설명·메모` 시트가 열린다 |
+| 실행 화면 | `설명·메모` (또는 하단 막대 위 손잡이를 끌어올림) | 대상 설명·자료 링크 칩(사이트 이름만 보임)·`앞서 남긴 결과`·`결과나 메모`, 맨 아래에 `제안 신고`가 있는 `설명·메모` 시트가 열린다 |
 | `설명·메모` 시트 | 입력 후 `남기기` | 행동 결과가 저장된다(`이 행동에 남긴 결과`). 입력은 자동 저장된다. 저장에 실패하면 `입력 다시 저장`이 나온다. `닫기`로 닫는다 |
+| `설명·메모` 시트, AI 질문(목표 정리·행동·`더 작게`), 완료 조건 확인, 정보 부족 안내의 맨 아래 | `제안 신고` → 이유 고르기 | 그 화면의 AI 글과 이유를 보내고 버튼 자리에 `신고를 보냈어요.`가 보인다. 실패하면 `신고를 보내지 못했어요. 잠시 뒤 다시 시도해 주세요.`가 보이고 버튼이 남는다. `취소`하면 보내지 않는다. 가입이나 CAPTCHA는 열지 않는다 |
 | `미뤄 둔 행동만 남았어요` 화면 | `다시 시작: <행동 문구>`(보이는 글은 `다시 시작`) / `다른 행동 찾기` | 그 행동이 현재 행동이 된다 / 새 제안을 요청한다. 이 화면에는 `하나 끝났어요.`가 나오지 않는다 |
 | 머리줄 | `목표` | `목표` 시트가 열린다. 머리줄에 `닫기`와 `새 목표`, 그 아래로 선택한 목표(문구, 연필 버튼 `문구 수정`, `N개 완료`, `끝나면 <완료 조건>`, `중단`, `삭제`), `나중에 할 행동`, `다른 목표`(목표마다 `N개 완료` 또는 `중단 · N개 완료`), `AI와 내 정보` 줄이 있다. 서버 AI가 꺼져 있으면 `AI와 내 정보`는 없다. iOS는 처리방침 주소가 있으면 링크만 보이고 Android는 링크도 없다. `닫기`로 닫는다 |
 | `목표` 시트 | `다른 목표`에서 목표를 고름 / `새 목표` | 그 목표로 바꾸거나 목표 입력으로 간다. 목표를 바꿔도 각 목표의 진행과 초안은 남는다 |

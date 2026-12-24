@@ -1,6 +1,26 @@
 import Foundation
 import CryptoKit
 
+/// 신고할 수 있는 AI 글이다. 사용자가 고친 글이 아니라 AI가 보낸 글만 담는다.
+public struct ReportableSuggestion: Hashable, Sendable {
+    public enum Kind: String, Sendable {
+        case action, question, notice
+        case completionCriteria = "completion_criteria"
+    }
+
+    public let kind: Kind
+    public let text: String
+
+    public init(kind: Kind, text: String) {
+        self.kind = kind
+        self.text = text
+    }
+}
+
+public enum ReportReason: String, CaseIterable, Sendable {
+    case harmful, offensive, wrong, other
+}
+
 /// 기존 입력·응답 계약을 개발·사용자용 공급자가 공유한다.
 /// 응답의 wire 계약만 검사한다. 요청 종류와 후보의 호환은 `CandidatePolicy`가 판단한다.
 public struct HTTPActionSuggestionProvider: ActionSuggestionProvider {
@@ -43,6 +63,21 @@ public struct HTTPActionSuggestionProvider: ActionSuggestionProvider {
         case 401: throw SuggestionFailure.rejected
         default: throw SuggestionFailure.unavailable
         }
+    }
+
+    /// 제안 글·종류·이유만 보내 신고한다. 204만 성공이다. 글은 서버가 받는 유니코드 문자 2,000자까지만 보낸다.
+    public static func report(_ suggestion: ReportableSuggestion, reason: ReportReason, baseURL: URL, token: String,
+                              session: URLSession = .shared) async throws {
+        guard endpoint(baseURL, schemes: ["https"]), validToken(token) else { throw SuggestionFailure.unavailable }
+        var http = URLRequest(url: baseURL.appendingPathComponent("v1/suggestion-reports"))
+        http.httpMethod = "POST"
+        http.timeoutInterval = 40
+        http.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        http.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let text = String(String.UnicodeScalarView(suggestion.text.unicodeScalars.prefix(2000)))
+        http.httpBody = try JSONEncoder().encode(["kind": suggestion.kind.rawValue, "reason": reason.rawValue, "text": text])
+        let (_, response) = try await session.data(for: http, delegate: NoRedirect())
+        guard (response as? HTTPURLResponse)?.statusCode == 204 else { throw SuggestionFailure.unavailable }
     }
 
     private static func validToken(_ value: String) -> Bool {

@@ -120,6 +120,28 @@ async fn runtime_and_backup_capabilities_allow_only_required_budget_operations()
     assert!(!table_select, "backup has column grants only");
     let active: bool = sqlx::query_scalar("SELECT smallnext_session_active('11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333')").fetch_one(&runtime).await.unwrap();
     assert!(!active, "ordinary PostgreSQL has no managed Auth session");
+    let kept: i64 = {
+        // Runtime inserts and purges reports. The day of a report counts as the first of the 90 days.
+        for days in [0, 89, 90] {
+            sqlx::query("INSERT INTO ai_suggestion_reports(reported_on,kind,reason,text) VALUES((CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date - $1::int,'action','wrong','펜 하나 옮기기')")
+                .bind(days).execute(&runtime).await.unwrap();
+        }
+        smallnext_api::user_ai::budget::purge_expired(&runtime)
+            .await
+            .unwrap();
+        sqlx::query_scalar("SELECT count(*) FROM ai_suggestion_reports")
+            .fetch_one(&runtime)
+            .await
+            .unwrap()
+    };
+    assert_eq!(kept, 2);
+    assert!(
+        sqlx::query("UPDATE ai_suggestion_reports SET text='바뀐 글'")
+            .execute(&runtime)
+            .await
+            .is_err(),
+        "a stored report never changes"
+    );
     for pool in [&runtime, &backup] {
         for denied in [
             "SELECT * FROM app_metadata",
@@ -140,6 +162,9 @@ async fn runtime_and_backup_capabilities_allow_only_required_budget_operations()
         "INSERT INTO ai_budget(singleton,month,charged_micro_usd) VALUES(TRUE,'2099-01',0)",
         "UPDATE ai_budget SET charged_micro_usd=0",
         "DELETE FROM ai_budget",
+        "SELECT text FROM ai_suggestion_reports",
+        "INSERT INTO ai_suggestion_reports(kind,reason,text) VALUES('action','wrong','x')",
+        "DELETE FROM ai_suggestion_reports",
         "SELECT smallnext_session_active('a','b')",
     ] {
         assert!(

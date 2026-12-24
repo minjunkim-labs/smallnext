@@ -85,6 +85,61 @@
         ]
       }
     },
+    "/v1/suggestion-reports": {
+      "post": {
+        "tags": [
+          "user_ai::reports"
+        ],
+        "operationId": "report_suggestion",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestionReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Report stored without any account information"
+          },
+          "400": {
+            "description": "Invalid report"
+          },
+          "401": {
+            "description": "Invalid or revoked identity"
+          },
+          "403": {
+            "description": "UID is not allowed, or browser origin"
+          },
+          "404": {
+            "description": "Feature is OFF"
+          },
+          "413": {
+            "description": "Body exceeds 32 KiB"
+          },
+          "415": {
+            "description": "JSON required"
+          },
+          "429": {
+            "description": "The user's or the service's daily report limit is reached"
+          },
+          "503": {
+            "description": "Authentication or database unavailable"
+          },
+          "504": {
+            "description": "Authentication deadline exceeded"
+          }
+        },
+        "security": [
+          {
+            "supabaseAccessToken": []
+          }
+        ]
+      }
+    },
     "/v1/suggestions": {
       "post": {
         "tags": [
@@ -299,6 +354,47 @@
           "no_action",
           "insufficient_info"
         ]
+      },
+      "ReportKind": {
+        "type": "string",
+        "enum": [
+          "action",
+          "question",
+          "completion_criteria",
+          "notice"
+        ]
+      },
+      "ReportReason": {
+        "type": "string",
+        "enum": [
+          "harmful",
+          "offensive",
+          "wrong",
+          "other"
+        ]
+      },
+      "SuggestionReport": {
+        "type": "object",
+        "required": [
+          "kind",
+          "reason",
+          "text"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ReportKind"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReportReason"
+          },
+          "text": {
+            "type": "string",
+            "description": "The suggestion as shown, at most 2,000 characters.",
+            "maxLength": 2000,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
       },
       "SuggestionRequest": {
         "type": "object",

@@ -63,6 +63,41 @@ final class ServerSuggestionProviderTests: XCTestCase {
         XCTAssertTrue(DevelopmentTransport.store.requests.isEmpty)
     }
 
+    func testReportSendsOnlyKindReasonAndTextAndSucceedsOnlyOnNoContent() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [DevelopmentTransport.self]
+        let session = URLSession(configuration: configuration)
+        let base = URL(string: "https://api.example.invalid")!
+        // 서버는 유니코드 문자 2,000자까지 받는다.
+        let suggestion = ReportableSuggestion(kind: .completionCriteria, text: String(repeating: "🌙", count: 2_001))
+        for status in [204, 200, 302, 400, 401, 403, 404, 429, 503] {
+            DevelopmentTransport.store.reset()
+            DevelopmentTransport.store.handler = { _ in (status, Data()) }
+            do {
+                try await HTTPActionSuggestionProvider.report(suggestion, reason: .harmful, baseURL: base, token: "access", session: session)
+                XCTAssertEqual(status, 204)
+            } catch {
+                XCTAssertNotEqual(status, 204)
+                XCTAssertEqual(error as? SuggestionFailure, .unavailable)
+            }
+            XCTAssertEqual(DevelopmentTransport.store.requests.count, 1)
+            let sent = try XCTUnwrap(DevelopmentTransport.store.requests.first)
+            XCTAssertEqual(sent.httpMethod, "POST")
+            XCTAssertEqual(sent.url?.path, "/v1/suggestion-reports")
+            XCTAssertEqual(sent.value(forHTTPHeaderField: "Authorization"), "Bearer access")
+            XCTAssertEqual(sent.value(forHTTPHeaderField: "Content-Type"), "application/json")
+            let body = try JSONSerialization.jsonObject(with: XCTUnwrap(sent.httpBody)) as? [String: String]
+            XCTAssertEqual(body, ["kind": "completion_criteria", "reason": "harmful", "text": String(repeating: "🌙", count: 2_000)])
+        }
+        DevelopmentTransport.store.reset()
+        do {
+            try await HTTPActionSuggestionProvider.report(suggestion, reason: .other, baseURL: URL(string: "http://api.example.invalid")!,
+                                                          token: "access", session: session)
+            XCTFail("must reject")
+        } catch { XCTAssertEqual(error as? SuggestionFailure, .unavailable) }
+        XCTAssertTrue(DevelopmentTransport.store.requests.isEmpty)
+    }
+
     func testAuthTokenAndServerPathPreserveAllCandidateTypes() async throws {
         for (kind,status,expected) in [
             (SuggestionKind.firstAction,"action",SuggestionCandidate.action(ProposedAction(task:"펜 하나 옮기기",doneWhen:"펜이 펜꽂이에 있다",estimatedMinutes:1,marksGoalComplete:false))),

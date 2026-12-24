@@ -133,7 +133,7 @@ docker image rm smallnext-api:ci
 `PREVIOUS_DIGEST_SUFFIX`는 앞에서 확인한 기존 이미지 digest로 바꾼다. 보관 태그가 충돌하면 다른 새 이름을 사용한다.
 `--force`를 사용하지 않는다. 보관을 확인한 뒤 같은 배포 명령을 다시 실행한다.
 
-기동 뒤 `/health` 200, `/ready` 200, `POST /v1/suggestions`·`DELETE /v1/account` 404를 확인한다.
+기동 뒤 `/health` 200, `/ready` 200, `POST /v1/suggestions`·`POST /v1/suggestion-reports`·`DELETE /v1/account` 404를 확인한다.
 성공 출력에는 응답 코드만 남긴다. HTTP 본문·인증 토큰·환경 값은 출력하지 않는다.
 실패하면 서버의 상태를 확인한다. 스크립트는 운영 DB나 데이터를 자동으로 되돌리지 않는다.
 
@@ -284,6 +284,20 @@ sudo systemctl enable --now smallnext-ai-health.timer
 서버 AI가 OFF이거나 이미지에 `--recent`가 없으면 timer를 켜지 않는다. 이전 이미지로 되돌리면 이 확인은 종료 코드 1로 실패하므로 timer를 멈춘다.
 이 확인은 AI 요청 기록만 본다. 서버 프로세스가 멈췄는지는 `/health`와 `/ready`로 따로 확인한다.
 
+## 제안 신고를 읽는다
+
+보관 중인 신고를 최근 것부터 JSON 배열로 출력한다. 각 항목은 신고한 UTC 날짜·제안 종류·이유·제안 글이다.
+
+```sh
+docker compose --env-file infra/production/.env.production --env-file infra/production/.env.image \
+  -f infra/production/compose.yaml run --rm --no-deps --pull never -T reports
+```
+
+`reports` 서비스는 컨테이너 로그를 남기지 않는다. 신고 글이 로그 파일에 들어가므로 `api` 서비스로 실행하지 않는다.
+
+제안 글에는 사용자의 목표 표현이 들어 있을 수 있다. 출력을 Issue·로그·저장소에 붙이지 않는다. 신고는 90일 뒤 자동으로 지워진다.
+고쳐야 할 문제는 신고 글 대신 유형만 Issue에 적는다.
+
 ## 6. 확인 결과와 미확인 범위를 기록한다
 
 #164에 확인 UTC 시각·배포 이미지 태그 또는 ID·source SHA·200/200/404 결과·timer 실행 결과만 기록한다.
@@ -392,6 +406,14 @@ Caddy는 `/privacy/`와 `/support/`에서 정적 페이지를 제공한다. 원�
 | --- | --- |
 | 마이그레이션 0008을 포함한 이미지부터 | 모르는 마이그레이션을 건너뛰고 배포를 이어 간다. 아는 마이그레이션의 내용이 다르거나 적용이 중간에 끊겼으면 실패한다 |
 | 그 이전 이미지 | DB에 0008 이상이 적용됐으면 migrate가 실패한다. 배포 스크립트는 컨테이너를 바꾸기 전에 멈추고 실행 중인 이미지를 유지한다. 이 스크립트로는 되돌릴 수 없으므로 고친 새 이미지를 배포한다 |
+
+0009를 포함하지 않은 이미지는 제안 신고를 지우거나 출력하지 못한다. 이 이미지로 되돌린 동안에는 매월 한 번 0009를 포함한 이미지로 지운다.
+
+```sh
+SMALLNEXT_API_IMAGE=smallnext-api:release-NEWER_DIGEST \
+  docker compose --env-file infra/production/.env.production \
+  -f infra/production/compose.yaml run --rm --no-deps --pull never -T api purge-ai-budget
+```
 
 호환성이 확인되지 않으면 배포를 보류한다. 운영 DB를 삭제하거나 과거 백업으로 자동 복원하지 않는다.
 

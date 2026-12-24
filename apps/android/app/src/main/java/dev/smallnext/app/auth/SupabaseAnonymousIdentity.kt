@@ -124,6 +124,17 @@ class SupabaseAnonymousIdentity internal constructor(
         return token
     }
 
+    /** 이미 있는 세션의 토큰이다. 필요하면 갱신한다. 세션이 없으면 계정을 만들지 않고(CAPTCHA도 열지 않고) 사용 불가로 끝난다. */
+    suspend fun existingSessionToken(): String = serial.withLock {
+        try {
+            existingToken()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+    } ?: throw SuggestionException(SuggestionFailure.UNAVAILABLE)
+
     /** 이 기기의 세션만 지운다. */
     suspend fun signOutLocally() = serial.withLock {
         sessions.deleteAllowed = true

@@ -9,6 +9,7 @@ struct SmallnextApp: App {
     @State private var database: AppDatabase?
     @State private var flow: ProgressFlow?
     @State private var account: AnonymousAccount?
+    @State private var reports: SuggestionReports?
     @State private var storageFailed = false
     @State private var captcha = TurnstileChallenge.shared
     private let logger = Logger(subsystem: "dev.smallnext.app", category: "storage")
@@ -20,6 +21,7 @@ struct SmallnextApp: App {
                     // 핵심 흐름(`ios_core_flow`) 화면만 늘 밤 장면으로 둔다.
                     CoreFlowView(flow: flow, account: account)
                         .fireflyNight()
+                        .environment(reports)
                 } else {
                     ContentView(storageFailed: storageFailed)
                 }
@@ -40,6 +42,9 @@ struct SmallnextApp: App {
                         let setup = Self.suggestionSetup
                         flow = try ProgressFlow(database: opened, provider: setup.provider)
                         account = setup.account
+                        reports = setup.account.map { account in
+                            SuggestionReports { try await account.report($0, reason: $1) }
+                        }
                     }
                 } catch {
                     logger.error("Storage initialization failed: \(String(describing: type(of: error)), privacy: .public)")
