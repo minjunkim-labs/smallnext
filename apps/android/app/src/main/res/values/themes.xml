@@ -1,5 +1,5 @@
 <resources>
-    <!-- 창 바탕은 먹색이다. 화면은 Compose가 덮어 그리고, 시작 화면과 첫 프레임 사이에 흰 화면이 깜박이지 않는다. -->
+    <!-- 창 바탕은 밤 색이다. 화면은 Compose가 덮어 그리고, 시작 화면과 첫 프레임 사이에 흰 화면이 깜박이지 않는다. -->
     <style name="Theme.Smallnext" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">true</item>

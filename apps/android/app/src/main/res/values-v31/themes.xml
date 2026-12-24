@@ -1,5 +1,5 @@
 <resources>
-    <!-- Android 12 이상의 시스템 시작 화면이다. 먹색 바탕에 아이콘 기호만 둔다. -->
+    <!-- Android 12 이상의 시스템 시작 화면이다. 밤 색 바탕에 아이콘 기호만 둔다. -->
     <style name="Theme.Smallnext.Launch" parent="Theme.Smallnext.LaunchBase">
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowSplashScreenBackground">@color/icon_ground</item>

@@ -11,7 +11,6 @@ struct SmallnextApp: App {
     @State private var account: AnonymousAccount?
     @State private var storageFailed = false
     @State private var captcha = TurnstileChallenge.shared
-    @AppStorage(AIConsent.key) private var aiConsent = false
     private let logger = Logger(subsystem: "dev.smallnext.app", category: "storage")
 
     var body: some Scene {
@@ -19,19 +18,8 @@ struct SmallnextApp: App {
             Group {
                 if let flow {
                     // 핵심 흐름(`ios_core_flow`) 화면만 늘 밤 장면으로 둔다.
-                    Group {
-                        if FeatureFlags.userServerAI && !aiConsent {
-                            AIConsentView(agree: { aiConsent = true },
-                                          deleteLocalData: { try flow.deleteAllGoals(confirmed: true) },
-                                          deleteAccount: account.flatMap { account in
-                                              account.exists ? { try await account.delete() } : nil
-                                          },
-                                          hasLocalData: !flow.goals.isEmpty || flow.goalInput != GoalInput())
-                        } else {
-                            CoreFlowView(flow: flow)
-                        }
-                    }
-                    .fireflyNight()
+                    CoreFlowView(flow: flow, account: account)
+                        .fireflyNight()
                 } else {
                     ContentView(storageFailed: storageFailed)
                 }

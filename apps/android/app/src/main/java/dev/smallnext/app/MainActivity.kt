@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             if (flags.coreFlow) {
                 val app = application as SmallnextApplication
-                // 동의 화면은 서버 AI가 켜져 있을 때만 쓴다. OFF면 기존 흐름 그대로다.
+                // 동의 시트는 서버 AI가 켜져 있을 때만 쓴다. OFF면 기존 흐름 그대로다.
                 CoreFlowApp(
                     app.progressFlow(flags),
                     consent = app.consent.takeIf { flags.serverAI },
@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
                     account = { app.account },
                     // 처리방침 링크도 서버 AI가 켜져 있을 때만 새로 보인다. OFF의 목표 목록은 기존 그대로다.
                     privacyPolicyUrl = ServerAISettings.fromBuildConfig().privacyPolicyUrl.takeIf { flags.serverAI && ServerAI.privacyPolicy(it) },
+                    smallerHint = app.smallerHint,
                 )
                 // 신규 익명 가입의 CAPTCHA 화면이다. 서버 AI가 꺼져 있으면 두지 않는다.
                 if (flags.serverAI) TurnstileHost()

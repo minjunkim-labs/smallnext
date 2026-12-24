@@ -114,40 +114,37 @@ class SuggestionStatusScreenTest {
     @Test
     fun problemReasonsMatchIosWording() {
         val expected = mapOf(
-            SuggestionProblem.Unsuitable to "알맞은 행동을 찾지 못했어요.",
-            SuggestionProblem.Interrupted to "행동 제안이 중단됐어요.",
-            SuggestionProblem.Cancelled to "행동 제안을 취소했어요.",
-            SuggestionProblem.Failure(SuggestionFailure.CONNECTION_LOST) to "연결이 끊겨 행동을 받지 못했어요.",
-            SuggestionProblem.Failure(SuggestionFailure.REJECTED) to "행동 제안 요청이 거절됐어요.",
-            SuggestionProblem.Failure(SuggestionFailure.UNDECIDABLE) to "다음 행동을 정하지 못했어요.",
-            SuggestionProblem.Failure(SuggestionFailure.FAILED) to "행동을 준비하지 못했어요.",
-            SuggestionProblem.Failure(SuggestionFailure.TIMED_OUT) to "행동 제안 시간이 초과됐어요.",
-            SuggestionProblem.Failure(SuggestionFailure.BUDGET_LIMIT) to "행동 제안 사용 한도에 도달했어요.",
-            SuggestionProblem.Failure(SuggestionFailure.UNAVAILABLE) to "지금은 행동 제안을 받을 수 없어요.",
+            SuggestionProblem.Unsuitable to "알맞은 행동을 찾지 못했어요",
+            SuggestionProblem.Interrupted to "행동 제안이 중단됐어요",
+            SuggestionProblem.Cancelled to "행동 제안을 취소했어요",
+            SuggestionProblem.Failure(SuggestionFailure.CONNECTION_LOST) to "인터넷 연결이 끊겼어요",
+            SuggestionProblem.Failure(SuggestionFailure.REJECTED) to "지금은 행동을 제안하지 못했어요",
+            SuggestionProblem.Failure(SuggestionFailure.UNDECIDABLE) to "다음 행동을 정하지 못했어요",
+            SuggestionProblem.Failure(SuggestionFailure.FAILED) to "행동을 준비하지 못했어요",
+            SuggestionProblem.Failure(SuggestionFailure.TIMED_OUT) to "행동 제안 시간이 초과됐어요",
+            SuggestionProblem.Failure(SuggestionFailure.BUDGET_LIMIT) to "행동 제안 사용 한도에 도달했어요",
+            SuggestionProblem.Failure(SuggestionFailure.UNAVAILABLE) to "지금은 행동 제안을 받을 수 없어요",
         )
         assertEquals(SuggestionFailure.entries.size + 3, expected.size)
         for ((problem, text) in expected) assertEquals(text, context.getString(problem.reason))
-        // 원인 아래 본문(다음 행동)도 iOS `hint(for:)`와 같다.
+        // 원인 아래 본문(다음 행동)도 iOS `hint(for:)`와 같다. `다시 시도` 버튼과 같은 말뿐이면 없다.
         val hints = mapOf(
-            SuggestionProblem.Failure(SuggestionFailure.CONNECTION_LOST) to "인터넷 연결을 확인한 뒤 다시 시도해 주세요.",
             SuggestionProblem.Failure(SuggestionFailure.UNAVAILABLE) to "적어 둔 목표와 행동은 그대로 있어요. 잠시 뒤 다시 시도해 주세요.",
-            SuggestionProblem.Failure(SuggestionFailure.FAILED) to "다시 시도해 주세요.",
             SuggestionProblem.Failure(SuggestionFailure.BUDGET_LIMIT) to "한도가 다시 채워지면 이어서 받을 수 있어요.",
-            SuggestionProblem.Cancelled to "원할 때 다시 시도할 수 있어요.",
         )
-        for ((problem, text) in hints) assertEquals(text, context.getString(problem.hint))
-        // 목표 정리 단계는 iOS `goalReason(for:)`와 같다. 사용 한도·사용 불가는 기능 전체의 상태라 위와 같다.
+        for (problem in expected.keys) assertEquals(hints[problem], problem.hint?.let(context::getString))
+        // 목표 정리 단계는 iOS `goalReason(for:)`와 같다. 연결 문제·사용 한도·사용 불가는 기능 전체의 상태라 위와 같다.
         val goal = mapOf(
-            SuggestionProblem.Unsuitable to "목표를 알맞게 정리하지 못했어요.",
-            SuggestionProblem.Interrupted to "목표 정리가 중단됐어요.",
-            SuggestionProblem.Cancelled to "목표 정리를 취소했어요.",
-            SuggestionProblem.Failure(SuggestionFailure.CONNECTION_LOST) to "연결이 끊겨 목표를 정리하지 못했어요.",
-            SuggestionProblem.Failure(SuggestionFailure.REJECTED) to "목표 정리 요청이 거절됐어요.",
-            SuggestionProblem.Failure(SuggestionFailure.UNDECIDABLE) to "목표를 어떻게 정리할지 정하지 못했어요.",
-            SuggestionProblem.Failure(SuggestionFailure.FAILED) to "목표를 정리하지 못했어요.",
-            SuggestionProblem.Failure(SuggestionFailure.TIMED_OUT) to "목표 정리 시간이 초과됐어요.",
-            SuggestionProblem.Failure(SuggestionFailure.BUDGET_LIMIT) to "행동 제안 사용 한도에 도달했어요.",
-            SuggestionProblem.Failure(SuggestionFailure.UNAVAILABLE) to "지금은 행동 제안을 받을 수 없어요.",
+            SuggestionProblem.Unsuitable to "목표를 알맞게 정리하지 못했어요",
+            SuggestionProblem.Interrupted to "목표 정리가 중단됐어요",
+            SuggestionProblem.Cancelled to "목표 정리를 취소했어요",
+            SuggestionProblem.Failure(SuggestionFailure.CONNECTION_LOST) to "인터넷 연결이 끊겼어요",
+            SuggestionProblem.Failure(SuggestionFailure.REJECTED) to "지금은 목표를 정리하지 못했어요",
+            SuggestionProblem.Failure(SuggestionFailure.UNDECIDABLE) to "목표를 어떻게 정리할지 정하지 못했어요",
+            SuggestionProblem.Failure(SuggestionFailure.FAILED) to "목표를 정리하지 못했어요",
+            SuggestionProblem.Failure(SuggestionFailure.TIMED_OUT) to "목표 정리 시간이 초과됐어요",
+            SuggestionProblem.Failure(SuggestionFailure.BUDGET_LIMIT) to "행동 제안 사용 한도에 도달했어요",
+            SuggestionProblem.Failure(SuggestionFailure.UNAVAILABLE) to "지금은 행동 제안을 받을 수 없어요",
         )
         assertEquals(expected.size, goal.size)
         for ((problem, text) in goal) assertEquals(text, context.getString(problem.goalReason))
@@ -159,24 +156,24 @@ class SuggestionStatusScreenTest {
         val provider = SuspendedProvider()
         val flow = awaitingFirstAction(provider)
         show(flow)
-        waitForText("다음 행동을 찾고 있어요.")
+        waitForText("다음 행동을 찾고 있어요")
         compose.waitUntil(5_000) { provider.requests.get() == 1 }
         button("다시 시도").assertDoesNotExist()
-        compose.onNode(hasContentDescription("다음 행동을 찾고 있어요.") and hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        compose.onNode(hasContentDescription("다음 행동을 찾고 있어요") and hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
         button("취소").assertHeightIsAtLeast(48.dp).performScrollTo().performClick()
-        waitForText("행동 제안을 취소했어요.")
-        assertAnnounced("행동 제안을 취소했어요. 원할 때 다시 시도할 수 있어요.")
-        // 원인은 대기 제목 대신 제목이 되고, 다음 행동은 제목이 아닌 본문이다.
-        compose.onNode(hasText("행동 제안을 취소했어요.") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
-        compose.onNode(hasText("원할 때 다시 시도할 수 있어요.") and SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading)).assertExists()
-        compose.onAllNodes(hasText("다음 행동을 찾고 있어요.")).assertCountEquals(0)
+        waitForText("행동 제안을 취소했어요")
+        assertAnnounced("행동 제안을 취소했어요")
+        // 원인이 대기 제목을 대신한다. `다시 시도` 버튼이 말하는 것은 본문으로 되풀이하지 않는다.
+        compose.onNode(hasText("행동 제안을 취소했어요") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
+        compose.onAllNodes(hasText("다시 시도", substring = true)).assertCountEquals(1)
+        compose.onAllNodes(hasText("다음 행동을 찾고 있어요")).assertCountEquals(0)
         runBlocking { flow.awaitSuggestion() }
         assertTrue(provider.cancelled)
 
         button("취소").assertDoesNotExist()
         button("다시 시도").assertHeightIsAtLeast(48.dp).performScrollTo().performClick()
-        waitForText("다음 행동을 찾고 있어요.")
-        assertAnnounced("다음 행동을 찾고 있어요.")
+        waitForText("다음 행동을 찾고 있어요")
+        assertAnnounced("다음 행동을 찾고 있어요")
         compose.waitUntil(5_000) { provider.requests.get() == 2 }
     }
 
@@ -187,20 +184,21 @@ class SuggestionStatusScreenTest {
         val provider = ScriptedProvider(listOf(failure, Result.success(Action(first))), gated = true)
         val flow = awaitingFirstAction(provider)
         show(flow, fontScale = 2f)
-        waitForText("다음 행동을 찾고 있어요.")
-        assertFullyLaidOut("다음 행동을 찾고 있어요.")
+        waitForText("다음 행동을 찾고 있어요")
+        assertFullyLaidOut("다음 행동을 찾고 있어요")
         button("취소").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
 
         provider.release()
-        waitForText("연결이 끊겨 행동을 받지 못했어요.")
-        assertAnnounced("연결이 끊겨 행동을 받지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.")
-        assertFullyLaidOut("연결이 끊겨 행동을 받지 못했어요.")
-        assertFullyLaidOut("인터넷 연결을 확인한 뒤 다시 시도해 주세요.")
+        waitForText("인터넷 연결이 끊겼어요")
+        assertAnnounced("인터넷 연결이 끊겼어요")
+        assertFullyLaidOut("인터넷 연결이 끊겼어요")
+        // 본문 없이 제목과 버튼만 있다.
+        compose.onAllNodes(hasText("다시 시도", substring = true)).assertCountEquals(1)
         Thread.sleep(50)
         assertEquals(1, provider.requests.size)
 
         button("다시 시도").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
-        waitForText("다음 행동을 찾고 있어요.")
+        waitForText("다음 행동을 찾고 있어요")
         provider.release()
         waitForText(first.task)
         assertEquals(2, provider.requests.size)
@@ -214,12 +212,12 @@ class SuggestionStatusScreenTest {
         val provider = ScriptedProvider(listOf(failure, Result.success(Action(first))), gated = true)
         val flow = awaitingFirstAction(provider)
         show(flow, fontScale = 2f)
-        waitForText("다음 행동을 찾고 있어요.")
+        waitForText("다음 행동을 찾고 있어요")
         provider.release()
-        val title = "행동 제안 사용 한도에 도달했어요."
+        val title = "행동 제안 사용 한도에 도달했어요"
         val body = "한도가 다시 채워지면 이어서 받을 수 있어요."
         waitForText(title)
-        assertAnnounced("$title $body")
+        assertAnnounced("$title. $body")
         assertFullyLaidOut(title)
         assertFullyLaidOut(body)
         compose.onNode(hasText(title) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
@@ -229,7 +227,7 @@ class SuggestionStatusScreenTest {
         assertEquals(1, provider.requests.size)
 
         button("행동 제안 받기").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
-        waitForText("다음 행동을 찾고 있어요.")
+        waitForText("다음 행동을 찾고 있어요")
         provider.release()
         waitForText(first.task)
         assertEquals(2, provider.requests.size)
@@ -241,12 +239,12 @@ class SuggestionStatusScreenTest {
         val provider = ScriptedProvider(Action(first), gated = true)
         val flow = awaitingFirstAction(provider)
         show(flow)
-        waitForText("다음 행동을 찾고 있어요.")
+        waitForText("다음 행동을 찾고 있어요")
         compose.waitUntil(5_000) { provider.requests.size == 1 }
 
         compose.activityRule.scenario.recreate()
         compose.activityRule.scenario.onActivity { it.setContent { SmallnextTheme { CoreFlowScreen(flow) } } }
-        waitForText("다음 행동을 찾고 있어요.")
+        waitForText("다음 행동을 찾고 있어요")
         button("취소").assertExists()
         provider.release()
         waitForText(first.task)

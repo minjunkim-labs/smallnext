@@ -32,6 +32,27 @@ final class FireflyMathTests: XCTestCase {
         }
     }
 
+    /// 병 안 움직임은 5초 뒤 멈추고, 다시 시작하면 멈춘 자리에서 이어진다(WCAG 2.2.2).
+    func testJarMotionStopsAfterFiveSecondsAndResumesWhereItFroze() {
+        let start = Date(timeIntervalSinceReferenceDate: 1_000)
+        var motion = JarMotion()
+        motion.start(at: start)
+        XCTAssertEqual(motion.seconds(at: start + 2), 2, accuracy: 1e-6)
+        XCTAssertEqual(motion.seconds(at: start + 60), 5, accuracy: 1e-6)
+        motion.stop(startedAt: start)
+        XCTAssertNil(motion.startedAt)
+        XCTAssertEqual(motion.seconds(at: start + 60), 5, accuracy: 1e-6)
+
+        // 완료 연출의 병이 움직이는 도중에 이어받으면 앞 병의 끝은 새 움직임을 멈추지 않는다.
+        let second = start + 100, third = start + 102
+        motion.start(at: second)
+        motion.start(at: third)
+        motion.stop(startedAt: second)
+        XCTAssertEqual(motion.startedAt, third)
+        XCTAssertEqual(motion.seconds(at: third), 7, accuracy: 1e-6)
+        XCTAssertEqual(motion.seconds(at: third + 5), 12, accuracy: 1e-6)
+    }
+
     func testEmberCountStaysWithinDesignBounds() {
         XCTAssertEqual(Embers.count(CGRect(x: 0, y: 0, width: 10, height: 10)), 24)
         XCTAssertEqual(Embers.count(CGRect(x: 0, y: 0, width: 4000, height: 4000)), FireflyMotion.maxParticles)
@@ -47,5 +68,62 @@ final class FireflyMathTests: XCTestCase {
         XCTAssertEqual(Embers.completion(text, jar: jar, 0, 0.9).1, 0)
         XCTAssertEqual(Embers.completion(text, jar: jar, 5, 0.7).1, 0)
         XCTAssertEqual(Embers.completion(text, jar: jar, 5, 0.1).1, 1)
+    }
+
+    /// 예시 칩은 폭을 넘으면 다음 줄로 넘어가고 서로 겹치지 않는다.
+    func testWrapLayoutMovesChipsThatDoNotFitToTheNextRow() {
+        let sizes = [CGSize(width: 100, height: 48), CGSize(width: 90, height: 48), CGSize(width: 120, height: 60)]
+        let oneRow = WrapLayout.frames(sizes, width: 326, spacing: 8)
+        XCTAssertEqual(oneRow.frames.map(\.minX), [0, 108, 206])
+        XCTAssertEqual(oneRow.size, CGSize(width: 326, height: 60))
+        let twoRows = WrapLayout.frames(sizes, width: 210, spacing: 8)
+        XCTAssertEqual(twoRows.frames.map(\.origin), [CGPoint(x: 0, y: 0), CGPoint(x: 108, y: 0), CGPoint(x: 0, y: 56)])
+        XCTAssertEqual(twoRows.size, CGSize(width: 198, height: 116))
+        XCTAssertEqual(WrapLayout.frames([], width: 210, spacing: 8).size, .zero)
+    }
+
+    /// 한글 낱말 가운데에서만 줄바꿈을 막고, 결합자를 빼면 원래 글이다.
+    func testKoreanWordsStayTogetherAndKeepTheirSpaces() {
+        XCTAssertEqual(KoreanWords.joined("AI에 3분 정리"), "AI\u{2060}에 3\u{2060}분 정\u{2060}리")
+        XCTAssertEqual(KoreanWords.joined("https://example.com"), "https://example.com")
+        XCTAssertEqual(KoreanWords.joined("‘할 일’을 (AI)로 써요"), "‘할 일’\u{2060}을 (AI)\u{2060}로 써\u{2060}요")
+        let text = "‘이력서 정리하기’를 마쳤다고 확인한다."
+        XCTAssertEqual(KoreanWords.joined(text).replacingOccurrences(of: "\u{2060}", with: ""), text)
+    }
+
+    /// 기기 언어가 한국어일 때처럼 구 단위 줄바꿈이 켜져도, 줄보다 짧은 낱말은 가운데에서 갈라지지 않는다.
+    @MainActor
+    func testKoreanTextBreaksLinesBetweenWords() throws {
+        guard #available(iOS 18.0, *) else { throw XCTSkip("TextRenderer는 iOS 18부터 있다") }
+        for text in ["Smallnext 서버를 거쳐요.", "앞에서 고른 한 자료로 이어서 진행해요.", "원래 목표와 관련된 첫 자료 하나 열기", "동의는 ‘목표’에서 언제든 철회할 수 있어요."] {
+            let drawn = Array(KoreanWords.joined(text).utf16)
+            for width in stride(from: 90.0, through: 300, by: 6) {
+                let starts = LineStarts()
+                let view = koreanText(text)
+                    .font(.body) // 구 단위 줄바꿈은 글자 스타일 글꼴에만 걸린다. 크기를 직접 정한 글꼴로는 이 문제가 나타나지 않는다.
+                    .textRenderer(LineStartReader(starts: starts))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: width, alignment: .leading)
+                    .typesettingLanguage(.init(languageCode: .korean))
+                XCTAssertNotNil(ImageRenderer(content: view).uiImage)
+                XCTAssertFalse(starts.offsets.isEmpty)
+                for start in starts.offsets.dropFirst() {
+                    XCTAssertEqual(drawn[start - 1], 0x20, "\(text) 폭 \(width)")
+                }
+            }
+        }
+    }
+}
+
+private final class LineStarts { var offsets: [Int] = [] }
+
+/// 그린 글의 줄마다 첫 글자 자리를 적는다.
+@available(iOS 18.0, *)
+private struct LineStartReader: TextRenderer {
+    let starts: LineStarts
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        let first = layout.compactMap { line in line.flatMap { run in run.flatMap(\.characterIndices) }.min() }
+        starts.offsets = first.map { first[0].distance(to: $0) }
     }
 }

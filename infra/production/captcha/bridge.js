@@ -16,7 +16,7 @@
   function finish(type, token = "") {
     if (finished) return;
     finished = true;
-    document.getElementById("status").textContent = type === "success" ? "확인을 완료했습니다." : "확인을 완료하지 못했습니다. 앱에서 취소한 뒤 다시 시도하십시오.";
+    document.getElementById("status").textContent = type === "success" ? "확인을 완료했어요." : "확인을 완료하지 못했어요. 앱에서 취소한 뒤 다시 시도해 주세요.";
     if (!valid) return;
     const message = { type, token, nonce, origin: window.location.origin };
     if (ios()) ios().postMessage(message);
@@ -27,7 +27,7 @@
     if (!valid || !(ios() || android())) { finish("error"); return; }
     try {
       window.turnstile.render("#challenge", {
-        sitekey, theme: "auto", language: "ko", retry: "never",
+        sitekey, theme: "dark", language: "ko", retry: "never",
         "refresh-expired": "never", "refresh-timeout": "never",
         callback: token => finish("success", token),
         "error-callback": () => { finish("error"); return true; },

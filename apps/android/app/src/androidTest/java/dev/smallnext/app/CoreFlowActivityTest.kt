@@ -37,7 +37,7 @@ class CoreFlowActivityTest {
     fun flagOffKeepsExistingStartScreen() {
         launch().use {
             compose.onNodeWithText("작은 다음 행동을 준비하고 있어요.").assertIsDisplayed()
-            compose.onNodeWithText("목표를 한 문장으로 적어 주세요.").assertDoesNotExist()
+            compose.onNodeWithText("무엇을 이루고 싶나요?").assertDoesNotExist()
         }
     }
 
@@ -49,11 +49,11 @@ class CoreFlowActivityTest {
             execSQL("DELETE FROM app_metadata WHERE `key` = 'selected_goal_id' OR `key` LIKE 'goal_input%'")
         }
         launch(coreFlow = true).use { scenario ->
-            waitFor("목표를 한 문장으로 적어 주세요.")
+            waitFor("무엇을 이루고 싶나요?")
             compose.onNode(hasSetTextAction()).performTextInput("이력서 정리하기")
             compose.onNodeWithText("첫 행동 받기").performScrollTo().performClick()
-            waitFor("확인하고 시작")
-            compose.onNodeWithText("확인하고 시작").performScrollTo().performClick()
+            waitFor("이대로 시작")
+            compose.onNodeWithText("이대로 시작").performScrollTo().performClick()
             waitFor("이력서 파일 하나 열기")
             compose.onNodeWithText("약 3분").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("완료").performClick()

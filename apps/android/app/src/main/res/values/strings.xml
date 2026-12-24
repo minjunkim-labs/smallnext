@@ -1,45 +1,54 @@
 <resources>
     <string name="app_name">Smallnext</string>
     <string name="welcome">작은 다음 행동을 준비하고 있어요.</string>
-    <string name="storage_error">저장 공간을 열 수 없습니다. 앱을 다시 실행해 주세요.</string>
+    <string name="storage_error">저장 공간을 열 수 없어요. 앱을 다시 실행해 주세요.</string>
 
     <!-- 핵심 흐름(android_core_flow). iOS CoreFlowView와 같은 문구다. -->
     <string name="goal_heading">목표</string>
-    <string name="goal_input_title">목표를 한 문장으로 적어 주세요.</string>
+    <string name="goal_input_title">무엇을 이루고 싶나요?</string>
     <string name="goal_input_label">목표 한 문장</string>
+    <string name="goal_statement_example">예: 이력서 정리하기</string>
+    <!-- 누르면 목표 입력란을 채우는 예시다. 입력란의 예시와 겹치지 않는다. -->
+    <string-array name="goal_chips">
+        <item>방 청소하기</item>
+        <item>시험 공부하기</item>
+        <item>보고서 쓰기</item>
+    </string-array>
     <string name="prepare_goal">첫 행동 받기</string>
-    <string name="goal_context_toggle">아는 맥락 보태기 (선택)</string>
-    <string name="goal_deadline_label">기한 (선택)</string>
-    <string name="goal_current_state_label">현재 상태 (선택)</string>
-    <string name="goal_blocker_label">막힌 점 (선택)</string>
-    <string name="goal_material_links_label">자료 링크 (선택, 한 줄에 하나)</string>
-    <string name="goal_material_excerpt_label">고른 발췌·요약 (선택)</string>
-    <string name="goal_available_minutes_label">지금 쓸 수 있는 시간 (선택, 분)</string>
-    <string name="goal_material_notice">자료는 링크와 직접 고른 발췌·요약만 보내요. 링크의 내용은 자동으로 읽지 않아요.</string>
-    <string name="goal_input_problem">자료 링크는 http:// 또는 https://로 입력해 주세요. 시간은 1 이상의 정수로 입력해 주세요.</string>
+    <string name="goal_context_toggle">정보 더하기</string>
+    <string name="goal_context_optional">선택</string>
+    <string name="goal_deadline_label">기한</string>
+    <string name="goal_deadline_example">예: 금요일</string>
+    <string name="goal_current_state_label">현재 상태</string>
+    <string name="goal_current_state_example">예: 2년 전 파일이 있어요</string>
+    <string name="goal_blocker_label">막힌 점</string>
+    <string name="goal_blocker_example">예: 뭐부터 할지 모르겠어요</string>
+    <string name="goal_material_heading">자료</string>
+    <string name="goal_material_links_label">링크 (한 줄에 하나)</string>
+    <string name="goal_material_links_example">예: https://example.com</string>
+    <string name="goal_material_excerpt_label">필요한 부분</string>
+    <string name="goal_material_excerpt_example">예: 지원 자격과 제출 서류 안내</string>
+    <string name="goal_available_minutes_label">쓸 수 있는 시간(분)</string>
+    <string name="goal_available_minutes_example">예: 30</string>
+    <string name="goal_material_notice">링크 속 내용은 읽지 않아요</string>
+    <string name="goal_material_links_problem">자료 링크는 http:// 또는 https://로 입력해 주세요.</string>
+    <string name="goal_available_minutes_problem">시간은 1 이상의 정수로 입력해 주세요.</string>
+    <string name="goal_blocker_too_long">막힌 점이 너무 길어요. 한글 약 680자까지 줄여 주세요. 적은 내용은 그대로 있어요.</string>
+    <string name="goal_input_too_long">적은 내용이 너무 길어요. 긴 자료부터 줄여 주세요. 모두 합쳐 한글 약 7,500자까지예요. 적은 내용은 그대로 있어요.</string>
     <string name="goal_question_answer_label">목표 확인 질문 답</string>
-    <string name="goal_review_title">목표 확인</string>
+    <string name="goal_question_answer_example">예: 이번 주 안에 내야 해요</string>
+    <string name="goal_review_title">이러면 끝난 걸까요?</string>
     <string name="goal_question_prompt">알고 있는 답</string>
     <string name="goal_question_send">답 보내기</string>
-    <string name="completion_criteria">완료 조건</string>
-    <string name="completion_criteria_prompt">이 목표가 끝난 기준</string>
-    <string name="completion_criteria_missing">아직 확인하지 않았어요.</string>
-    <string name="current_state">현재 상태</string>
-    <string name="current_state_missing">아직 알려주지 않았어요.</string>
-    <string name="goal_review_guide">완료 조건과 현재 상태를 확인해 주세요. 완료 조건은 직접 고칠 수 있어요.</string>
-    <string name="confirm_goal">확인하고 시작</string>
-    <string name="preparing_goal">목표를 정리하고 있어요.</string>
-    <string name="check_completion_criteria">완료 조건을 확인해 주세요.</string>
-    <string name="next_action_title">다음 행동을 찾고 있어요.</string>
-    <!-- 대기 화면의 오류 제목. 사과하지 않고 원인 뒤에 다음 행동을 붙인다. -->
-    <!-- 오류 안내 낭독: 원인 뒤에 다음 행동. 화면에서는 원인이 제목, 다음 행동이 본문이다. -->
-    <string name="problem_announcement">%1$s %2$s</string>
-    <string name="problem_hint_retry">다시 시도해 주세요.</string>
-    <string name="problem_hint_connection_lost">인터넷 연결을 확인한 뒤 다시 시도해 주세요.</string>
+    <string name="completion_criteria">목표 완료 조건</string>
+    <string name="completion_criteria_example">예: 새 이력서를 PDF로 저장했다</string>
+    <string name="confirm_goal">이대로 시작</string>
+    <string name="preparing_goal">목표를 정리하고 있어요</string>
+    <string name="next_action_title">다음 행동을 찾고 있어요</string>
+    <!-- 오류 안내 낭독: 원인(제목) 뒤에 다음 행동(본문)을 붙인다. 본문이 없는 오류는 제목만 읽는다. -->
+    <string name="problem_announcement">%1$s. %2$s</string>
     <string name="problem_hint_unavailable">적어 둔 목표와 행동은 그대로 있어요. 잠시 뒤 다시 시도해 주세요.</string>
-    <!-- 직접 취소했으므로 다시 하라고 시키지 않는다. -->
-    <string name="problem_hint_cancelled">원할 때 다시 시도할 수 있어요.</string>
-    <!-- 사용 한도는 바로 다시 해도 풀리지 않는다. '다시 시도해 주세요.' 대신 다시 채워지는 때를 알린다. -->
+    <!-- 사용 한도는 바로 다시 해도 풀리지 않는다. 다시 채워지는 때를 알린다. -->
     <string name="problem_hint_budget_limit">한도가 다시 채워지면 이어서 받을 수 있어요.</string>
     <string name="retry">다시 시도</string>
     <!-- 사용 한도는 바로 다시 해도 풀리지 않는다. '다시 시도' 대신 쓴다. -->
@@ -48,19 +57,21 @@
     <string name="cancel">취소</string>
     <!-- 신규 익명 가입의 CAPTCHA 화면 제목. iOS TurnstileSheet와 같다. -->
     <string name="captcha_title">익명 로그인 확인</string>
-    <string name="estimated_minutes">약 %1$d분</string>
-    <string name="done_when">끝나면: %1$s</string>
+    <string name="done_when">끝나면 %1$s</string>
+    <string name="estimate_label">약</string>
+    <string name="minutes_value">%1$d분</string>
+    <string name="done_when_label">끝나면</string>
     <string name="completed_count">%1$d개 완료</string>
     <string name="notes">설명·메모</string>
+    <string name="link_label">링크: %1$s</string>
     <string name="completion_done">하나 끝났어요.</string>
     <string name="complete">완료</string>
     <!-- 접기 버튼의 TalkBack 상태다. iOS DisclosureGroup은 시스템이 읽는다. -->
     <string name="previous_results">앞서 남긴 결과</string>
     <string name="action_results">이 행동에 남긴 결과</string>
-    <string name="action_result_input">행동 결과 입력</string>
-    <string name="action_result_placeholder">문장이나 메모를 적어 주세요.</string>
-    <string name="draft_autosaved">작성 중인 내용은 자동 저장돼요.</string>
-    <string name="record_result">결과 남기기</string>
+    <string name="action_result_input">결과나 메모</string>
+    <string name="action_result_placeholder">예: 옛 파일을 찾았어요</string>
+    <string name="record_result">남기기</string>
     <string name="save_draft_again">입력 다시 저장</string>
     <string name="storage_failed">저장하지 못했어요. 다시 시도해 주세요.</string>
     <string name="announce_completed">행동을 완료했어요.</string>
@@ -68,44 +79,42 @@
 
     <!-- 더 작게·되돌리기(#353) -->
     <string name="smaller">더 작게</string>
+    <string name="smaller_hint">버거우면 ‘더\u00A0작게’를 눌러요</string>
+    <string name="smaller_hint_close">힌트 닫기</string>
     <string name="preparing_smaller">더 쉬운 행동을 준비하고 있어요.</string>
     <string name="smaller_question_prompt">가장 먼저 막히는 지점</string>
+    <string name="smaller_question_example">예: 파일을 어디에 뒀는지 모르겠어요</string>
     <string name="answer">답하기</string>
     <string name="undo_split">되돌리기</string>
-    <string name="split_origin">‘%1$s’의 일부예요. 같은 작업의 남은 범위는 그대로 두었어요.</string>
+    <string name="split_origin">원래</string>
     <string name="undo_notice">나눴던 작은 행동은 나중에 할 행동에 남겼어요. 목표에서 다시 시작할 수 있어요.</string>
     <string name="announce_split">더 쉬운 행동으로 나눴어요. ‘%1$s’의 일부예요.</string>
-    <string name="answer_too_long">답을 보내기에는 내용이 너무 길어요. 답을 줄여 주세요. 작성 중인 내용은 유지했어요.</string>
+    <string name="answer_too_long">답이 너무 길어요. 조금 줄여 주세요. 적은 내용은 그대로 있어요.</string>
     <string name="announce_undo">나누기 전 행동으로 되돌렸어요. 작은 행동은 나중에 할 행동에 남겼어요.</string>
 
     <!-- 나중에·보류 중·다시 시작(#354, #486) -->
     <string name="defer">나중에</string>
-    <string name="on_hold_title">나중에 할 행동</string>
-    <string name="on_hold_no_action">지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.</string>
-    <string name="find_another_action">다른 행동 다시 찾기</string>
+    <string name="on_hold_title">미뤄 둔 행동만 남았어요</string>
+    <string name="find_another_action">다른 행동 찾기</string>
     <string name="deferred_actions">나중에 할 행동</string>
-    <string name="deferred_done_when">끝나면: %1$s</string>
     <string name="resume">다시 시작</string>
     <string name="resume_label">다시 시작: %1$s</string>
-    <string name="resume_moves_current">다시 시작하면 하던 행동은 나중에 할 행동으로 옮겨요.</string>
     <string name="announce_deferred">나중에 할 행동으로 옮겼어요.</string>
-    <string name="announce_on_hold">나중에 할 행동. 지금 할 수 있는 다른 행동이 없어요.</string>
     <string name="announce_resumed">나중에 할 행동을 다시 시작했어요.</string>
     <string name="announce_resumed_swapped">나중에 할 행동을 다시 시작했어요. 하던 행동은 나중에 할 행동으로 옮겼어요.</string>
 
     <!-- 여러 목표: 목록·전환·문구 수정·중단·삭제(#355). iOS CoreFlowView와 같은 문구다. -->
     <string name="new_goal">새 목표</string>
+    <string name="other_goals">다른 목표</string>
     <string name="close">닫기</string>
     <string name="no_saved_goals">저장한 목표가 없어요.</string>
-    <string name="goal_in_progress">진행 중</string>
     <string name="goal_status_stopped">중단</string>
     <string name="stop_goal">중단</string>
     <string name="stop_goal_label">목표 중단</string>
+    <string name="stopped_completed_count">중단 · %1$d개 완료</string>
     <string name="stopped_goal_title">중단한 목표</string>
     <string name="completed_actions">완료한 행동 %1$d개</string>
-    <string name="selected_goal">선택한 목표</string>
     <string name="goal_statement_label">목표 문구</string>
-    <string name="goal_statement_edit_guide">문구만 고쳐요. 완료 조건과 진행 상태는 유지해요.</string>
     <string name="edit_statement">문구 수정</string>
     <string name="save_statement">문구 저장</string>
     <string name="delete_goal">목표 삭제</string>
@@ -113,16 +122,28 @@
     <string name="delete_goal_message">‘%1$s’의 행동·결과·입력·완료 기록을 지워요. 삭제 후에는 복구할 수 없어요.</string>
     <string name="delete">삭제</string>
 
-    <!-- AI 전송 동의·철회와 기기 기록 전체 삭제(#359). iOS AIConsentView·CoreFlowView와 같은 문구다. -->
-    <string name="ai_consent_title">AI 제안 전송 동의</string>
-    <string name="ai_consent_sending">작은 행동을 제안하려면 입력한 목표, 완료 조건, 자료 링크·발췌, 행동 기록과 답을 Smallnext 서버를 거쳐 Anthropic(Claude)으로 보냅니다.</string>
-    <string name="ai_consent_anonymous">요청에는 익명 계정이 함께 쓰입니다. 이름이나 연락처는 묻지 않습니다.</string>
-    <string name="ai_consent_required">모든 행동 제안에 AI를 쓰므로 동의해야 시작할 수 있습니다. 동의 전에는 AI로 아무것도 보내지 않습니다. ‘목표’에서 언제든 동의를 철회할 수 있습니다.</string>
+    <!-- AI 전송 동의·철회와 기기 기록 전체 삭제(#359). iOS AIConsent·CoreFlowView와 같은 문구다. -->
+    <string name="ai_consent_title">목표를 AI에 보내도 될까요?</string>
+    <string name="ai_consent_what_label">보내는 것</string>
+    <string name="ai_consent_what">목표와 완료 조건, 답, 행동 기록, 보탠 정보(기한·현재 상태·막힌 점·시간·자료·새 정보)</string>
+    <string name="ai_consent_who_label">받는 곳</string>
+    <string name="ai_consent_who">Anthropic의 AI(Claude). Smallnext 서버를 거쳐요.</string>
+    <string name="ai_consent_why_label">쓰는 곳</string>
+    <string name="ai_consent_why">지금 할 작은 행동을 제안할 때</string>
+    <string name="ai_consent_note">이름과 연락처 대신 익명 계정을 써요. 동의는 ‘목표’에서 언제든 철회할 수 있어요.</string>
+    <string name="ai_consent_agree_first">동의하고 첫 행동 받기</string>
+    <string name="ai_consent_later_hint">보내지 않고 돌아가요.</string>
+    <string name="ai_consent_declined">보내지 않았어요. 적은 내용은 그대로 있어요.</string>
+    <string name="ai_info_heading">AI와 내 정보</string>
+    <string name="ai_info_summary">동의 철회, 기록·계정 삭제, 처리방침</string>
+    <string name="back">뒤로</string>
+    <string name="ai_info_consented">목표를 AI에 보내는 데 동의했어요</string>
+    <string name="ai_info_not_consented">목표를 AI에 보내는 데 동의하지 않았어요</string>
     <string name="privacy_policy">개인정보 처리방침</string>
     <string name="ai_consent_agree">동의하고 계속</string>
-    <string name="ai_consent_agree_hint">목표와 자료를 Anthropic으로 보내는 데 동의합니다.</string>
+    <string name="ai_consent_agree_hint">목표와 자료를 Anthropic으로 보내는 데 동의해요.</string>
     <string name="ai_consent_withdraw">AI 전송 동의 철회</string>
-    <string name="ai_consent_withdraw_hint">이후 목표와 자료를 AI로 보내지 않습니다. 동의 화면에서 기록과 익명 계정을 삭제할 수 있습니다.</string>
+    <string name="ai_consent_withdraw_hint">이후 목표와 자료를 AI로 보내지 않아요. 적어 둔 목표와 기록은 그대로 있어요.</string>
     <string name="delete_device_data">이 기기의 목표와 기록 삭제</string>
     <string name="delete_device_data_title">이 기기의 목표와 기록을 삭제할까요?</string>
     <string name="delete_device_data_message">모든 목표의 행동·결과·입력·완료 기록과 작성 중인 목표를 지워요. 삭제 후에는 복구할 수 없어요.</string>
@@ -140,47 +161,46 @@
     <string name="announce_goal_stopped">목표를 중단했어요. 기록은 보관했어요.</string>
 
     <!-- 정보 부족 안내·행동 질문(#356). iOS CoreFlowView와 같은 문구다. -->
-    <string name="insufficient_info_title">지금은 새 행동을 제안하기 어려워요.</string>
-    <string name="insufficient_info_previous">이전 입력에 대한 안내예요.</string>
+    <string name="insufficient_info_title">조금만 더 알려 주세요</string>
+    <string name="insufficient_info_previous">이전 입력에 대한 안내예요</string>
     <string name="go_back">돌아가기</string>
-    <string name="go_back_to_action_hint">현재 행동으로 돌아갑니다. 저장한 행동과 안내를 유지합니다.</string>
-    <string name="go_back_to_goals_hint">목표로 돌아갑니다. 저장한 목표와 안내를 유지합니다.</string>
-    <string name="go_back_to_goals_answer_hint">목표로 돌아갑니다. 작성 중인 답은 보존합니다.</string>
+    <string name="go_back_to_action_hint">현재 행동으로 돌아가요. 저장한 행동과 안내를 유지해요.</string>
+    <string name="go_back_to_goals_hint">목표로 돌아가요. 저장한 목표와 안내를 유지해요.</string>
+    <string name="go_back_to_goals_answer_hint">목표로 돌아가요. 작성 중인 답은 보존해요.</string>
 
     <!-- 보충 입력과 새 정보로 다시 제안(#357). iOS CoreFlowView와 같은 문구다. -->
-    <string name="supplemental_changed_since_notice">이 안내 이후 새 정보를 저장했어요. 아직 다시 제안받지 않았어요.</string>
-    <string name="supplemental_add">새 정보 추가</string>
-    <string name="supplemental_add_hint">이 목표에 추가할 내용을 작성합니다. 저장만으로 AI에 보내지 않습니다.</string>
     <string name="supplemental_input_label">추가로 알려줄 내용</string>
-    <string name="supplemental_draft_note">작성 중인 초안과 확인해 저장한 내용은 구분해 보관해요. 저장만으로 AI에 보내지 않아요.</string>
-    <string name="supplemental_confirm">확인하고 저장</string>
-    <string name="supplemental_saved">보충 내용을 저장했어요.</string>
-    <string name="supplemental_request">새 정보로 다시 제안</string>
-    <string name="supplemental_request_hint">확인해 저장한 추가 내용으로 원래 요청을 한 번 이어갑니다. 작성 중인 초안은 보내지 않습니다.</string>
-    <string name="supplemental_request_note">확인해 저장한 내용만 보내요. 편집 중인 초안은 보내지 않아요.</string>
-    <string name="supplemental_too_long">추가 내용은 UTF-8 32KiB까지 저장할 수 있어요. 작성한 내용을 줄여 주세요. 현재 편집 내용은 화면에 남아 있어요.</string>
+    <string name="supplemental_input_example">예: 경력은 3년이에요</string>
+    <string name="supplemental_confirm">저장</string>
+    <string name="supplemental_saved">저장됨</string>
+    <string name="supplemental_not_sent">아직 AI에 안 보냈어요</string>
+    <string name="supplemental_request">이 정보로 다시 제안</string>
+    <string name="supplemental_request_hint">확인해 저장한 새 정보로 원래 요청을 한 번 이어가요. 작성 중인 초안은 보내지 않아요.</string>
+    <string name="supplemental_too_long">내용이 너무 길어요. 조금 줄여 주세요. 적은 내용은 그대로 있어요.</string>
     <string name="supplemental_storage_failed">저장하지 못했어요. 현재 편집 내용을 유지했어요. 다시 시도해 주세요.</string>
-    <string name="supplemental_request_too_long">보낼 전체 내용이 너무 길어요. 새 정보 추가에서 내용을 줄여 주세요. 저장한 내용과 작성 중인 초안은 유지했어요.</string>
+    <string name="supplemental_request_too_long">보낼 내용이 너무 길어요. 추가한 내용을 줄여 주세요. 적은 내용은 그대로 있어요.</string>
 
     <!-- 제안 문제 이유 7+3 -->
-    <string name="problem_unsuitable">알맞은 행동을 찾지 못했어요.</string>
-    <string name="problem_interrupted">행동 제안이 중단됐어요.</string>
-    <string name="problem_cancelled">행동 제안을 취소했어요.</string>
-    <string name="failure_connection_lost">연결이 끊겨 행동을 받지 못했어요.</string>
-    <string name="failure_rejected">행동 제안 요청이 거절됐어요.</string>
-    <string name="failure_undecidable">다음 행동을 정하지 못했어요.</string>
-    <string name="failure_failed">행동을 준비하지 못했어요.</string>
-    <string name="failure_timed_out">행동 제안 시간이 초과됐어요.</string>
-    <string name="failure_budget_limit">행동 제안 사용 한도에 도달했어요.</string>
-    <string name="failure_unavailable">지금은 행동 제안을 받을 수 없어요.</string>
+    <string name="problem_unsuitable">알맞은 행동을 찾지 못했어요</string>
+    <string name="problem_interrupted">행동 제안이 중단됐어요</string>
+    <string name="problem_cancelled">행동 제안을 취소했어요</string>
+    <string name="failure_connection_lost">인터넷 연결이 끊겼어요</string>
+    <string name="failure_rejected">지금은 행동을 제안하지 못했어요</string>
+    <string name="failure_undecidable">다음 행동을 정하지 못했어요</string>
+    <string name="failure_failed">행동을 준비하지 못했어요</string>
+    <string name="failure_timed_out">행동 제안 시간이 초과됐어요</string>
+    <string name="failure_budget_limit">행동 제안 사용 한도에 도달했어요</string>
+    <string name="failure_unavailable">지금은 행동 제안을 받을 수 없어요</string>
+    <!-- 동의가 없어 막힌 요청이다. 저장한 실패 종류는 사용 불가와 같고 화면 문구만 다르다. -->
+    <string name="failure_consent_missing">AI에 보내는 데 동의하면 행동을 받을 수 있어요</string>
+    <string name="problem_hint_consent_missing">적어 둔 목표와 행동은 그대로 있어요. ‘다시 시도’를 누르면 동의할지 물어볼게요.</string>
 
-    <!-- 목표 정리 단계의 원인. 이 단계의 요청과 결과는 행동이 아니라 목표 정리라고 말한다. 사용 한도·사용 불가는 기능 전체의 상태라 위 문구를 그대로 쓴다. -->
-    <string name="goal_problem_unsuitable">목표를 알맞게 정리하지 못했어요.</string>
-    <string name="goal_problem_interrupted">목표 정리가 중단됐어요.</string>
-    <string name="goal_problem_cancelled">목표 정리를 취소했어요.</string>
-    <string name="goal_failure_connection_lost">연결이 끊겨 목표를 정리하지 못했어요.</string>
-    <string name="goal_failure_rejected">목표 정리 요청이 거절됐어요.</string>
-    <string name="goal_failure_undecidable">목표를 어떻게 정리할지 정하지 못했어요.</string>
-    <string name="goal_failure_failed">목표를 정리하지 못했어요.</string>
-    <string name="goal_failure_timed_out">목표 정리 시간이 초과됐어요.</string>
+    <!-- 목표 정리 단계의 원인. 이 단계의 요청과 결과는 행동이 아니라 목표 정리라고 말한다. 연결 문제·사용 한도·사용 불가는 기능 전체의 상태라 위 문구를 그대로 쓴다. -->
+    <string name="goal_problem_unsuitable">목표를 알맞게 정리하지 못했어요</string>
+    <string name="goal_problem_interrupted">목표 정리가 중단됐어요</string>
+    <string name="goal_problem_cancelled">목표 정리를 취소했어요</string>
+    <string name="goal_failure_rejected">지금은 목표를 정리하지 못했어요</string>
+    <string name="goal_failure_undecidable">목표를 어떻게 정리할지 정하지 못했어요</string>
+    <string name="goal_failure_failed">목표를 정리하지 못했어요</string>
+    <string name="goal_failure_timed_out">목표 정리 시간이 초과됐어요</string>
 </resources>

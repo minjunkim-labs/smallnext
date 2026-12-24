@@ -1,6 +1,6 @@
 <resources>
-    <!-- DESIGN `icon-ground`·`icon-firefly`. 아이콘과 시작 화면에만 쓴다. -->
-    <color name="icon_ground">#101828</color>
-    <color name="icon_firefly">#FFD84D</color>
-    <color name="icon_jar">#E9EDF5</color>
+    <!-- DESIGN `night`·`firefly`·`ink`와 같은 값이다. 아이콘, 시작 화면, 창 바탕과 시스템 막대에 쓴다. -->
+    <color name="icon_ground">#0B130F</color>
+    <color name="icon_firefly">#D9F26B</color>
+    <color name="icon_jar">#EEF1E2</color>
 </resources>

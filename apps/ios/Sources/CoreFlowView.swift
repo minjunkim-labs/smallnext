@@ -4,6 +4,7 @@ import SmallnextCore
 @MainActor
 struct CoreFlowView: View {
     let flow: ProgressFlow
+    let account: AnonymousAccount?
 
     @State private var goalInputDraft = GoalInput()
     @State private var goalContextExpanded = false
@@ -11,22 +12,34 @@ struct CoreFlowView: View {
     /// `목표` 시트다. 목표 목록과 선택한 목표 보기를 하나로 합쳤다.
     @State private var showingGoals = false
     @State private var editingGoal = false
+    /// `목표` 시트 안에서 `AI와 내 정보` 화면을 열었는지다.
+    @State private var showingAIInfo = false
     @State private var goalStatement = ""
     @State private var showingDeletion = false
     @State private var deletionGoal: GoalDetails?
     @State private var goalInputProblem: String?
+    /// 형식이 맞지 않는 선택 입력이다. 각 입력란 아래에 안내를 보이고, 그 입력을 고치면 그 안내만 지운다.
+    @State private var invalidGoalFields: [GoalContextField] = []
+    /// 다음 갱신에서 초점을 받을 첫 오류 입력란이다.
+    @State private var goalFieldToFocus: GoalContextField?
+    @FocusState private var focusedGoalField: GoalKeyPath?
+    @FocusState private var criteriaFocused: Bool
+    @AccessibilityFocusState private var readGoalField: GoalKeyPath?
     @State private var answerText = ""
     @State private var draftText = ""
     @State private var showingNotes = false
     @State private var headerHeight: CGFloat = 0
     @State private var viewportHeight: CGFloat = 0
     @State private var storageFailed = false
+    /// 저장하지 않은 새 정보 초안이 입력란에 있는지다.
     @State private var editingSupplemental = false
     @State private var supplementalText = ""
     @State private var supplementalFeedback: String?
+    @AccessibilityFocusState private var sheetTitleFocused: Bool
     @AccessibilityFocusState private var noticeFocused: Bool
     @AccessibilityFocusState private var questionFocused: Bool
     @AccessibilityFocusState private var supplementalInputFocused: Bool
+    @AccessibilityFocusState private var supplementalSavedFocused: Bool
     @AccessibilityFocusState private var supplementalFeedbackFocused: Bool
     @FocusState private var supplementalKeyboardFocused: Bool
     /// 완료 연출이다. 값이 있는 동안 다음 화면 대신 `하나 끝났어요.`를 보인다. 진행 모델은 기다리지 않는다.
@@ -42,9 +55,15 @@ struct CoreFlowView: View {
     /// 불티가 출발하는 행동 글 자리와 도착하는 병 자리다(`effectSpace` 기준).
     @State private var textFrame: CGRect?
     @State private var jarFrame: CGRect?
+    /// 실행 화면과 완료 연출의 병이 함께 쓰는 움직임 시계다.
+    @State private var jarMotion = JarMotion()
     /// 되돌린 원래 행동이다. 이 행동이 현재 행동인 동안 작은 행동이 보류로 간 것을 알린다.
     @State private var undoneActionID: Int64?
+    @AppStorage(SmallerHint.key) private var smallerHintSeen = false
     @AppStorage(AIConsent.key) private var aiConsent = false
+    @State private var consent = ConsentPrompt()
+    /// 모든 기록과 계정을 지우는 중이다. 결과를 볼 때까지 `목표` 시트를 닫지 않는다.
+    @State private var deletingAll = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -62,72 +81,27 @@ struct CoreFlowView: View {
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
     }
 
+    /// 나란히 두는 두 칸이다. 접근성 글자 크기에서는 위아래로 쌓는다.
+    private func pair<Content: View>(_ alignment: VerticalAlignment = .top, spacing: CGFloat = FireflySpacing.command,
+                                     @ViewBuilder content: () -> Content) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: FireflySpacing.compact))
+            : AnyLayout(HStackLayout(alignment: alignment, spacing: spacing))
+        return layout { content() }
+    }
+
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: FireflySpacing.section) {
-                    // 머리줄은 최종 목표 문구를 보이지 않는다. 목표 문구는 `목표` 시트에서만 본다.
-                    headerLayout {
-                        Button("목표") { showingGoals = true }
-                            .buttonStyle(.fireflyQuiet)
-                        if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                        if let completedCount {
-                            // 목표 완료로 읽히지 않게 스크린리더에는 행동 수로 읽힌다.
-                            Text("\(completedCount)개 완료")
-                                .fireflyFont(.secondary)
-                                .foregroundStyle(FireflyColor.inkSecondary)
-                                .accessibilityLabel("완료한 행동 \(completedCount)개")
-                        }
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
-
-                    // 상태별 뷰를 위쪽에 맞춰 교체한다. 이동 없이 투명도 전환만 쓴다.
-                    ZStack(alignment: .topLeading) {
-                        screenContent
-                            .modifier(SuggestionTimingMarker(sample: flow.timingSample))
-                            .id(screenIdentity)
-                            .transition(.opacity)
-                    }
-                    .animation(.easeInOut(duration: Motion.nextCard), value: screenIdentity)
-
-                    if storageFailed && !commandsPinned {
-                        storageFailureText
-                    }
-                    if let goalInputProblem {
-                        Text(goalInputProblem).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(FireflySpacing.screenX)
-                .frame(maxWidth: FireflySpacing.contentMaxWidth, alignment: .leading)
-                .frame(maxWidth: .infinity)
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
-            // 분 칸의 숫자 키보드에는 Return이 없다. 아래로 끌어 키보드를 닫는다.
-            .scrollDismissesKeyboard(.interactively)
-            // 질문이 오거나 다시 열 때 막대가 사라지므로, 카드 아래의 질문을 보이게 한다.
-            .onChange(of: smallerQuestionShown, initial: true) { _, shown in
-                guard shown else { return }
-                // 질문 뷰가 배치된 다음에 스크롤해야 위치를 찾는다.
-                DispatchQueue.main.async {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: Motion.nextCard)) {
-                        proxy.scrollTo(Self.smallerQuestionID, anchor: .bottom)
-                    }
-                }
-            }
-        }
-        .background { nightBackground.ignoresSafeArea() }
-        // 스크롤한 내용이 상태 표시줄 글자와 겹치지 않게 가린다.
-        .safeAreaInset(edge: .top, spacing: 0) {
-            Color.clear.frame(height: 0).background(commandsPinned ? FireflyColor.nightDeep : FireflyColor.night)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if completion != nil, pinsCommands(nil) {
-                // 완료 연출 동안에는 다음 화면이 오기 전이라도 막대를 그 자리에 둔다(누를 수 없음).
-                actionBar(nil)
-            } else if case .currentAction(_, let smaller) = flow.screen, pinsCommands(smaller) {
+        VStack(spacing: 0) {
+            scrollingScreen
+            // 완료 연출 동안에는 다음 화면이 오기 전이라도 막대를 그 자리에 둔다(누를 수 없음).
+            if completion != nil {
+                if barShown { actionBar(nil) }
+            } else if case .currentAction(_, let smaller) = flow.screen, barShown {
                 actionBar(smaller)
             }
         }
+        // 막대와 상태 표시줄 뒤까지 바탕 하나가 이어진다.
+        .background { nightBackground.ignoresSafeArea() }
         // 불티 층은 화면 위에 겹치지만 터치를 받지 않고 스크린리더가 건너뛴다.
         .overlay {
             if let completion, !completion.reduced {
@@ -163,7 +137,19 @@ struct CoreFlowView: View {
             if scatter?.id == running.id { scatter = nil }
         }
         // 다시 열면 문구 수정은 처음 상태다.
-        .sheet(isPresented: $showingGoals, onDismiss: { editingGoal = false }) { goalSheet.fireflySheet() }
+        .sheet(isPresented: $showingGoals, onDismiss: {
+            editingGoal = false
+            showingAIInfo = false
+        }) {
+            goalSheet.fireflySheet().interactiveDismissDisabled(deletingAll)
+        }
+        .sheet(isPresented: $consent.isPresented, onDismiss: { closeConsent() }) {
+            AIConsentSheet(agreeTitle: consent.agreeTitle, agree: {
+                aiConsent = true
+                consent.agree()
+            }, later: { consent.isPresented = false })
+            .fireflySheet()
+        }
         .sheet(isPresented: $showingNotes) {
             if case .currentAction(let card, _) = flow.screen {
                 notesSheet(card).fireflySheet().presentationDetents([.medium, .large])
@@ -218,6 +204,65 @@ struct CoreFlowView: View {
         }
     }
 
+    /// 하단 막대 위의 스크롤하는 부분이다.
+    private var scrollingScreen: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: FireflySpacing.section) {
+                    // 머리줄은 최종 목표 문구를 보이지 않는다. 목표 문구는 `목표` 시트에서만 본다.
+                    headerLayout {
+                        Button("목표") { showingGoals = true }
+                            .buttonStyle(.fireflyLeading)
+                        if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+                        if let completedCount {
+                            // 목표 완료로 읽히지 않게 스크린리더에는 행동 수로 읽힌다.
+                            koreanText("\(completedCount)개 완료")
+                                .fireflyFont(.secondary)
+                                .foregroundStyle(FireflyColor.inkSecondary)
+                                .accessibilityLabel("완료한 행동 \(completedCount)개")
+                        }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+
+                    // 상태별 뷰를 위쪽에 맞춰 교체한다. 이동 없이 투명도 전환만 쓴다.
+                    ZStack(alignment: .topLeading) {
+                        screenContent
+                            .modifier(SuggestionTimingMarker(sample: flow.timingSample))
+                            .id(screenIdentity)
+                            .transition(.opacity)
+                    }
+                    .animation(.easeInOut(duration: Motion.nextCard), value: screenIdentity)
+
+                    // 새 정보 저장 실패는 입력란 아래에서 따로 알린다.
+                    if storageFailed && !commandsPinned && supplementalFeedback == nil {
+                        storageFailureText
+                    }
+                    if let goalInputProblem {
+                        koreanText(goalInputProblem).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(FireflySpacing.screenX)
+                .frame(maxWidth: FireflySpacing.contentMaxWidth, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
+            // 분 칸의 숫자 키보드에는 Return이 없다. 아래로 끌어 키보드를 닫는다.
+            .scrollDismissesKeyboard(.interactively)
+            // 질문이 오거나 다시 열 때 막대가 사라지므로, 카드 아래의 질문을 보이게 한다.
+            .onChange(of: smallerQuestionShown, initial: true) { _, shown in
+                guard shown else { return }
+                // 질문 뷰가 배치된 다음에 스크롤해야 위치를 찾는다.
+                DispatchQueue.main.async {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: Motion.nextCard)) {
+                        proxy.scrollTo(Self.smallerQuestionID, anchor: .bottom)
+                    }
+                }
+            }
+        }
+        // 바탕이 이어지므로 스크롤한 내용은 상태 표시줄과 하단 막대 뒤에서 가리지 않고 잘라 낸다. 막대가 없으면 화면 아래 끝까지 보인다.
+        .mask { Rectangle().ignoresSafeArea(edges: barShown ? [] : .bottom) }
+    }
+
     private var screenIdentity: String {
         if let completion { return "completion-\(completion.id)" }
         return switch flow.screen {
@@ -247,169 +292,171 @@ struct CoreFlowView: View {
         switch flow.screen {
         case .stoppedGoal(let card):
             VStack(alignment: .leading, spacing: FireflySpacing.content) {
-                Text("중단한 목표").fireflyFont(.screenTitle).accessibilityAddTraits(.isHeader)
-                Text("진행 상태와 입력·기록을 보관했어요.")
+                koreanText("중단한 목표").fireflyFont(.screenTitle).accessibilityAddTraits(.isHeader)
+                koreanText("진행 상태와 입력·기록을 보관했어요.")
                     .fixedSize(horizontal: false, vertical: true)
                 if let card {
-                    Text("마지막 행동").font(.headline)
-                    Text(card.task).fixedSize(horizontal: false, vertical: true)
+                    koreanText("마지막 행동").fireflyFont(.fieldLabel).accessibilityAddTraits(.isHeader)
+                    koreanText(card.task).fixedSize(horizontal: false, vertical: true)
                     resultSection("이 행동에 남긴 결과", results: card.results)
                     if !card.draft.isEmpty {
-                        Text("입력 초안").font(.headline)
-                        Text(card.draft).fixedSize(horizontal: false, vertical: true)
+                        koreanText("입력 초안").fireflyFont(.fieldLabel).accessibilityAddTraits(.isHeader)
+                        koreanText(card.draft).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
         case .preparingGoal(let question, let criteria, let problem):
             VStack(alignment: .leading, spacing: FireflySpacing.content) {
-                Text("목표 확인")
-                    .fireflyFont(.screenTitle).accessibilityAddTraits(.isHeader)
-                Text(flow.goalDetails?.statement ?? "").fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: FireflySpacing.compact) {
+                    FireflyIcon(name: "flag")
+                    secondaryText(flow.goalDetails?.statement ?? "")
+                }
+                .fireflyFont(.secondary)
                 if let question, problem == nil {
-                    Text(question).font(.headline).fixedSize(horizontal: false, vertical: true)
-                    TextField("알고 있는 답", text: suggestionBinding($answerText), prompt: fireflyPrompt("알고 있는 답"), axis: .vertical)
-                        .fireflyField().accessibilityLabel("목표 확인 질문 답")
-                    commandButton("답 보내기") { try flow.answerGoalQuestion(answerText) }
+                    // 질문이 곧 제목이고 입력란의 이름이다.
+                    screenTitle(question)
+                    TextField("목표 확인 질문 답", text: suggestionBinding($answerText), prompt: fireflyPrompt("예: 이번 주 안에 내야 해요"), axis: .vertical)
+                        .accessibilityLabel("목표 확인 질문 답")
+                        .fireflyExample("예: 이번 주 안에 내야 해요", isEmpty: answerText.isEmpty)
+                        .fireflyField()
+                    suggestionButton("답 보내기") { try flow.answerGoalQuestion(answerText) }
                         .disabled(answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } else if criteria != nil, problem == nil {
-                    Text("완료 조건").font(.headline)
-                    TextField("이 목표가 끝난 기준", text: suggestionBinding($criteriaText), prompt: fireflyPrompt("이 목표가 끝난 기준"), axis: .vertical)
-                        .fireflyField().accessibilityLabel("목표 완료 조건")
-                    Text("현재 상태").font(.headline)
-                    Text(flow.goalDetails?.context.currentState ?? "아직 알려주지 않았어요.")
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("완료 조건과 현재 상태를 확인해 주세요. 완료 조건은 직접 고칠 수 있어요.")
-                        .fixedSize(horizontal: false, vertical: true)
-                    commandButton("확인하고 시작") { try flow.confirmGoal(completionCriteria: criteriaText) }
-                        .disabled(criteriaText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    criteriaReview
                 } else {
-                    suggestionStatus("목표를 정리하고 있어요.", problem: problem)
+                    suggestionStatus(problem, goalStage: true)
                 }
             }
         case .goalInput:
             VStack(alignment: .leading, spacing: FireflySpacing.content) {
-                Text("목표를 한 문장으로 적어 주세요.")
-                    .fireflyFont(.screenTitle)
-                    .accessibilityAddTraits(.isHeader)
-                goalField("목표 한 문장", field: \.statement)
-                DisclosureGroup("아는 맥락 보태기 (선택)", isExpanded: $goalContextExpanded) {
-                    VStack(alignment: .leading, spacing: FireflySpacing.content) {
-                        goalField("기한 (선택)", field: \.deadline)
-                        goalField("현재 상태 (선택)", field: \.currentState)
-                        goalField("막힌 점 (선택)", field: \.blocker)
-                        goalField("자료 링크 (선택, 한 줄에 하나)", field: \.materialLinks, keyboard: .URL)
-                        goalField("고른 발췌·요약 (선택)", field: \.materialExcerpt)
-                        goalField("지금 쓸 수 있는 시간 (선택, 분)", field: \.availableMinutes, keyboard: .asciiCapableNumberPad)
-                        Text("자료는 링크와 직접 고른 발췌·요약만 보내요. 링크의 내용은 자동으로 읽지 않아요.")
-                            .font(.footnote).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.top, FireflySpacing.command)
-                }
-                commandButton("첫 행동 받기") { try flow.prepareGoal() }
+                screenTitle("무엇을 이루고 싶나요?")
+                goalField("목표 한 문장", prompt: GoalExample.prompt, field: \.statement,
+                          minLines: goalContextExpanded ? 1 : 3, showsTitle: false)
+                goalExamples
+                goalContextToggle
+                if goalContextExpanded { goalContextFields }
+                suggestionButton("첫 행동 받기", agree: "동의하고 첫 행동 받기") { try flow.prepareGoal() }
                 .disabled(trimmedGoal.isEmpty)
+            }
+            .onChange(of: goalFieldToFocus) { _, field in
+                guard let field else { return }
+                goalFieldToFocus = nil
+                // 접어 둔 선택 입력이 펼쳐져 배치된 다음에 초점을 옮긴다.
+                DispatchQueue.main.async {
+                    focusedGoalField = field.keyPath
+                    readGoalField = field.keyPath
+                }
             }
         case .insufficientInfo(let notice, let isPrevious):
             VStack(alignment: .leading, spacing: FireflySpacing.content) {
-                Text("지금은 새 행동을 제안하기 어려워요.")
-                    .fireflyFont(.screenTitle)
-                    .accessibilityAddTraits(.isHeader)
+                screenTitle("조금만 더 알려 주세요")
                     .accessibilityFocused($noticeFocused)
-                Text(verbatim: notice.reason)
+                koreanText(notice.reason)
                     .fixedSize(horizontal: false, vertical: true)
-                if flow.supplementalContext?.hasChangesSinceNotice == true {
-                    Text("이 안내 이후 새 정보를 저장했어요. 아직 다시 제안받지 않았어요.")
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if isPrevious {
-                    Text("이전 입력에 대한 안내예요.")
-                        .fixedSize(horizontal: false, vertical: true)
+                if isPrevious, flow.supplementalContext?.hasChangesSinceNotice != true {
+                    secondaryText("이전 입력에 대한 안내예요")
                 }
-                if editingSupplemental, let goalID = flow.goalDetails?.id {
-                    supplementalEditor(goalID: goalID)
-                } else {
-                    Button("새 정보 추가") {
-                        supplementalText = flow.supplementalContext?.draftText ?? flow.supplementalContext?.confirmedText ?? ""
-                        supplementalFeedback = nil
-                        editingSupplemental = true
-                    }
-                    .buttonStyle(.fireflyText)
-                    .accessibilityHint("이 목표에 추가할 내용을 작성합니다. 저장만으로 AI에 보내지 않습니다.")
-                }
-                if flow.canRequestWithNewInformation {
-                    commandButton("새 정보로 다시 제안") {
-                        try flow.retrySuggestion()
-                        supplementalFeedback = nil
-                    }
-                    .accessibilityHint("확인해 저장한 추가 내용으로 원래 요청을 한 번 이어갑니다. 작성 중인 초안은 보내지 않습니다.")
-                    Text("확인해 저장한 내용만 보내요. 편집 중인 초안은 보내지 않아요.")
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let supplementalFeedback {
-                    Text(supplementalFeedback)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityFocused($supplementalFeedbackFocused)
-                }
+                if let goalID = flow.goalDetails?.id { supplementalEditor(goalID: goalID) }
                 commandButton("돌아가기", prominent: false) {
                     if notice.requestKind == .smaller {
                         try flow.dismissInformationNotice()
                         editingSupplemental = false
                     } else { showingGoals = true }
                 }
-                .accessibilityHint(notice.requestKind == .smaller ? "현재 행동으로 돌아갑니다. 저장한 행동과 안내를 유지합니다." : "목표로 돌아갑니다. 저장한 목표와 안내를 유지합니다.")
+                .accessibilityHint(notice.requestKind == .smaller ? "현재 행동으로 돌아가요. 저장한 행동과 안내를 유지해요." : "목표로 돌아가요. 저장한 목표와 안내를 유지해요.")
             }
             .accessibilityElement(children: .contain)
-            .onAppear { if !editingSupplemental { noticeFocused = true } }
+            .onAppear {
+                restoreSupplementalDraft()
+                if editingSupplemental {
+                    supplementalKeyboardFocused = true
+                    supplementalInputFocused = true
+                } else { noticeFocused = true }
+            }
         case .actionQuestion(let question):
             VStack(alignment: .leading, spacing: FireflySpacing.content) {
-                questionAnswer(question, prompt: "알고 있는 답")
+                questionAnswer(question, prompt: "예: 이번 주 안에 내야 해요", asTitle: true)
                 commandButton("돌아가기", prominent: false) { showingGoals = true }
-                    .accessibilityHint("목표로 돌아갑니다. 작성 중인 답은 보존합니다.")
+                    .accessibilityHint("목표로 돌아가요. 작성 중인 답은 보존해요.")
             }
         case .awaitingFirstAction(_, let problem):
-            waitingStatus(problem)
+            suggestionStatus(problem)
         case .currentAction(let card, let smaller):
             actionScreen(card, smaller: smaller)
                 .id(card.id)
                 .transition(.opacity)
         case .awaitingNextAction(let problem):
-            waitingStatus(problem)
+            suggestionStatus(problem)
         case .onHold(let deferred, let status):
             onHold(deferred, status: status)
         }
     }
 
+    /// 새 정보 입력란과 버튼 하나다. 저장하기 전에는 `저장`, 저장한 뒤에는 `이 정보로 다시 제안`이다. 다시 고치면 `저장`으로 돌아간다.
+    /// 저장과 보내기는 따로 누르고, 저장하지 않은 초안은 보내지 않는다.
+    @ViewBuilder
     private func supplementalEditor(goalID: Int64) -> some View {
-        VStack(alignment: .leading, spacing: FireflySpacing.command) {
-            Text("추가로 알려줄 내용").font(.headline)
-            TextField("추가로 알려줄 내용", text: Binding(get: { supplementalText }, set: { text in
-                guard editingSupplemental, flow.goalDetails?.id == goalID else { return }
-                supplementalText = text
-                supplementalFeedback = nil
-                do {
-                    try flow.updateSupplementalDraft(text, for: goalID)
-                    storageFailed = false
-                } catch { reportSupplementalFailure(error) }
-            }), prompt: fireflyPrompt("추가로 알려줄 내용"), axis: .vertical)
-            .fireflyField()
-            .accessibilityLabel("추가로 알려줄 내용")
-            .accessibilityHint("작성 중인 초안은 이 목표에만 저장하며 AI에 보내지 않습니다.")
-            .accessibilityFocused($supplementalInputFocused)
-            .focused($supplementalKeyboardFocused)
-            Text("작성 중인 초안과 확인해 저장한 내용은 구분해 보관해요. 저장만으로 AI에 보내지 않아요.")
+        TextField("추가로 알려줄 내용", text: Binding(get: { supplementalText }, set: { text in
+            // 초점만 옮겨도 같은 글자로 불릴 수 있다. 고쳤을 때만 초안으로 저장한다.
+            guard flow.goalDetails?.id == goalID, text != supplementalText else { return }
+            supplementalText = text
+            editingSupplemental = true
+            supplementalFeedback = nil
+            consent.clearNotice()
+            do {
+                try flow.updateSupplementalDraft(text, for: goalID)
+                storageFailed = false
+            } catch { reportSupplementalFailure(error) }
+        }), prompt: fireflyPrompt("예: 경력은 3년이에요"), axis: .vertical)
+        .lineLimit(3...)
+        .accessibilityLabel("추가로 알려줄 내용")
+        .accessibilityHint("작성 중인 초안은 이 목표에만 저장하며 AI에 보내지 않아요.")
+        .accessibilityFocused($supplementalInputFocused)
+        .focused($supplementalKeyboardFocused)
+        .fireflyExample("예: 경력은 3년이에요", isEmpty: supplementalText.isEmpty)
+        .fireflyField()
+        if let supplementalFeedback {
+            koreanText(supplementalFeedback)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("확인하고 저장") {
-                if run({ try flow.confirmSupplementalContext(supplementalText, for: goalID) }) {
-                    editingSupplemental = false
-                    supplementalFeedback = "보충 내용을 저장했어요."
-                    supplementalFeedbackFocused = true
-                    AccessibilityNotification.Announcement("보충 내용을 저장했어요.").post()
+                .accessibilityFocused($supplementalFeedbackFocused)
+        }
+        switch SupplementalStep(flow: flow, text: supplementalText, editing: editingSupplemental) {
+        case .save(let enabled):
+            Button("저장") { saveSupplemental(goalID: goalID) }
+                .buttonStyle(.fireflyPrimary)
+                .disabled(!enabled)
+        case .send:
+            pair(.firstTextBaseline, spacing: FireflySpacing.compact) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    FireflyIcon(name: "checkmark", color: FireflyColor.firefly)
+                    koreanText("저장됨").fireflyFont(.metaValue)
                 }
+                secondaryText("아직 AI에 안 보냈어요")
             }
-            .buttonStyle(.fireflyPrimary)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Self.supplementalSavedMessage)
+            .accessibilityFocused($supplementalSavedFocused)
+            suggestionButton("이 정보로 다시 제안",
+                             hint: "확인해 저장한 새 정보로 원래 요청을 한 번 이어가요. 작성 중인 초안은 보내지 않아요.") {
+                try flow.retrySuggestion()
+            }
         }
-        .onAppear {
-            supplementalKeyboardFocused = true
+    }
+
+    private static let supplementalSavedMessage = "저장됨. 아직 AI에 안 보냈어요"
+
+    private func saveSupplemental(goalID: Int64) {
+        guard run({ try flow.confirmSupplementalContext(supplementalText, for: goalID) }) else { return }
+        editingSupplemental = false
+        supplementalKeyboardFocused = false
+        // 이미 보낸 내용과 같거나 지운 것이면 보낼 것이 없어 저장만 알린다.
+        guard flow.canRequestWithNewInformation else {
             supplementalInputFocused = true
+            AccessibilityNotification.Announcement("저장됨").post()
+            return
         }
+        supplementalSavedFocused = true
+        AccessibilityNotification.Announcement(Self.supplementalSavedMessage).post()
     }
 
     private func restoreSupplementalDraft() {
@@ -421,7 +468,7 @@ struct CoreFlowView: View {
     private func reportSupplementalFailure(_ error: Error) {
         let message: String
         if case ProgressFlowError.supplementalContextTooLarge = error {
-            message = "추가 내용은 UTF-8 32KiB까지 저장할 수 있어요. 작성한 내용을 줄여 주세요. 현재 편집 내용은 화면에 남아 있어요."
+            message = "내용이 너무 길어요. 조금 줄여 주세요. 적은 내용은 그대로 있어요."
         } else {
             message = "저장하지 못했어요. 현재 편집 내용을 유지했어요. 다시 시도해 주세요."
         }
@@ -433,159 +480,382 @@ struct CoreFlowView: View {
 
     /// 링크 칸은 URL 키보드(Return은 한 줄에 하나를 위한 줄바꿈), 분 칸은 숫자 키보드를 쓴다. 나머지는 글자 키보드다.
     /// 분은 `Int`로 읽어 ASCII 숫자만 받으므로, 지역 설정의 현지 숫자를 내지 않는 ASCII 숫자 키보드를 쓴다.
-    private func goalField(_ title: String, field: WritableKeyPath<GoalInput, String>, keyboard: UIKeyboardType = .default) -> some View {
-        VStack(alignment: .leading, spacing: FireflySpacing.compact) {
-            Text(title).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+    /// 형식이 맞지 않으면 안내를 입력란 바로 아래에 보이고, VoiceOver는 그 안내를 입력란의 이름 뒤에 읽는다.
+    private func goalField(_ title: String, prompt: String, field: GoalKeyPath, keyboard: UIKeyboardType = .default,
+                           minLines: Int = 1, showsTitle: Bool = true) -> some View {
+        let problem = invalidGoalFields.first { $0.keyPath == field }?.problem
+        let label = problem.map { "\(title). \($0)" } ?? title
+        return VStack(alignment: .leading, spacing: 6) {
+            if showsTitle { koreanText(title).fireflyFont(.fieldLabel).fixedSize(horizontal: false, vertical: true) }
             TextField(title, text: Binding(
                 get: { goalInputDraft[keyPath: field] },
-                set: { text in
-                    guard flow.screen == .goalInput else { return }
-                    goalInputDraft[keyPath: field] = text
-                    goalInputProblem = nil
-                    do {
-                        try flow.updateGoalInput(goalInputDraft)
-                        storageFailed = false
-                    } catch {
-                        storageFailed = true
-                    }
-                }
-            ), prompt: fireflyPrompt(title), axis: .vertical)
+                set: { updateGoalInput($0, field: field) }
+            ), prompt: fireflyPrompt(prompt), axis: .vertical)
+                .lineLimit(minLines...)
                 .font(.body)
                 .keyboardType(keyboard)
                 // 링크는 대문자로 바꾸거나 자동 고침하지 않는다.
                 .textContentType(keyboard == .URL ? .URL : nil)
                 .textInputAutocapitalization(keyboard == .URL ? .never : nil)
                 .autocorrectionDisabled(keyboard == .URL)
+                .accessibilityLabel(label)
+                .focused($focusedGoalField, equals: field)
+                .accessibilityFocused($readGoalField, equals: field)
+                .fireflyExample(prompt, isEmpty: goalInputDraft[keyPath: field].isEmpty)
                 .fireflyField()
-                .accessibilityLabel(title)
+            if let problem {
+                koreanText(problem)
+                    .font(.footnote)
+                    .foregroundStyle(FireflyColor.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // 입력란의 이름과 함께 읽히므로 두 번 읽지 않게 한다.
+                    .accessibilityHidden(true)
+            }
         }
     }
 
+    /// 입력란에 적은 글과 예시 칩이 채운 글을 같은 길로 저장한다.
+    private func updateGoalInput(_ text: String, field: GoalKeyPath) {
+        guard flow.screen == .goalInput else { return }
+        consent.clearNotice()
+        // 초점만 옮겨도 같은 글자로 불릴 수 있다. 고쳤을 때만 이 입력란의 안내를 지운다.
+        if goalInputDraft[keyPath: field] != text { invalidGoalFields.removeAll { $0.keyPath == field } }
+        goalInputDraft[keyPath: field] = text
+        goalInputProblem = nil
+        do {
+            try flow.updateGoalInput(goalInputDraft)
+            storageFailed = false
+        } catch { reportAutosaveFailure() }
+    }
+
+    /// 목표 입력란이 비어 있을 때만 보이는 예시 칩이다. 누르면 그 글로 입력란을 채운다.
+    @ViewBuilder
+    private var goalExamples: some View {
+        let examples = GoalExample.chips(for: goalInputDraft)
+        if !examples.isEmpty {
+            WrapLayout {
+                ForEach(examples, id: \.self) { example in
+                    Button(example) {
+                        updateGoalInput(example, field: \.statement)
+                        // 누른 칩이 사라지므로 채운 입력란으로 초점을 옮긴다.
+                        DispatchQueue.main.async { readGoalField = \.statement }
+                    }
+                    .buttonStyle(.fireflyChip)
+                }
+            }
+        }
+    }
+
+    /// 선택 입력을 펼치고 접는 줄이다. 펼치면 같은 줄이 구역 제목이 된다.
+    private var goalContextToggle: some View {
+        Button { goalContextExpanded.toggle() } label: {
+            HStack(alignment: .firstTextBaseline, spacing: FireflySpacing.compact) {
+                if !goalContextExpanded { FireflyIcon(name: "plus", color: FireflyColor.firefly) }
+                koreanText("정보 더하기")
+                if goalContextExpanded {
+                    secondaryText("선택")
+                    Spacer(minLength: 0)
+                    FireflyIcon(name: "chevron.up")
+                }
+            }
+        }
+        .buttonStyle(.fireflyQuiet)
+        .accessibilityLabel("정보 더하기")
+        .accessibilityValue(goalContextExpanded ? "선택, 펼쳐짐" : "선택, 접힘")
+    }
+
+    private var goalContextFields: some View {
+        VStack(alignment: .leading, spacing: FireflySpacing.content) {
+            pair {
+                goalField("기한", prompt: "예: 금요일", field: \.deadline)
+                goalField("쓸 수 있는 시간(분)", prompt: "예: 30", field: \.availableMinutes, keyboard: .asciiCapableNumberPad)
+            }
+            goalField("현재 상태", prompt: "예: 2년 전 파일이 있어요", field: \.currentState)
+            goalField("막힌 점", prompt: "예: 뭐부터 할지 모르겠어요", field: \.blocker)
+            koreanText("자료").font(.headline).accessibilityAddTraits(.isHeader)
+            goalField("링크 (한 줄에 하나)", prompt: "예: https://example.com", field: \.materialLinks, keyboard: .URL)
+            goalField("필요한 부분", prompt: "예: 지원 자격과 제출 서류 안내", field: \.materialExcerpt, minLines: 2)
+            HStack(alignment: .firstTextBaseline, spacing: FireflySpacing.compact) {
+                FireflyIcon(name: "link")
+                secondaryText("링크 속 내용은 읽지 않아요")
+            }
+            .fireflyFont(.secondary)
+        }
+    }
+
+    /// 완료 조건을 확인하고 고치는 부분이다. 현재 상태는 적은 사람에게만 보인다.
+    @ViewBuilder
+    private var criteriaReview: some View {
+        screenTitle(Self.criteriaTitle)
+        HStack(alignment: .firstTextBaseline, spacing: FireflySpacing.compact) {
+            TextField("목표 완료 조건", text: suggestionBinding($criteriaText), prompt: fireflyPrompt("예: 새 이력서를 PDF로 저장했다"), axis: .vertical)
+                .focused($criteriaFocused)
+                .accessibilityLabel("목표 완료 조건")
+                .fireflyExample("예: 새 이력서를 PDF로 저장했다", isEmpty: criteriaText.isEmpty)
+            // 고칠 수 있다는 표시다. 눌러도 입력란으로 간다.
+            FireflyIcon(name: "pencil").onTapGesture { criteriaFocused = true }
+        }
+        .fireflyField()
+        if let currentState = flow.goalDetails?.context.currentState {
+            VStack(alignment: .leading, spacing: 4) {
+                koreanText("현재 상태").fireflyFont(.fieldLabel)
+                koreanText(currentState).fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+        }
+        suggestionButton("이대로 시작") { try flow.confirmGoal(completionCriteria: criteriaText) }
+            .disabled(criteriaText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
     /// `목표` 시트다. 목표 목록과 선택한 목표 보기를 하나로 합쳤다.
-    /// 위에서부터 목표 고르기(`새 목표`는 위 막대), 선택한 목표의 문구 보기·수정, 완료 조건, `나중에 할 행동`과 `다시 시작`, `중단`, 삭제, 처리방침과 AI 전송 동의 철회다.
+    /// 위에서부터 선택한 목표(문구와 수정, 완료 수, 완료 조건, `중단`, `삭제`), `나중에 할 행동`과 `다시 시작`, `다른 목표`, `AI와 내 정보`로 가는 줄이다(`새 목표`는 위 막대).
     /// 목록은 글로만 보인다(카드·테두리 없음). 삭제는 확인 알림을 거친다.
     private var goalSheet: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: FireflySpacing.content) {
-                    if flow.goals.isEmpty {
-                        Text("저장한 목표가 없어요.")
-                    }
-                    ForEach(flow.goals) { goal in
-                        Button {
-                            if run({ try flow.selectGoal(goal.id) }) { showingGoals = false }
-                        } label: {
-                            VStack(alignment: .leading, spacing: FireflySpacing.compact) {
-                                Text(goal.statement).font(.headline)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Text(goal.isStopped ? "중단" : "진행 중")
-                                    .font(.subheadline).foregroundStyle(FireflyColor.inkSecondary)
-                                Text("완료한 행동 \(goal.completedActionCount)개")
-                                    .font(.subheadline).foregroundStyle(FireflyColor.inkSecondary)
-                                if goal.id == flow.goalDetails?.id {
-                                    Label("선택한 목표", systemImage: "checkmark")
-                                        .font(.subheadline)
-                                        .foregroundStyle(FireflyColor.firefly)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    if let goal = flow.goalDetails {
-                        Rectangle().fill(FireflyColor.line).frame(height: 1).accessibilityHidden(true)
-                        selectedGoal(goal)
-                    }
-                    if storageFailed { Text("저장하지 못했어요. 다시 시도해 주세요.") }
-                    if let url = AIConsent.privacyPolicyURL() {
-                        Link(destination: url) {
-                            Text("개인정보 처리방침")
-                                .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
-                    }
-                    if FeatureFlags.userServerAI && aiConsent {
-                        Button("AI 전송 동의 철회", role: .destructive) {
-                            showingGoals = false
-                            aiConsent = false
-                        }
-                        .buttonStyle(.fireflyDestructive)
-                        .accessibilityHint("이후 목표와 자료를 AI로 보내지 않습니다. 동의 화면에서 기록과 익명 계정을 삭제할 수 있습니다.")
-                    }
+        VStack(spacing: 0) {
+            sheetHeader
+            if showingAIInfo { aiInfoScreen } else { goalList }
+        }
+        // 화면이 바뀌면 VoiceOver가 새 제목부터 읽는다.
+        .onChange(of: showingAIInfo) { _, _ in
+            DispatchQueue.main.async { sheetTitleFocused = true }
+        }
+        .alert("목표를 삭제할까요?", isPresented: $showingDeletion, presenting: deletionGoal) { goal in
+            Button("삭제", role: .destructive) {
+                if run({ try flow.deleteGoal(goal.id, confirmed: true) }) {
+                    showingGoals = false
                 }
-                .padding(FireflySpacing.screenX)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .navigationTitle("목표")
-            .navigationBarTitleDisplayMode(.inline)
-            // 시스템 도구 막대 버튼은 36pt라서 48pt 글자 버튼 줄을 제목 아래에 고정한다(DESIGN 간격).
-            .safeAreaInset(edge: .top, spacing: 0) {
-                HStack {
+            Button("취소", role: .cancel) { }
+        } message: { goal in
+            Text("‘\(goal.statement)’의 행동·결과·입력·완료 기록을 지워요. 삭제 후에는 복구할 수 없어요.")
+        }
+    }
+
+    private var goalList: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: FireflySpacing.content) {
+                if flow.goals.isEmpty {
+                    koreanText("저장한 목표가 없어요.")
+                }
+                if let goal = flow.goalDetails { selectedGoal(goal) }
+                otherGoals
+                if storageFailed { koreanText("저장하지 못했어요. 다시 시도해 주세요.") }
+                if FeatureFlags.userServerAI {
+                    Rectangle().fill(FireflyColor.line).frame(height: 1).accessibilityHidden(true)
+                    Button { showingAIInfo = true } label: {
+                        chevronRow("AI와 내 정보", detail: Self.aiInfoDetail)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("AI와 내 정보")
+                    .accessibilityHint(Self.aiInfoDetail)
+                } else {
+                    PrivacyPolicyLink()
+                }
+            }
+            .padding(FireflySpacing.screenX)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private static let aiInfoDetail = "동의 철회, 기록·계정 삭제, 처리방침"
+
+    /// 시트의 머리줄 한 줄이다. 시스템 도구 막대 버튼은 36pt라서 48pt 버튼 줄을 직접 둔다(DESIGN 간격).
+    /// 목표 화면은 `닫기`·제목·`새 목표`, `AI와 내 정보` 화면은 뒤로·제목이다. 지우는 동안에는 모두 누를 수 없다.
+    private var sheetHeader: some View {
+        HStack(spacing: FireflySpacing.compact) {
+            Group {
+                if showingAIInfo {
+                    Button { showingAIInfo = false } label: { FireflyIcon(name: "chevron.left", color: FireflyColor.ink) }
+                        .buttonStyle(.fireflyLeading)
+                        .accessibilityLabel("뒤로")
+                } else {
                     Button("닫기") { showingGoals = false }
-                        .buttonStyle(.fireflyQuiet)
-                    Spacer()
+                        .buttonStyle(.fireflyLeading)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            koreanText(showingAIInfo ? "AI와 내 정보" : "목표")
+                .font(.headline)
+                .multilineTextAlignment(.center)
+                .layoutPriority(1)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("sheet-title")
+                .accessibilityFocused($sheetTitleFocused)
+            Group {
+                if showingAIInfo {
+                    Color.clear.frame(height: 0)
+                } else {
                     Button("새 목표") {
                         if run({ try flow.startNewGoal() }) { showingGoals = false }
                     }
-                    .buttonStyle(.fireflyText)
+                    .buttonStyle(.fireflyTrailing)
                 }
-                .padding(.horizontal, FireflySpacing.screenX)
-                .background(FireflyColor.sheet)
             }
-            .alert("목표를 삭제할까요?", isPresented: $showingDeletion, presenting: deletionGoal) { goal in
-                Button("삭제", role: .destructive) {
-                    if run({ try flow.deleteGoal(goal.id, confirmed: true) }) {
-                        showingGoals = false
-                    }
-                }
-                Button("취소", role: .cancel) { }
-            } message: { goal in
-                Text("‘\(goal.statement)’의 행동·결과·입력·완료 기록을 지워요. 삭제 후에는 복구할 수 없어요.")
-            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
+        .disabled(deletingAll)
+        // 시스템 제목 막대처럼 머리줄은 아주 큰 글꼴을 끝까지 따르지 않는다. 세 칸이 한 줄에 남는다.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .padding(.horizontal, FireflySpacing.screenX)
+        .padding(.top, FireflySpacing.compact)
+    }
+
+    /// `목표` 시트 안의 `AI와 내 정보` 화면이다. 지우는 동안에는 뒤로 가기(버튼, 왼쪽 가장자리 쓸기, VoiceOver 뒤로)와 닫기를 막는다.
+    private var aiInfoScreen: some View {
+        ScrollView {
+            AIInfoSection(consented: aiConsent, withdraw: { aiConsent = false },
+                          deleteLocalData: { try deleteAllGoals() },
+                          deleteAccount: account.flatMap { account in
+                              account.exists ? { try await account.delete() } : nil
+                          },
+                          hasLocalData: !flow.goals.isEmpty || flow.goalInput != GoalInput(),
+                          deleting: $deletingAll)
+                .padding(FireflySpacing.screenX)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
+            if value.startLocation.x < FireflySpacing.screenX, value.translation.width > 60,
+               abs(value.translation.height) < value.translation.width { closeAIInfo() }
+        })
+        .accessibilityAction(.escape) { closeAIInfo() }
+    }
+
+    private func closeAIInfo() {
+        if !deletingAll { showingAIInfo = false }
+    }
+
+    /// 선택하지 않은 목표들이다. 누르면 그 목표로 바꾸고 시트를 닫는다.
+    @ViewBuilder
+    private var otherGoals: some View {
+        let others = flow.goals.filter { $0.id != flow.goalDetails?.id }
+        if !others.isEmpty {
+            VStack(alignment: .leading, spacing: FireflySpacing.compact) {
+                koreanText("다른 목표").fireflyFont(.fieldLabel).accessibilityAddTraits(.isHeader)
+                ForEach(others) { goal in
+                    Button {
+                        if run({ try flow.selectGoal(goal.id) }) { showingGoals = false }
+                    } label: {
+                        chevronRow(goal.statement, detail: completedText(goal), dimmed: goal.isStopped)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(goal.statement), \(completedLabel(goal))")
+                }
+            }
+            .padding(.top, FireflySpacing.command)
+        }
+    }
+
+    private func completedText(_ goal: GoalSummary) -> String {
+        goal.isStopped ? "중단 · \(goal.completedActionCount)개 완료" : "\(goal.completedActionCount)개 완료"
+    }
+
+    /// 목표 완료로 읽히지 않게 스크린리더에는 행동 수로 읽힌다.
+    private func completedLabel(_ goal: GoalSummary) -> String {
+        goal.isStopped ? "중단, 완료한 행동 \(goal.completedActionCount)개" : "완료한 행동 \(goal.completedActionCount)개"
+    }
+
+    /// 누르면 다른 곳으로 가는 줄이다. 이름, 둘째 줄, 오른쪽 화살표가 있다.
+    private func chevronRow(_ title: String, detail: String, dimmed: Bool = false) -> some View {
+        HStack(spacing: FireflySpacing.command) {
+            VStack(alignment: .leading, spacing: 2) {
+                koreanText(title).font(.headline)
+                    .foregroundStyle(dimmed ? FireflyColor.inkSecondary : FireflyColor.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                secondaryText(detail)
+            }
+            Spacer(minLength: 0)
+            FireflyIcon(name: "chevron.right")
+        }
+        .padding(.vertical, FireflySpacing.compact)
+        .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func deleteAllGoals() throws {
+        try flow.deleteAllGoals(confirmed: true)
+        smallerHintSeen = false
+        // 이미 목표 입력 화면이면 화면이 바뀌지 않는다. 지운 입력이 다음 명령에서 다시 저장되지 않게 여기서 비운다.
+        goalInputDraft = flow.goalInput
+        goalInputProblem = nil
+        invalidGoalFields = []
+        storageFailed = false
+        consent.clearNotice()
     }
 
     /// `목표` 시트의 선택한 목표 부분이다. 최종 목표 문구는 여기서만 보인다.
     @ViewBuilder
     private func selectedGoal(_ goal: GoalDetails) -> some View {
-        Text("목표 문구").font(.headline).accessibilityAddTraits(.isHeader)
-        if editingGoal {
-            TextField("목표 문구", text: $goalStatement, prompt: fireflyPrompt("목표 문구"), axis: .vertical)
-                .fireflyField().accessibilityLabel("목표 문구")
-            Text("문구만 고쳐요. 완료 조건과 진행 상태는 유지해요.")
-                .fixedSize(horizontal: false, vertical: true)
-            commandButton("문구 저장", prominent: false) {
-                try flow.editGoalStatement(goalStatement)
-                editingGoal = false
+        let summary = flow.goals.first { $0.id == goal.id }
+        VStack(alignment: .leading, spacing: FireflySpacing.compact) {
+            if editingGoal { statementEditor } else { statementRow(goal) }
+            if let summary {
+                HStack(spacing: FireflySpacing.compact) {
+                    // 반딧불이 점은 장식이라 다섯까지만 그린다. 수는 옆 글이 전한다.
+                    if summary.completedActionCount > 0 {
+                        HStack(spacing: 0) {
+                            ForEach(0..<min(summary.completedActionCount, 5), id: \.self) { _ in FireflyDot() }
+                        }
+                    }
+                    koreanText(completedText(summary)).fireflyFont(.metaValue)
+                        .accessibilityLabel(completedLabel(summary))
+                }
             }
-            .disabled(goalStatement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        } else {
-            Text(goal.statement).fixedSize(horizontal: false, vertical: true)
-            Button("문구 수정") {
+            if let criteria = goal.completionCriteria { metaRow("flag", "끝나면", criteria) }
+        }
+        pair {
+            if summary?.isStopped != true {
+                Button("중단") {
+                    if run({ try flow.stopGoal() }) { showingGoals = false }
+                }
+                .buttonStyle(.fireflyOutline)
+                .accessibilityLabel("목표 중단")
+            }
+            Button("삭제", role: .destructive) {
+                deletionGoal = goal
+                showingDeletion = true
+            }
+            .buttonStyle(.fireflyDestructive)
+            .accessibilityLabel("목표 삭제")
+        }
+        if !goal.deferredActions.isEmpty, canResumeFromGoal {
+            VStack(alignment: .leading, spacing: FireflySpacing.compact) {
+                koreanText("나중에 할 행동").fireflyFont(.fieldLabel).accessibilityAddTraits(.isHeader)
+                ForEach(goal.deferredActions) { action in
+                    deferredRow(action) { showingGoals = false }
+                }
+            }
+            .padding(.top, FireflySpacing.command)
+        }
+    }
+
+    private func statementRow(_ goal: GoalDetails) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: FireflySpacing.compact) {
+            koreanText(goal.statement)
+                .fireflyFont(.sheetTitle)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            Button {
                 goalStatement = goal.statement
                 editingGoal = true
-            }
-            .buttonStyle(.fireflyText)
+            } label: { FireflyIcon(name: "pencil", color: FireflyColor.ink) }
+            .buttonStyle(.fireflyQuiet)
+            .accessibilityLabel("문구 수정")
         }
-        Text("완료 조건").font(.headline).accessibilityAddTraits(.isHeader)
-        Text(goal.completionCriteria ?? "아직 확인하지 않았어요.")
-            .fixedSize(horizontal: false, vertical: true)
-        if !goal.deferredActions.isEmpty, canResumeFromGoal {
-            heldActions(goal.deferredActions)
+    }
+
+    @ViewBuilder
+    private var statementEditor: some View {
+        koreanText("목표 문구").fireflyFont(.fieldLabel).accessibilityAddTraits(.isHeader)
+        TextField("목표 문구", text: $goalStatement, prompt: fireflyPrompt(GoalExample.prompt), axis: .vertical)
+            .accessibilityLabel("목표 문구")
+            .fireflyExample(GoalExample.prompt, isEmpty: goalStatement.isEmpty)
+            .fireflyField()
+        commandButton("문구 저장", prominent: false) {
+            try flow.editGoalStatement(goalStatement)
+            editingGoal = false
         }
-        if !flow.goals.contains(where: { $0.id == goal.id && $0.isStopped }) {
-            Button("중단") {
-                if run({ try flow.stopGoal() }) { showingGoals = false }
-            }
-            .buttonStyle(.fireflyOutline)
-            .accessibilityLabel("목표 중단")
-        }
-        Button("목표 삭제", role: .destructive) {
-            deletionGoal = goal
-            showingDeletion = true
-        }
-        .buttonStyle(.fireflyDestructive)
+        .disabled(goalStatement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     /// `다시 시작`은 현재 행동이나 보류 중 화면에서만 한다. 중단한 목표·질문·안내 화면에서는 목록을 숨긴다.
@@ -596,30 +866,26 @@ struct CoreFlowView: View {
         }
     }
 
-    /// `목표` 시트의 `나중에 할 행동` 목록이다. 현재 행동이 있으면 `다시 시작`할 때 그 행동이 나중에 할 행동으로 간다.
-    private func heldActions(_ deferred: [ActionCard]) -> some View {
-        VStack(alignment: .leading, spacing: FireflySpacing.command) {
-            Text("나중에 할 행동").font(.headline).accessibilityAddTraits(.isHeader)
-            if case .currentAction = flow.screen {
-                Text("다시 시작하면 하던 행동은 나중에 할 행동으로 옮겨요.")
-                    .font(.subheadline)
-                    .foregroundStyle(FireflyColor.inkSecondary)
+    /// `나중에 할 행동` 한 줄이다. 오른쪽 `다시 시작`을 누르면 하던 행동은 나중에 할 행동으로 간다. `resumed`는 다시 시작한 뒤에 한다.
+    private func deferredRow(_ action: ActionCard, resumed: @escaping @MainActor () -> Void = {}) -> some View {
+        pair(.center) {
+            VStack(alignment: .leading, spacing: 2) {
+                koreanText(action.task)
+                    .font(.headline)
                     .fixedSize(horizontal: false, vertical: true)
+                secondaryText(action.doneWhen)
+                    .accessibilityLabel("끝나면 \(action.doneWhen)")
             }
-            ForEach(deferred) { action in
-                VStack(alignment: .leading, spacing: FireflySpacing.compact) {
-                    Text(action.task).fixedSize(horizontal: false, vertical: true)
-                    Text("끝나면: \(action.doneWhen)")
-                        .font(.subheadline)
-                        .foregroundStyle(FireflyColor.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    commandButton("다시 시작", prominent: false) {
-                        try flow.resume(action.id)
-                        showingGoals = false
-                    }
-                    .accessibilityLabel("다시 시작: \(action.task)")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("다시 시작") {
+                run {
+                    try flow.resume(action.id)
+                    resumed()
                 }
             }
+            .buttonStyle(.fireflyText)
+            .fixedSize()
+            .accessibilityLabel("다시 시작: \(action.task)")
         }
     }
 
@@ -628,147 +894,177 @@ struct CoreFlowView: View {
         VStack(alignment: .leading, spacing: FireflySpacing.content) {
             switch status {
             case .waiting:
-                waitingStatus(nil)
+                suggestionStatus(nil)
             case .problem(let problem):
-                waitingStatus(problem)
+                suggestionStatus(problem)
             case .noAction:
-                Text("나중에 할 행동")
-                    .fireflyFont(.screenTitle)
-                    .accessibilityAddTraits(.isHeader)
-                Text("지금 할 수 있는 다른 행동이 없어요. 나중에 할 행동을 다시 시작하거나 다른 행동을 다시 찾아요.")
-                    .font(.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                commandButton("다른 행동 다시 찾기", prominent: false) {
-                    try flow.retrySuggestion()
-                }
+                screenTitle(Self.onHoldTitle)
             }
-            // 다른 행동이 없으면 제목 `나중에 할 행동` 하나로 합친다. 대기·오류 화면에는 소제목으로 남긴다.
+            // 다른 행동이 없는 화면은 제목이 목록을 설명한다. 대기·오류 화면에는 소제목을 둔다.
             if status != .noAction {
-                Text("나중에 할 행동")
-                    .font(.headline)
+                koreanText("나중에 할 행동")
+                    .fireflyFont(.fieldLabel)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, FireflySpacing.compact)
             }
-            // 화면은 평평하다. 카드 대신 항목 사이에만 선을 둔다(Android와 같음).
-            ForEach(deferred) { action in
-                if action.id != deferred.first?.id {
-                    Rectangle().fill(FireflyColor.line).frame(height: 1).accessibilityHidden(true)
-                }
-                VStack(alignment: .leading, spacing: FireflySpacing.command) {
-                    Text(action.task)
-                        .font(.body.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("끝나면: \(action.doneWhen)")
-                        .font(.subheadline)
-                        .foregroundStyle(FireflyColor.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    commandButton("다시 시작", prominent: false) {
-                        try flow.resume(action.id)
-                    }
-                    .accessibilityLabel("다시 시작: \(action.task)")
-                }
+            ForEach(deferred) { deferredRow($0) }
+            if status == .noAction {
+                suggestionButton("다른 행동 찾기", prominent: false) { try flow.retrySuggestion() }
             }
         }
     }
 
-    /// 실행 화면이다. 위에서 아래로 병 자리, 행동 글, `약 N분`·`끝나면:`, 더 작게 안내와 `되돌리기`, `설명·메모`가 온다.
+    private static let onHoldTitle = "미뤄 둔 행동만 남았어요"
+
+    /// 실행 화면이다. 위에서 아래로 병 자리, 행동 글, `약 N분`·`끝나면`, 나눈 행동이면 `원래 <행동>`, `되돌리기`와 `설명·메모`가 온다.
     /// 대상 설명·자료·결과·결과 메모는 `설명·메모` 시트에 있다. 병은 행동 글과 겹치지 않게 남는 공간에 맞춰 줄고, 모자라면 숨는다.
     private func actionScreen(_ card: ActionCard, smaller: SmallerStatus?) -> some View {
         JarAboveLayout(available: viewportHeight - FireflySpacing.screenX * 2 - FireflySpacing.section - headerHeight) {
-            FireflyJar(completed: completedCount ?? 0)
+            FireflyJar(completed: completedCount ?? 0, motion: $jarMotion)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { reportJar($0) }
             VStack(alignment: .leading, spacing: FireflySpacing.command) {
                 let quiet = card.origin != nil
-                Text(card.task)
+                koreanText(card.task)
                     .fireflyFont(quiet ? .actionQuiet : .action)
-                    // 행동 글의 빛 번짐은 약하게 둔다. 남은 범위 안내가 함께 보일 때는 두지 않는다.
+                    // 행동 글의 빛 번짐은 약하게 둔다. 원래 행동이 함께 보일 때는 두지 않는다.
                     .shadow(color: FireflyColor.firefly.opacity(quiet ? 0 : 0.28), radius: 9)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { textFrame = $0 }
-                VStack(alignment: .leading, spacing: 4) {
-                    secondaryText("약 \(card.estimatedMinutes)분")
-                    secondaryText("끝나면: \(card.doneWhen)")
+                VStack(alignment: .leading, spacing: 6) {
+                    metaRow("clock", "약", "\(card.estimatedMinutes)분")
+                    metaRow("flag", "끝나면", card.doneWhen)
+                    if let origin = card.origin {
+                        // 남은 범위는 원래 행동 앞의 작은 빛으로 남는다. 되돌리거나 완료할 때까지 켜져 있다.
+                        HStack(alignment: .firstTextBaseline, spacing: FireflySpacing.compact) {
+                            // 빛은 글자가 아니라 기준선이 없어, 자리만 잡은 아이콘 위에 겹친다.
+                            FireflyIcon(name: "circle").hidden().overlay { FireflyDot() }
+                            secondaryText("원래 \(origin.task)")
+                        }
+                        .fireflyFont(.secondary)
+                    }
                 }
                 if undoneActionID == card.id {
                     secondaryText("나눴던 작은 행동은 나중에 할 행동에 남겼어요. 목표에서 다시 시작할 수 있어요.")
                 }
-                // '되돌리기'는 되돌릴 분할 원본이 있을 때만 보인다.
-                if let origin = card.origin {
-                    // 남은 범위는 안내 문장 옆의 작은 빛으로 남는다. 되돌리거나 완료할 때까지 켜져 있다.
-                    HStack(spacing: 10) {
-                        RemainingLight()
-                        secondaryText("‘\(origin.task)’의 일부예요. 같은 작업의 남은 범위는 그대로 두었어요.")
+                pair(spacing: FireflySpacing.section) {
+                    // '되돌리기'는 되돌릴 분할 원본이 있을 때만 보인다.
+                    if let origin = card.origin {
+                        iconButton("되돌리기", icon: "arrow.uturn.backward") {
+                            if run({ try flow.undoSplit() }) { undoneActionID = origin.id }
+                        }
                     }
-                    Button("되돌리기") {
-                        if run({ try flow.undoSplit() }) { undoneActionID = origin.id }
-                    }
-                    .buttonStyle(.fireflyQuiet)
+                    iconButton("설명·메모", icon: "note.text") { showingNotes = true }
                 }
-                Button("설명·메모") { showingNotes = true }
-                    .buttonStyle(.fireflyQuiet)
                 if !pinsCommands(smaller) {
                     VStack(alignment: .leading, spacing: FireflySpacing.command) {
-                        commandButton("완료") { try flow.complete() }
+                        if smallerHintShown { smallerHint }
+                        commandButton("완료", command: barCommand { try flow.complete() })
                         smallerSection(smaller)
-                        commandButton("나중에", prominent: false) { try flow.deferAction() }
+                        commandButton("나중에", prominent: false, command: barCommand { try flow.deferAction() })
                     }
                     .padding(.top, FireflySpacing.command)
                     // 더 작게 연출이 도는 동안 본문 명령도 막대처럼 잠시 누를 수 없다.
-                    .disabled(effectRunning)
-                    .opacity(effectRunning ? 0.4 : 1)
+                    .fireflyPaused(effectRunning)
                 }
             }
         }
     }
 
+    /// 화면 제목이다. 마침표를 붙이지 않는다.
+    private func screenTitle(_ text: String) -> some View {
+        koreanText(text)
+            .fireflyFont(.screenTitle)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// 아이콘, 보조 글자 이름, 굵은 값이 한 줄이다. 이름과 값은 한 글로 이어져 읽히고 함께 줄을 바꾼다.
+    private func metaRow(_ icon: String, _ name: String, _ value: String) -> some View {
+        let label = KoreanWords.text(name + " ").foregroundStyle(FireflyColor.inkSecondary)
+        let text = KoreanWords.text(value).fontWeight(.semibold)
+        return HStack(alignment: .firstTextBaseline, spacing: FireflySpacing.compact) {
+            FireflyIcon(name: icon)
+            (label + text).fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("\(name) \(value)")
+        }
+        .fireflyFont(.secondary)
+    }
+
+    private func iconButton(_ title: String, icon: String, action: @escaping @MainActor () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: FireflySpacing.compact) {
+                FireflyIcon(name: icon)
+                koreanText(title)
+            }
+        }
+        .buttonStyle(.fireflyQuiet)
+        .accessibilityLabel(title)
+    }
+
+    /// 처음 받은 행동에서 `더 작게`를 누를 수 있을 때만 한 번 보이는 힌트다.
+    private var smallerHintShown: Bool {
+        guard completion == nil, case .currentAction(let card, nil) = flow.screen else { return false }
+        return SmallerHint.shows(seen: smallerHintSeen, isSplit: card.origin != nil,
+                                 completed: flow.goals.reduce(0) { $0 + $1.completedActionCount },
+                                 deferred: flow.goalDetails?.deferredActions.count ?? 0)
+    }
+
+    private var smallerHint: some View {
+        HStack(spacing: FireflySpacing.compact) {
+            // 따옴표 안에서 줄을 바꾸지 않는다.
+            koreanText("버거우면 ‘더\u{00A0}작게’를 눌러요", spoken: "버거우면 ‘더 작게’를 눌러요")
+                .fireflyFont(.metaValue)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { smallerHintSeen = true } label: { FireflyIcon(name: "xmark") }
+                .buttonStyle(.fireflyQuiet)
+                .accessibilityLabel("힌트 닫기")
+        }
+        .padding(.leading, FireflySpacing.command)
+        .background(FireflyColor.chip, in: RoundedRectangle(cornerRadius: FireflyRadius.chip))
+    }
+
     private func secondaryText(_ text: String) -> some View {
-        Text(text)
+        koreanText(text)
             .fireflyFont(.secondary)
             .foregroundStyle(FireflyColor.inkSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// `설명·메모` 시트다. 대상 이름(없으면 `설명·메모`)이 제목이고 설명, 자료 링크, 앞서 남긴 결과, 결과 메모 입력과 `결과 남기기`가 있다.
+    /// `설명·메모` 시트다. 대상 이름(없으면 `설명·메모`)이 제목이고 설명, 자료 링크, 앞서 남긴 결과, 결과 메모 입력과 `남기기`가 있다.
     /// 입력 초안은 시트 밖 화면 상태라 시트를 닫아도 남고 자동 저장된다.
     private func notesSheet(_ card: ActionCard) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: FireflySpacing.content) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(card.targetName ?? "설명·메모")
+                    koreanText(card.targetName ?? "설명·메모")
                         .fireflyFont(.sheetTitle)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
                     Button("닫기") { showingNotes = false }
-                        .buttonStyle(.fireflyText)
+                        .buttonStyle(.fireflyTrailing)
                 }
                 if let description = card.targetDescription {
-                    Text(description).fixedSize(horizontal: false, vertical: true)
+                    koreanText(description).fixedSize(horizontal: false, vertical: true)
                 }
-                ForEach(card.materialLinks, id: \.self) { link in
-                    Link(destination: link) {
-                        Text(link.absoluteString)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                }
+                ForEach(card.materialLinks, id: \.self) { materialLink($0) }
                 resultSection("앞서 남긴 결과", results: card.previousResults)
                 resultSection("이 행동에 남긴 결과", results: card.results)
-                Text("행동 결과")
-                    .fireflyFont(.secondary)
-                    .foregroundStyle(FireflyColor.inkSecondary)
-                TextField("문장이나 메모를 적어 주세요.", text: Binding(
+                koreanText("결과나 메모")
+                    .fireflyFont(.fieldLabel)
+                    .accessibilityAddTraits(.isHeader)
+                TextField("결과나 메모", text: Binding(
                     get: { draftText },
                     set: { saveDraft($0, for: card.id) }
-                ), prompt: fireflyPrompt("문장이나 메모를 적어 주세요."), axis: .vertical)
+                ), prompt: fireflyPrompt("예: 옛 파일을 찾았어요"), axis: .vertical)
                     .lineLimit(3...8)
+                    .accessibilityLabel("결과나 메모")
+                    .fireflyExample("예: 옛 파일을 찾았어요", isEmpty: draftText.isEmpty)
                     .fireflyField()
-                    .accessibilityLabel("행동 결과 입력")
-                secondaryText("작성 중인 내용은 자동 저장돼요.")
-                commandButton("결과 남기기", prominent: false) {
+                commandButton("남기기", prominent: false) {
                     try flow.recordResult(draftText, for: card.id)
                     draftText = ""
                 }
@@ -782,38 +1078,65 @@ struct CoreFlowView: View {
         }
     }
 
+    /// 자료 링크 칩이다. 주소 대신 사이트 이름만 보이고, 누르면 전체 주소를 연다.
+    private func materialLink(_ link: URL) -> some View {
+        let host = link.host ?? link.absoluteString
+        return Link(destination: link) {
+            HStack(spacing: FireflySpacing.compact) {
+                FireflyIcon(name: "link", color: FireflyColor.firefly)
+                koreanText(host).font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .fireflyChip()
+        }
+        .accessibilityLabel("링크: \(host)")
+    }
+
     /// 하단 고정 막대다. `완료`(약 1.6배 넓게), `더 작게`, `나중에`가 한 줄에 있다.
-    /// 더 작게를 기다리거나 실패하면 막대 위 줄에 상태와 `취소`가 나온다. 그 줄의 높이를 미리 잡아 버튼이 움직이지 않고 `취소`가 `더 작게` 자리에 오지 않는다(#64).
+    /// 더 작게를 기다리거나 실패하면 막대 위 줄에 상태와 `취소`가 나온다. 한 줄 높이를 미리 잡아 버튼이 움직이지 않고 `취소`가 `더 작게` 자리에 오지 않는다(#64). 한 번 보이는 힌트도 이 줄에 나온다.
     /// 막대 위 손잡이를 끌어올리면 `설명·메모` 시트가 열린다. 같은 시트는 보이는 `설명·메모` 버튼으로도 연다.
     private func actionBar(_ smaller: SmallerStatus?) -> some View {
         VStack(alignment: .leading, spacing: FireflySpacing.compact) {
             notesHandle.disabled(effectRunning)
             // 누른 버튼 가까이에 실패를 보여준다.
             if storageFailed { storageFailureText }
-            ZStack(alignment: .topLeading) {
-                smallerLine(.waiting).hidden()
-                smallerLine(smaller)
+            if consent.declined { declinedText }
+            // 상태와 `취소`, 힌트가 함께 쓰는 한 줄이다.
+            Group {
+                if smallerHintShown { smallerHint } else { smallerLine(smaller) }
             }
+            .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
             WeightedRowLayout {
                 barButton("완료", kind: .primary) { try flow.complete() }
-                barButton("더 작게", kind: .outline) { try flow.makeSmaller() }
+                barButton("더 작게", kind: .outline, asksAI: true) { try flow.makeSmaller() }
                     .disabled(smaller == .waiting)
                 barButton("나중에", kind: .outline) { try flow.deferAction() }
             }
-            // 완료·더 작게 연출이 도는 동안 잠시 누를 수 없고 투명도 0.4로 보인다(DESIGN).
-            .disabled(effectRunning)
-            .opacity(effectRunning ? 0.4 : 1)
+            .fireflyPaused(effectRunning)
         }
         .padding(.horizontal, FireflySpacing.screenX)
         .padding(.bottom, FireflySpacing.command)
         .frame(maxWidth: FireflySpacing.contentMaxWidth)
         .frame(maxWidth: .infinity)
-        .background(FireflyColor.nightDeep)
     }
 
-    private func barButton(_ title: String, kind: FireflyButtonStyle.Kind, command: @escaping @MainActor () throws -> Void) -> some View {
-        Button(title) { run(command) }
-            .buttonStyle(FireflyButtonStyle(kind: kind, height: FireflySpacing.barButton, horizontalPadding: FireflySpacing.compact))
+    /// `완료`·`더 작게`·`나중에`다. 하나라도 쓰면 `더 작게` 힌트는 다시 보이지 않는다. 목표를 바꾸거나 새로 시작하는 것은 쓴 것이 아니다.
+    /// 동의를 거절해 실행하지 않은 `더 작게`도 쓴 것이 아니다.
+    private func barCommand(_ command: @escaping @MainActor () throws -> Void) -> @MainActor () throws -> Void {
+        {
+            smallerHintSeen = true
+            try command()
+        }
+    }
+
+    private func barButton(_ title: String, kind: FireflyButtonStyle.Kind, asksAI: Bool = false,
+                           command: @escaping @MainActor () throws -> Void) -> some View {
+        Button(title) {
+            if asksAI { return askAI(command: barCommand(command)) }
+            run(barCommand(command))
+        }
+        .buttonStyle(FireflyButtonStyle(kind: kind, height: FireflySpacing.barButton, horizontalPadding: FireflySpacing.compact))
     }
 
     /// 더 작게를 기다리는 동안의 진행 표시·문구·`취소`, 또는 실패 이유다. 상태가 없으면 비어 있다.
@@ -824,7 +1147,7 @@ struct CoreFlowView: View {
             HStack(spacing: FireflySpacing.command) {
                 HStack(spacing: FireflySpacing.command) {
                     ProgressView()
-                    Text("더 쉬운 행동을 준비하고 있어요.").fireflyFont(.secondary)
+                    koreanText("더 쉬운 행동을 준비하고 있어요.").fireflyFont(.secondary)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer()
@@ -832,7 +1155,7 @@ struct CoreFlowView: View {
                     .buttonStyle(.fireflyQuiet)
             }
         case .problem(let problem):
-            Text(detail(for: problem)).fireflyFont(.secondary).fixedSize(horizontal: false, vertical: true)
+            koreanText(detail(for: problem)).fireflyFont(.secondary).fixedSize(horizontal: false, vertical: true)
         case .question, nil:
             EmptyView()
         }
@@ -843,7 +1166,8 @@ struct CoreFlowView: View {
         Capsule()
             .fill(FireflyColor.line)
             .frame(width: 36, height: 4)
-            .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin)
+            // 보이는 손잡이는 아래쪽에 두어 막대와 떨어져 보이지 않게 한다. 끌 수 있는 자리는 위로 48pt다.
+            .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .bottom)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 8).onEnded { value in
                 if value.translation.height < -24 { showingNotes = true }
@@ -861,7 +1185,7 @@ struct CoreFlowView: View {
     /// 질문 입력란이나 윤곽 버튼이 본문과 함께 스크롤될 때는 선 대비를 지키려고 평평한 night를 쓴다(DESIGN Colors).
     @ViewBuilder
     private var nightBackground: some View {
-        if commandsPinned {
+        if barShown {
             GeometryReader { proxy in
                 RadialGradient(colors: [FireflyColor.nightGlow, FireflyColor.nightDeep],
                                center: UnitPoint(x: 0.5, y: 0.38), startRadius: 0,
@@ -880,6 +1204,7 @@ struct CoreFlowView: View {
         return true
     }
 
+    private static let criteriaTitle = "이러면 끝난 걸까요?"
     private static let smallerQuestionID = "smallerQuestion"
 
     private var smallerQuestionShown: Bool {
@@ -892,8 +1217,17 @@ struct CoreFlowView: View {
         return false
     }
 
+    /// 하단 막대가 보이는지다. 완료 연출 중에는 다음 화면을 기다리는 동안에도 보인다.
+    private var barShown: Bool { completion != nil ? pinsCommands(nil) : commandsPinned }
+
+    private static let declinedMessage = "보내지 않았어요. 적은 내용은 그대로 있어요."
+
+    private var declinedText: some View {
+        koreanText(Self.declinedMessage).font(.body).fixedSize(horizontal: false, vertical: true)
+    }
+
     private var storageFailureText: some View {
-        Text("저장하지 못했어요. 다시 시도해 주세요.")
+        koreanText("저장하지 못했어요. 다시 시도해 주세요.")
             .font(.body)
             .foregroundStyle(FireflyColor.ink)
     }
@@ -908,7 +1242,7 @@ struct CoreFlowView: View {
         case .waiting:
             HStack(spacing: FireflySpacing.command) {
                 ProgressView()
-                Text("더 쉬운 행동을 준비하고 있어요.")
+                koreanText("더 쉬운 행동을 준비하고 있어요.")
                     .font(.body)
             }
             .accessibilityElement(children: .combine)
@@ -916,104 +1250,95 @@ struct CoreFlowView: View {
                 try flow.cancelSuggestion()
             }
         case .question(let question):
-            questionAnswer(question, prompt: "가장 먼저 막히는 지점")
+            questionAnswer(question, label: "가장 먼저 막히는 지점", prompt: "예: 파일을 어디에 뒀는지 모르겠어요")
                 .id(Self.smallerQuestionID)
         case .problem(let problem):
-            Text(detail(for: problem))
+            koreanText(detail(for: problem))
                 .font(.body)
             smallerButton
         }
     }
 
     private var smallerButton: some View {
-        commandButton("더 작게", prominent: false) {
-            try flow.makeSmaller()
-        }
+        suggestionButton("더 작게", prominent: false, command: barCommand { try flow.makeSmaller() })
     }
 
-    private func questionAnswer(_ question: String, prompt: String) -> some View {
+    /// `asTitle`이면 질문이 화면 제목이다.
+    private func questionAnswer(_ question: String, label: String? = nil, prompt: String, asTitle: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: FireflySpacing.command) {
-            Text(verbatim: question)
-                .font(.body.weight(.semibold))
+            Group {
+                if asTitle {
+                    koreanText(question).fireflyFont(.screenTitle)
+                } else {
+                    koreanText(question).font(.headline)
+                }
+            }
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($questionFocused)
-            TextField(prompt, text: suggestionBinding($answerText), prompt: fireflyPrompt(prompt), axis: .vertical)
+            if let label { koreanText(label).fireflyFont(.fieldLabel) }
+            TextField(question, text: suggestionBinding($answerText), prompt: fireflyPrompt(prompt), axis: .vertical)
                 .font(.body)
-                .fireflyField()
                 .accessibilityLabel(question)
-            commandButton("답하기") { try flow.answerQuestion(answerText) }
+                .fireflyExample(prompt, isEmpty: answerText.isEmpty)
+                .fireflyField()
+            suggestionButton("답하기") { try flow.answerQuestion(answerText) }
                 .disabled(answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .accessibilityElement(children: .contain)
         .onAppear { questionFocused = true }
     }
 
-    /// 목표 정리 단계의 상태다. 기다리는 중이면 '취소'를, 문제가 있으면 목표 정리를 말하는 짧은 이유와 '다시 시도'를 보여준다.
-    @ViewBuilder
-    private func suggestionStatus(_ waitingMessage: String, problem: SuggestionProblem?) -> some View {
-        if let problem {
-            Text(goalReason(for: problem))
-                .font(.body)
-            secondaryText(hint(for: problem))
-            commandButton(isBudgetLimit(problem) ? "목표 정리 요청" : "다시 시도") {
-                try flow.retrySuggestion()
-            }
-        } else {
-            ProgressView()
-                .accessibilityLabel(waitingMessage)
-            Text(waitingMessage)
-                .font(.body)
-            commandButton("취소", prominent: false) {
-                try flow.cancelSuggestion()
-            }
-        }
-    }
-
-    /// 행동을 기다리는 화면의 제목과 상태다. 기다리면 제목 `다음 행동을 찾고 있어요.`와 헤매는 반딧불이, 같은 문장을 이름으로 단 진행 표시, `취소`가 보인다.
-    /// 제안 실패·연결 문제가 있으면 대기 제목 대신 원인을 짧은 제목으로 두고, 다음 행동은 그 아래 본문으로 둔다. 그 아래에 `다시 시도`가 온다.
-    private func waitingStatus(_ problem: SuggestionProblem?) -> some View {
+    /// 제안을 기다리거나 받지 못한 상태다. 기다리면 제목과 진행 표시(이름은 제목과 같은 문장), `취소`가 보이고, 행동을 기다릴 때는 헤매는 반딧불이도 보인다.
+    /// 문제가 있으면 원인이 제목이다. 버튼이 이미 말하는 다음 행동은 본문으로 되풀이하지 않는다. `goalStage`는 목표 정리 단계다.
+    private func suggestionStatus(_ problem: SuggestionProblem?, goalStage: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: FireflySpacing.content) {
-            Text(problem.map(reason(for:)) ?? waitingTitle(nil))
-                .fireflyFont(.screenTitle)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
+            if problem == .failure(.connectionLost) {
+                Image(systemName: "wifi.slash")
+                    .font(.system(size: 40))
+                    .foregroundStyle(FireflyColor.inkSecondary)
+                    .accessibilityHidden(true)
+            }
+            screenTitle(statusTitle(problem, goalStage: goalStage))
             if let problem {
-                Text(hint(for: problem)).font(.body).fixedSize(horizontal: false, vertical: true)
-                commandButton(retryLabel(problem)) { try flow.retrySuggestion() }
+                if let hint = hint(for: problem) {
+                    koreanText(hint).font(.body).fixedSize(horizontal: false, vertical: true)
+                }
+                suggestionButton(retryLabel(problem, goalStage: goalStage)) { try flow.retrySuggestion() }
             } else {
-                WaitingFirefly()
+                if !goalStage { WaitingFirefly() }
                 // 진행 표시만으로 상태를 알리지 않는다. 제목과 같은 문장을 진행 표시의 이름으로도 붙인다.
-                ProgressView().accessibilityLabel(waitingTitle(nil))
+                ProgressView().accessibilityLabel(statusTitle(nil, goalStage: goalStage))
                 commandButton("취소", prominent: false) { try flow.cancelSuggestion() }
             }
         }
     }
 
-    /// 대기 화면의 안내 문장이다. 오류는 사과하지 않고 원인 뒤에 다음 행동을 붙인다. 화면에서는 원인이 제목, 다음 행동이 본문이다.
-    private func waitingTitle(_ problem: SuggestionProblem?) -> String {
-        problem.map { problemAnnouncement($0, reason: reason(for: $0)) } ?? "다음 행동을 찾고 있어요."
+    private func statusTitle(_ problem: SuggestionProblem?, goalStage: Bool) -> String {
+        guard let problem else { return goalStage ? "목표를 정리하고 있어요" : "다음 행동을 찾고 있어요" }
+        return goalStage ? goalReason(for: problem) : reason(for: problem)
     }
 
-    /// 오류 낭독 문장이다. 원인 뒤에 다음 행동을 붙인다.
-    private func problemAnnouncement(_ problem: SuggestionProblem, reason: String) -> String {
-        "\(reason) \(hint(for: problem))"
+    /// 상태를 읽는 문장이다. 보이는 제목과 같고, 본문이 있으면 뒤에 붙인다.
+    private func statusAnnouncement(_ problem: SuggestionProblem?, goalStage: Bool = false) -> String {
+        let title = statusTitle(problem, goalStage: goalStage)
+        guard let problem, let hint = hint(for: problem) else { return title }
+        return "\(title). \(hint)"
     }
 
     /// `더 작게` 줄처럼 한 줄로 보이는 짧은 오류 문장이다. 사용 한도만 다시 채워지는 때를 함께 알린다.
     private func detail(for problem: SuggestionProblem) -> String {
-        isBudgetLimit(problem) ? waitingTitle(problem) : reason(for: problem)
+        isBudgetLimit(problem) ? statusAnnouncement(problem) : reason(for: problem)
     }
 
-    /// 오류 다음에 할 일이다. 사용 한도는 바로 다시 해도 풀리지 않아 다시 채워지는 때를, 직접 취소는 다시 하라고 시키지 않는 문장을 쓴다.
+    /// 제목과 `다시 시도`만으로 알 수 없는 것이다. 사용 한도는 다시 채워지는 때를, 사용 불가는 기록이 남아 있음을 알린다.
     /// `unavailable`은 설정 없음 말고도 서버가 바쁜 때 같은 일시적인 원인을 함께 묶어 `다시 시도`를 남긴다.
-    private func hint(for problem: SuggestionProblem) -> String {
-        switch problem {
+    private func hint(for problem: SuggestionProblem) -> String? {
+        if needsConsent(problem) { return "적어 둔 목표와 행동은 그대로 있어요. ‘다시 시도’를 누르면 동의할지 물어볼게요." }
+        return switch problem {
         case .failure(.budgetLimit): "한도가 다시 채워지면 이어서 받을 수 있어요."
-        case .cancelled: "원할 때 다시 시도할 수 있어요."
-        case .failure(.connectionLost): "인터넷 연결을 확인한 뒤 다시 시도해 주세요."
         case .failure(.unavailable): "적어 둔 목표와 행동은 그대로 있어요. 잠시 뒤 다시 시도해 주세요."
-        default: "다시 시도해 주세요."
+        default: nil
         }
     }
 
@@ -1023,20 +1348,24 @@ struct CoreFlowView: View {
         return false
     }
 
-    private func retryLabel(_ problem: SuggestionProblem) -> String {
-        isBudgetLimit(problem) ? "행동 제안 받기" : "다시 시도"
+    private func retryLabel(_ problem: SuggestionProblem, goalStage: Bool) -> String {
+        guard isBudgetLimit(problem) else { return "다시 시도" }
+        return goalStage ? "목표 정리 요청" : "행동 제안 받기"
     }
 
     @ViewBuilder
     private func resultSection(_ title: String, results: [ActionResult]) -> some View {
         if !results.isEmpty {
             VStack(alignment: .leading, spacing: FireflySpacing.compact) {
-                Text(title)
-                    .font(.subheadline)
-                    .foregroundStyle(FireflyColor.inkSecondary)
+                koreanText(title)
+                    .fireflyFont(.fieldLabel)
+                    .accessibilityAddTraits(.isHeader)
                 ForEach(results) { result in
-                    Text(result.body)
-                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .firstTextBaseline, spacing: FireflySpacing.compact) {
+                        FireflyIcon(name: "checkmark", color: FireflyColor.firefly)
+                        koreanText(result.body)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         }
@@ -1054,10 +1383,11 @@ struct CoreFlowView: View {
         return Binding(get: { local.wrappedValue }, set: { text in
             guard let requestID, flow.suggestionInput?.requestID == requestID else { return }
             local.wrappedValue = text
+            consent.clearNotice()
             do {
                 try flow.updateSuggestionInput(text, for: requestID)
                 storageFailed = false
-            } catch { storageFailed = true }
+            } catch { reportAutosaveFailure() }
         })
     }
 
@@ -1070,21 +1400,28 @@ struct CoreFlowView: View {
         // 사라지는 카드의 늦은 입력이 새 카드의 입력란에 섞이지 않게 한다.
         guard case .currentAction(let card, _) = flow.screen, card.id == actionID else { return }
         draftText = text
+        consent.clearNotice()
         do {
             try flow.updateDraft(text, for: actionID)
             storageFailed = false
-        } catch {
-            if !storageFailed {
-                AccessibilityNotification.Announcement("저장하지 못했어요. 다시 시도해 주세요.").post()
-            }
-            storageFailed = true
+        } catch { reportAutosaveFailure() }
+    }
+
+    /// 자동 저장 실패는 첫 번째만 알려 입력마다 같은 안내가 반복되지 않게 한다.
+    private func reportAutosaveFailure() {
+        if !storageFailed {
+            AccessibilityNotification.Announcement("저장하지 못했어요. 다시 시도해 주세요.").post()
         }
+        storageFailed = true
     }
 
     @discardableResult
     private func run(_ command: @MainActor () throws -> Void) -> Bool {
         storageFailed = false
+        consent.clearNotice()
         goalInputProblem = nil
+        invalidGoalFields = []
+        supplementalFeedback = nil
         let drafts = Drafts(goalInput: goalInputDraft, answer: answerText, completionCriteria: criteriaText, actionNote: draftText,
                             supplementalText: editingSupplemental ? supplementalText : nil)
         do {
@@ -1095,16 +1432,30 @@ struct CoreFlowView: View {
             }
             return true
         } catch ProgressFlowError.answerExceedsRequestLimit {
-            let message = "답을 보내기에는 내용이 너무 길어요. 답을 줄여 주세요. 작성 중인 내용은 유지했어요."
+            let message = "답이 너무 길어요. 조금 줄여 주세요. 적은 내용은 그대로 있어요."
             goalInputProblem = message
             AccessibilityNotification.Announcement(message).post()
         } catch ProgressFlowError.supplementalRequestTooLarge {
-            let message = "보낼 전체 내용이 너무 길어요. 새 정보 추가에서 내용을 줄여 주세요. 저장한 내용과 작성 중인 초안은 유지했어요."
+            let message = "보낼 내용이 너무 길어요. 추가한 내용을 줄여 주세요. 적은 내용은 그대로 있어요."
             goalInputProblem = message
             AccessibilityNotification.Announcement(message).post()
-        } catch ProgressFlowError.invalidGoalContext {
-            let message = "자료 링크는 http:// 또는 https://로 입력해 주세요. 시간은 1 이상의 정수로 입력해 주세요."
+        } catch ProgressFlowError.invalidGoalContext(let invalid) {
+            // 화면에서는 시간이 링크보다 위에 있다. 초점과 안내는 보이는 순서를 따른다.
+            let fields = [GoalContextField.availableMinutes, .materialLinks].filter { invalid.contains($0) }
+            invalidGoalFields = fields
+            goalContextExpanded = true
+            goalFieldToFocus = fields.first
+            AccessibilityNotification.Announcement(fields.map(\.problem).joined(separator: " ")).post()
+        } catch ProgressFlowError.goalBlockerTooLong {
+            let message = "막힌 점이 너무 길어요. 한글 약 680자까지 줄여 주세요. 적은 내용은 그대로 있어요."
             goalInputProblem = message
+            // 줄일 입력란이 접혀 있을 수 있다.
+            goalContextExpanded = true
+            AccessibilityNotification.Announcement(message).post()
+        } catch ProgressFlowError.goalInputTooLong {
+            let message = "적은 내용이 너무 길어요. 긴 자료부터 줄여 주세요. 모두 합쳐 한글 약 7,500자까지예요. 적은 내용은 그대로 있어요."
+            goalInputProblem = message
+            goalContextExpanded = true
             AccessibilityNotification.Announcement(message).post()
         } catch where editingSupplemental {
             reportSupplementalFailure(error)
@@ -1120,34 +1471,72 @@ struct CoreFlowView: View {
     private func commandButton(
         _ title: String, prominent: Bool = true, command: @escaping @MainActor () throws -> Void
     ) -> some View {
-        Button(title) { run(command) }
+        Button { run(command) } label: { koreanText(title) }
             .buttonStyle(FireflyButtonStyle(kind: prominent ? .primary : .outline))
     }
 
+    /// AI에 보내는 명령의 버튼이다. 보내지 않고 돌아왔으면 버튼 아래에 알린다.
+    @ViewBuilder
+    private func suggestionButton(
+        _ title: String, prominent: Bool = true, agree: String = "동의하고 계속", hint: String = "",
+        command: @escaping @MainActor () throws -> Void
+    ) -> some View {
+        Button { askAI(agree: agree, command: command) } label: { koreanText(title) }
+            .buttonStyle(FireflyButtonStyle(kind: prominent ? .primary : .outline))
+            .accessibilityHint(hint)
+        if consent.declined { declinedText }
+    }
+
+    /// AI에 보내는 명령은 동의가 있을 때만 바로 실행한다. 없으면 실행하지 않고 동의 시트를 연다.
+    private func askAI(agree: String = "동의하고 계속", command: @escaping @MainActor () throws -> Void) {
+        if FeatureFlags.userServerAI && !aiConsent {
+            consent.ask(agreeTitle: agree, command: command)
+        } else {
+            run(command)
+        }
+    }
+
+    /// 동의했으면 누른 명령을 시트가 닫힌 뒤 한 번 실행한다. 명령이 열 수 있는 확인 시트(Turnstile)와 겹치지 않고 안내가 묻히지 않는다.
+    private func closeConsent() {
+        if let command = consent.close() {
+            run(command)
+        } else {
+            AccessibilityNotification.Announcement(Self.declinedMessage).post()
+        }
+    }
+
+    /// 동의가 없어 막힌 요청인지다. 저장 형식은 바꾸지 않고 화면 문구만 고른다. 동의한 직후 시트가 닫히는 동안에는 문구를 바꾸지 않는다.
+    private func needsConsent(_ problem: SuggestionProblem) -> Bool {
+        guard FeatureFlags.userServerAI, !aiConsent || consent.agreed, case .failure(.unavailable) = problem else { return false }
+        return true
+    }
+
+    /// 원인 문장이다. 화면 제목으로도 쓰므로 마침표를 붙이지 않는다.
     private func reason(for problem: SuggestionProblem) -> String {
-        switch problem {
+        if needsConsent(problem) { return "AI에 보내는 데 동의하면 행동을 받을 수 있어요" }
+        return switch problem {
         case .unsuitable:
-            "알맞은 행동을 찾지 못했어요."
+            "알맞은 행동을 찾지 못했어요"
         case .interrupted:
-            "행동 제안이 중단됐어요."
+            "행동 제안이 중단됐어요"
         case .cancelled:
-            "행동 제안을 취소했어요."
+            "행동 제안을 취소했어요"
         case .failure(let failure):
             switch failure {
             case .connectionLost:
-                "연결이 끊겨 행동을 받지 못했어요."
+                "인터넷 연결이 끊겼어요"
             case .rejected:
-                "행동 제안 요청이 거절됐어요."
+                "지금은 행동을 제안하지 못했어요"
             case .undecidable:
-                "다음 행동을 정하지 못했어요."
+                "다음 행동을 정하지 못했어요"
             case .failed:
-                "행동을 준비하지 못했어요."
+                "행동을 준비하지 못했어요"
             case .timedOut:
-                "행동 제안 시간이 초과됐어요."
+                "행동 제안 시간이 초과됐어요"
             case .budgetLimit:
-                "행동 제안 사용 한도에 도달했어요."
+                "행동 제안 사용 한도에 도달했어요"
             case .unavailable:
-                "지금은 행동 제안을 받을 수 없어요."
+                "지금은 행동 제안을 받을 수 없어요"
             }
         }
     }
@@ -1155,14 +1544,14 @@ struct CoreFlowView: View {
     /// 목표 정리 단계의 원인 문장이다. 이 단계의 요청과 결과는 목표 정리라고 말한다. 사용 한도·사용 불가는 기능 전체의 상태라 `reason(for:)`와 같다.
     private func goalReason(for problem: SuggestionProblem) -> String {
         switch problem {
-        case .unsuitable: "목표를 알맞게 정리하지 못했어요."
-        case .interrupted: "목표 정리가 중단됐어요."
-        case .cancelled: "목표 정리를 취소했어요."
-        case .failure(.connectionLost): "연결이 끊겨 목표를 정리하지 못했어요."
-        case .failure(.rejected): "목표 정리 요청이 거절됐어요."
-        case .failure(.undecidable): "목표를 어떻게 정리할지 정하지 못했어요."
-        case .failure(.failed): "목표를 정리하지 못했어요."
-        case .failure(.timedOut): "목표 정리 시간이 초과됐어요."
+        case .unsuitable: "목표를 알맞게 정리하지 못했어요"
+        case .interrupted: "목표 정리가 중단됐어요"
+        case .cancelled: "목표 정리를 취소했어요"
+        case .failure(.connectionLost): "인터넷 연결이 끊겼어요"
+        case .failure(.rejected): "지금은 목표를 정리하지 못했어요"
+        case .failure(.undecidable): "목표를 어떻게 정리할지 정하지 못했어요"
+        case .failure(.failed): "목표를 정리하지 못했어요"
+        case .failure(.timedOut): "목표 정리 시간이 초과됐어요"
         case .failure(.budgetLimit), .failure(.unavailable): reason(for: problem)
         }
     }
@@ -1213,7 +1602,7 @@ struct CoreFlowView: View {
 
     private func completionStageWithJar(_ completion: Completion) -> some View {
         JarAboveLayout(available: viewportHeight - FireflySpacing.screenX * 2 - FireflySpacing.section - headerHeight) {
-            FireflyJar(completed: completion.completedBefore + (completionArrived ? 1 : 0), rise: false,
+            FireflyJar(completed: completion.completedBefore + (completionArrived ? 1 : 0), motion: $jarMotion, rise: false,
                        sparkle: completionArrived && completion.completedBefore >= FireflyMotion.jarCap)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { reportJar($0) }
             CompletionText(reduced: completion.reduced)
@@ -1251,22 +1640,25 @@ struct CoreFlowView: View {
             messages.append("지금 할 행동: \(card.task)")
         // 대기 화면은 제목과 같은 문장을 읽는다.
         case .awaitingFirstAction(_, let problem):
-            messages.append(waitingTitle(problem))
+            messages.append(statusAnnouncement(problem))
         case .awaitingNextAction(let problem):
-            messages.append(waitingTitle(problem))
+            messages.append(statusAnnouncement(problem))
         case .onHold(let deferred, let status):
             if let oldCard, !completed {
                 messages.append(deferred.contains(where: { $0.id == oldCard.id }) ? "나중에 할 행동으로 옮겼어요." : "행동을 완료했어요.")
             }
             switch status {
-            case .waiting: messages.append(waitingTitle(nil))
-            case .problem(let problem): messages.append(waitingTitle(problem))
-            case .noAction: messages.append("나중에 할 행동. 지금 할 수 있는 다른 행동이 없어요.")
+            case .waiting: messages.append(statusAnnouncement(nil))
+            case .problem(let problem): messages.append(statusAnnouncement(problem))
+            case .noAction: messages.append(Self.onHoldTitle)
             }
         case .preparingGoal(let question, let criteria, let problem):
-            // 오류는 화면처럼 원인 뒤에 다음 행동을 붙여 읽는다.
-            messages.append(problem.map { problemAnnouncement($0, reason: goalReason(for: $0)) }
-                ?? question ?? (criteria == nil ? "목표를 정리하고 있어요." : "완료 조건을 확인해 주세요."))
+            // 보이는 제목을 읽는다.
+            if problem == nil, let title = question ?? (criteria == nil ? nil : Self.criteriaTitle) {
+                messages.append(title)
+            } else {
+                messages.append(statusAnnouncement(problem, goalStage: true))
+            }
         case .insufficientInfo:
             break // 제목으로 접근성 초점을 옮긴 뒤 본문과 돌아가기를 순서대로 읽는다.
         case .actionQuestion:
@@ -1295,6 +1687,62 @@ struct CoreFlowView: View {
         switch screen {
         case .awaitingNextAction(.none), .onHold(_, .waiting): true
         default: false
+        }
+    }
+}
+
+/// 목표 입력의 예시다. 칩은 입력란이 비어 있을 때만 보이고 입력란의 예시와 겹치지 않는다.
+enum GoalExample {
+    static let prompt = "예: 이력서 정리하기"
+
+    static func chips(for input: GoalInput) -> [String] {
+        input.statement.isEmpty ? ["방 청소하기", "시험 공부하기", "보고서 쓰기"] : []
+    }
+}
+
+/// `더 작게`를 알리는 한 번뿐인 힌트다. 닫거나 막대의 명령을 쓰면 다시 보이지 않고, 기록을 모두 지우면 처음으로 돌아간다.
+enum SmallerHint {
+    static let key = "smaller_hint_seen"
+
+    /// 이미 행동을 끝냈거나 미뤘거나 나눈 사람에게는 처음 받은 행동이 아니라서 보이지 않는다.
+    static func shows(seen: Bool, isSplit: Bool, completed: Int, deferred: Int) -> Bool {
+        !seen && !isSplit && completed == 0 && deferred == 0
+    }
+}
+
+/// 정보 부족 화면에 보일 버튼 하나다. 저장하지 않은 초안이 있으면 보내는 버튼을 보이지 않는다.
+enum SupplementalStep: Equatable {
+    case save(enabled: Bool)
+    /// 저장했고 아직 보내지 않았다.
+    case send
+
+    @MainActor
+    init(flow: ProgressFlow, text: String, editing: Bool) {
+        if !editing, flow.canRequestWithNewInformation {
+            self = .send
+            return
+        }
+        // 저장한 것이 없는데 빈 내용을 저장하지 않는다. 저장한 내용을 비우는 것은 저장할 수 있다.
+        let blank = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let saved = flow.supplementalContext?.confirmedText ?? ""
+        self = .save(enabled: editing && !(blank && saved.isEmpty))
+    }
+}
+
+private typealias GoalKeyPath = WritableKeyPath<GoalInput, String>
+
+private extension GoalContextField {
+    var keyPath: GoalKeyPath {
+        switch self {
+        case .materialLinks: \.materialLinks
+        case .availableMinutes: \.availableMinutes
+        }
+    }
+
+    var problem: String {
+        switch self {
+        case .materialLinks: "자료 링크는 http:// 또는 https://로 입력해 주세요."
+        case .availableMinutes: "시간은 1 이상의 정수로 입력해 주세요."
         }
     }
 }
