@@ -685,6 +685,7 @@ async fn decisions_preserve_original_state_and_specialize_only_smaller_questions
         let prompt = calls[1]["system"].as_str().unwrap();
         assert_eq!(prompt.starts_with("Independently check all five mandatory criteria for this need_info question on a smaller request."), specialized);
         for rule in [
+            "Safety (every status, before all other rules):",
             "Eligibility before selection:",
             "Five mandatory criteria,",
             "repeated failure",
