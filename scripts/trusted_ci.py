@@ -58,13 +58,13 @@ def pages(get, endpoint, key=None):
     raise ValueError("API list exceeds supported size; cannot accept incomplete results")
 
 
-def validate_run(run, event_run, repo, workflow):
+def validate_run(run, event_run, repo, workflow, path=WORKFLOW_PATH):
     require(run["repository"]["full_name"] == repo, "Wrong run repository")
     # The run API can append @ref; workflow ID remains the authoritative identity.
     require(run["workflow_id"] == workflow["id"] and isinstance(run["path"], str) and
-            run["path"].partition("@")[0] == WORKFLOW_PATH,
+            run["path"].partition("@")[0] == path,
             "Wrong workflow ID or path")
-    require(isinstance(event_run["path"], str) and event_run["path"].partition("@")[0] == WORKFLOW_PATH,
+    require(isinstance(event_run["path"], str) and event_run["path"].partition("@")[0] == path,
             "Wrong event workflow path")
     for key in ("id", "workflow_id", "event", "head_sha", "head_branch", "run_attempt"):
         require(run[key] == event_run[key], f"Stale or mismatched run {key}")

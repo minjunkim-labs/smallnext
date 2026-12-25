@@ -5,7 +5,7 @@ name: Re-run unacquired jobs
 # so the next attempt and Trusted CI aggregation both start again (docs/CI.md).
 on:
   workflow_run:
-    workflows: [Project checks]
+    workflows: [Project checks, CodeQL]
     types: [completed]
 
 permissions:

@@ -4,7 +4,8 @@ Project checks는 PR 전체 변경 범위를 기준으로 검사할 프로젝트
 머지 큐의 `merge_group` 실행, main push와 수동 실행도 지원합니다.
 변경 이력을 확인할 수 없으면 모든 프로젝트를 검사합니다.
 검사 선택기는 PR 기준 SHA, 머지 큐의 `merge_group.base_sha` 또는 main push의 before SHA에서 가져옵니다. PR이 수정한 선택기로 자신의 검사를 생략하지 않습니다.
-기준 선택기가 없거나 수동 실행이면 모든 프로젝트를 검사합니다. 선택기 변경의 새 규칙은 main 반영 뒤 후속 변경부터 사용합니다.
+머지 큐에서는 선택 결과와 관계없이 iOS 검사를 건너뜁니다. macOS 러너를 제때 받지 못하면 PR이 큐에서 빠지고, 큐 실행은 다시 실행해도 큐로 돌아가지 않기 때문입니다. iOS는 큐에 넣기 전 PR 실행과 병합 뒤 main push가 검사합니다. 따로 통과한 두 PR을 합쳤을 때만 생기는 iOS 실패는 main push에서 드러납니다.
+기준 선택기가 없거나 수동 실행이면 모든 프로젝트를 검사합니다(머지 큐의 iOS는 제외). 선택기 변경의 새 규칙은 main 반영 뒤 후속 변경부터 사용합니다.
 문서만 바뀌면 Repository hygiene를 실행합니다.
 프로젝트 job이 읽지 않는 파일만 바뀌면 앱·API 빌드를 선택하지 않습니다. 머지 큐·집계 워크플로, `.baseline/`·`.claude/`, scripts 테스트, 사람이 직접 실행하는 평가·준비 스크립트가 여기에 해당합니다.
 한 프로젝트만 쓰는 스크립트는 그 프로젝트만 선택합니다. 예를 들어 배포·백업 스크립트는 API 이미지 검사만 선택합니다.
@@ -88,7 +89,7 @@ GitHub는 이전 성공 결과를 새 job ID·attempt로 복사할 수 있습니
 push·수동 실행·머지 큐(`merge_group`)·fork·닫힌 PR과 삭제한 브랜치는 `out_of_scope`로 기록합니다.
 `out_of_scope` 실행의 초록색 상태는 PR 집계 통과를 뜻하지 않습니다.
 검사 이름만 확인하지 마십시오. 대상 run과 연결된 실제 집계 실행 ID를 확인하십시오.
-집계 완료 후 head·attempt가 바뀌면 새 전체 검사와 집계가 필요합니다. base만 바뀌면 머지 큐의 `merge_group` 실행이 합친 결과를 필수 검사로 확인합니다([병합 조건](WORKFLOW.md#병합-조건)).
+집계 완료 후 head·attempt가 바뀌면 새 전체 검사와 집계가 필요합니다. base만 바뀌면 머지 큐의 `merge_group` 실행이 iOS를 뺀 합친 결과를 필수 검사로 확인합니다([병합 조건](WORKFLOW.md#병합-조건)).
 
 첫 구현 PR에는 기본 브랜치의 집계 실행이 없습니다.
 기존 필수 검사와 최신 SHA의 리뷰로 bootstrap PR을 검증합니다.
@@ -105,7 +106,7 @@ push·수동 실행·머지 큐(`merge_group`)·fork·닫힌 PR과 삭제한 브
 - 소유자가 diff를 읽고 승인합니다.
 
 집계는 처음 실패한 검사에서 멈춥니다. 그래서 그 뒤의 검사는 이 PR에서 돌지 않습니다. workflow 참조가 어긋나면 merge ref와 부모 SHA부터, job 목록이 어긋나면 job 결과부터 복사된 attempt와 더 새 run까지입니다.
-그 몫은 필수 검사 `ci`(같은 run의 모든 job 결과)와 머지 큐의 `merge_group` 실행(현재 `main`과 합친 결과)이 대신합니다.
+그 몫은 필수 검사 `ci`(같은 run의 모든 job 결과)와 머지 큐의 `merge_group` 실행(현재 `main`과 합친 결과, iOS 제외)이 대신합니다.
 job을 지우거나 이름을 바꾸는 PR은 이 규칙의 범위 밖입니다(소유자 판정, 2026-11-16). 집계가 `Required jobs missing from latest attempt`로 먼저 거부하고, 이 이유는 덜 끝난 attempt에서도 나오기 때문입니다. 그런 PR이 생기면 소유자가 최신 attempt 전체를 확인한다는 조건과 함께 규칙을 넓힙니다.
 
 PR 본문 Evidence에 거부된 집계 run 링크와 거부 이유를 적고, 이 예외를 쓴다고 밝힙니다. 병합 뒤 다음 PR의 집계가 `accepted`인지 확인합니다.
@@ -115,10 +116,10 @@ PR 본문 Evidence에 거부된 집계 run 링크와 거부 이유를 적고, �
 GitHub가 러너를 배정하지 못한 job은 단계를 하나도 실행하지 않고 취소됩니다([#610](https://github.com/minjunkim-labs/smallnext/issues/610)). annotation은 `The job was not acquired by Runner of type hosted even after multiple attempts`입니다.
 `Re-run unacquired jobs`(`.github/workflows/rerun-unacquired.yml`)가 이 경우만 다시 실행합니다. 판정은 `scripts/rerun_unacquired.py`가 합니다.
 
-- 대상은 같은 저장소 PR과 main push의 `Project checks`입니다. 머지 큐(`merge_group`)는 대상이 아닙니다. 큐에서 빠진 PR은 재실행해도 큐로 돌아가지 않습니다.
+- 대상은 같은 저장소 PR과 main push의 `Project checks`와 `CodeQL`입니다. 머지 큐(`merge_group`)는 대상이 아닙니다. 큐에서 빠진 PR은 재실행해도 큐로 돌아가지 않습니다.
 - 성공·생략이 아닌 job이 모두 러너를 받지 못한 job이거나, 그 결과로 실패한 `Project checks`·`ci`일 때만 다시 실행합니다. 다른 실패나 취소가 하나라도 있거나 job 목록이 불완전하거나 API 오류가 나면 실행하지 않습니다.
-- 10분 기다린 뒤 같은 attempt인지, head가 아직 열린 PR(또는 main)의 head인지 다시 확인합니다. 옛 head는 다시 실행하지 않습니다. PR의 옛 head를 다시 실행하면 concurrency가 새 실행을 취소합니다. main push 실행은 실행 ID별 그룹이라 취소하지 않지만, 옛 commit을 다시 실행해도 쓸 데가 없습니다.
-- 집계가 부분 재실행을 거부하므로 전체를 다시 실행합니다. 수동 재실행을 포함해 6번째 attempt까지만 합니다.
+- 10분 기다린 뒤 같은 attempt인지, head가 아직 열린 PR(또는 main)의 head인지 다시 확인합니다. 옛 head는 다시 실행하지 않습니다. 두 번째 확인 뒤에 새 push가 와도 다시 실행한 run은 돌고 있는 새 실행을 취소하지 않습니다(`cancel-in-progress`의 `github.run_attempt == 1`).
+- `Project checks`는 집계가 부분 재실행을 거부하므로 전체를 다시 실행합니다. `CodeQL`은 실패한 분석만 다시 실행합니다. 수동 재실행을 포함해 6번째 attempt까지만 합니다.
 - 판정과 이유는 그 실행의 Summary에 남습니다.
 
 `GITHUB_TOKEN`으로 다시 실행한 run도 끝나면 `workflow_run` 이벤트를 냅니다. 다음 재시도와 `Trusted CI aggregation`이 이 이벤트로 시작합니다. GitHub 문서에는 이 동작이 명시돼 있지 않습니다. 2026-12-24에 공개 저장소의 실행 기록으로 확인했습니다([봇이 다시 실행한 run](https://github.com/laurentftech/ntfy-macos/actions/runs/51406319826), [그 완료로 시작한 run](https://github.com/laurentftech/ntfy-macos/actions/runs/51410953975)).
@@ -183,7 +184,7 @@ Docker 캐시는 새 디렉터리에 내보낸 후 교체해 불필요한 과거
 Dockerfile은 의존성을 별도 레이어에서 먼저 빌드합니다. Rust 소스가 바뀌면 앱 빌드 레이어만 다시 실행합니다.
 이미지 캐시 키에는 소스 해시를 넣지 않습니다. 소스 변경마다 약 800MB 캐시가 새로 쌓여 저장소 캐시 한도 10GB를 넘기기 때문입니다.
 main과 PR의 캐시 접근 범위는 GitHub 규칙을 따릅니다.
-머지 큐에서는 iOS 컴파일·로직 패키지 캐시를 복원만 하고 저장하지 않습니다. 큐 브랜치의 캐시는 다른 실행이 복원할 수 없습니다. iOS 패키지 캐시는 큐에서도 저장합니다.
+머지 큐에서는 iOS 검사가 돌지 않으므로 iOS 캐시를 복원하거나 저장하지 않습니다.
 PR에서 만든 캐시는 main에서 바로 사용할 수 없으므로 main의 첫 실행도 준비 시간이 필요할 수 있습니다.
 
 ## 진단과 비교
