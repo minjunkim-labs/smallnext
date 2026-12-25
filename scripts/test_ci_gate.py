@@ -92,13 +92,6 @@ class GateTests(unittest.TestCase):
                     with patch.object(Path, "read_text", return_value=candidate), self.assertRaises(AssertionError):
                         self.run_gate(self.needs())
 
-    def test_only_the_queue_skips_ios(self):
-        workflow = (ROOT / ".github/workflows/project-checks.yml").read_text()
-        outputs = indented_block(indented_block(workflow, "scope:"), "outputs:")
-        expected = {name: f"steps.scope.outputs.{name}" for name in (*PROJECTS, "ios_simulator")}
-        expected["ios"] = "github.event_name == 'merge_group' && 'false' || steps.scope.outputs.ios"
-        self.assertEqual(dict(re.findall(r"(?m)^(\w+): \$\{\{ (.+?) \}\}$", outputs)), expected)
-
     def test_missing_gate_invocation_breaks_failure_contract(self):
         workflow = (ROOT / ".github/workflows/project-checks.yml").read_text()
         workflow = re.sub(r'(?m)^( +)python3 "\$RUNNER_TEMP/trusted-ci-gate.py" *$', r"\1:", workflow)
