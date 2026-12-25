@@ -13,9 +13,10 @@ on:
 permissions:
   contents: read
 
+# A re-run (run_attempt above 1) cancels no running run: a re-run of an older commit must not stop the newer one's.
 concurrency:
   group: repository-checks-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
 
 jobs:
   repository-hygiene:

@@ -24,7 +24,7 @@ import tempfile
 import time
 from urllib.parse import quote
 
-VERSION = "2.15.1"
+VERSION = "2.15.2"
 START, END = b"<!-- baseline:start -->\n", b"<!-- baseline:end -->\n"
 ENV_IGNORE = (".env", ".env.*", "!.env.example", "*.pem", "*.key", "*.p12")  # the v1 core gitignore had the same
 ENV_SAMPLES = (".env", ".env.local", "a.pem", "a.key", "a.p12")
@@ -105,10 +105,10 @@ OLD_ASK = (
 # lines at the top, seed_sha256 everything (written only when missing, never checked or upgraded).
 MANAGED = {
     ".gitattributes": {"prefix_sha256": "f01ccd20df59eeae0218ed8481f7f5674731d2f9ff22a8c0b7f0193359bc3f8b"},
-    "AGENTS.md": {"block_sha256": "11c11d39459d9d668dd8fd798fa8e2fd18a46d985db1e60ed2290fb522502563"},
+    "AGENTS.md": {"block_sha256": "a0d5f4e8a7335519355d4de22ef3c28566a73d5c125bc0ed239dedb23c6a7a3b"},
     "CLAUDE.md": {"sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"},
-    "REVIEW.md": {"block_sha256": "8315bca503bb24a81e8d6a3cf68cf5977c41898b04c6ab6ff07352d9c2a6a662"},
-    ".github/pull_request_template.md": {"sha256": "cddc144a2122f56e0745789dbc9ea27a3bbcb8b6b88f71962dd33dd27694c6c8"},
+    "REVIEW.md": {"block_sha256": "87b2ea3f7b186f14c1ec8742ab7ba1121cc567ebb4f6083f2c62842d32abf5e1"},
+    ".github/pull_request_template.md": {"sha256": "1344670b2a6af3e62de968996f77bd2a337ad830a81c7c697f98e13fefba8fcf"},
     ".claude/hooks/allow_enqueue.py": {"sha256": "68bb4cf05ea598b71e120f4aef9bdad9914b928d23daf174b35461a9392f145b"},
     ".claude/hooks/check.py": {"sha256": "6b27ea25423c46e4cd0acd2510b7b4b1d0ee6ae6f38f8f4307a37ce6b1b3b758"},
     "docs/agents/issue-tracker.md": {"seed_sha256": "6fdb3e9b00b7b0b115ecac3b1c00e3790f637f190abf598815368722c0a94692"},
@@ -923,10 +923,10 @@ MANAGED = {
 # The github profile's workflows of this version: consumer path -> sha256 of github/<name>. Not managed: check
 # does not need them. upgrade swaps a copy that still has these bytes for the tag's. test_baseline.py keeps them equal to github/.
 WORKFLOWS = {
-    ".github/workflows/ci.yml": "c38fcd970d47fa11437a188dabaf49298f56adcd21aeb57e1b2b5f34a98fa381",
-    ".github/workflows/enqueue.yml": "37350a91f67fdb3b21269bfeea2674725dab3f7169dd78ed1657a86907225343",
-    ".github/workflows/merge-queue-dequeued.yml": "0c27c393032d8a158cd02510917a155e0788c22505195630571564d99f7e4f7b",
-    ".github/workflows/rerun-unacquired.yml": "bdba7ed94af89854a1c66a09f3193a9ec6d132852ca2d7ebb07c5a626b63a955",
+    ".github/workflows/ci.yml": "6628509a8e4b0116260c5475816b53aac4458cd60998337b89cc79138e53fddf",
+    ".github/workflows/enqueue.yml": "42856473d43a699dff53dd65ed37a4c0afe773fc6ed4de9f31bad1f73650c773",
+    ".github/workflows/merge-queue-dequeued.yml": "ead1744e29c00fb9efe845f006f1836be65f8ce4f45c2ade8cdfb2359c36243e",
+    ".github/workflows/rerun-unacquired.yml": "2c0ecd8caada39b0d510f6cc5e54119d8fd86f7a57bf44e0e1fa06dc94352a08",
 }
 SKILLS = ".claude/skills/"  # skill copies: managed files whose source is skills/ (skills-bump)
 # Codex, Antigravity and Gemini CLI read skills from .agents/skills/, not .claude/skills/. One link keeps one copy.
@@ -2477,6 +2477,8 @@ def upgrade(root, tag_name, worktree=False):
             print(f"upgrade: {rel}: 판 {recorded.get('version')}에는 없던 이름이라 그대로 둔다. 이 저장소가 만든 파일이면 그대로 쓰고, "
                   f"github/{rel.rsplit('/', 1)[1]}의 사본이면 손으로 맞춘다", file=sys.stderr)
             continue
+        if old_flows[rel] == want:  # an edited copy, and nothing changed at the source to carry over
+            continue
         if have != old_flows[rel]:
             print(f"upgrade: {rel}: 판 {recorded.get('version')}의 사본과 달라 그대로 둔다. 손으로 맞춘다", file=sys.stderr)
             continue
@@ -2844,8 +2846,8 @@ class PRSnapshot:
         return self._from_base[sha]
 
     def same_change(self, reported):
-        """True only when the PR's own change is byte for byte the same at the reviewed head and at head, and the base
-        branch did not touch any file the PR changes in between, so only merges of other work came after the review.
+        """True only when the PR's own change is byte for byte the same, file modes included, at the reviewed head and
+        at head, and the base branch did not touch any file the PR changes in between, so only merges of other work came after the review.
         The PR's change is base...sha against its merge base. When the two merge bases differ, compare between them must
         list every file and name none of the PR's (either name): a base change next to the PR's lines moves its hunks.
         False when it differs or cannot be read for sure: not an ancestor, a file without a patch, a cut file list, a
@@ -2870,6 +2872,11 @@ class PRSnapshot:
                                           for f in files)
             if change(old_files) != change(new_files):
                 return False
+            was, now = self.modes(reported), self.modes(self.head)
+            for f in new_files:  # compare does not show a chmod
+                mode = now.get(f["filename"])
+                if was.get(f["filename"]) != mode or (mode is None and f.get("status") != "removed"):
+                    return False
             old_base, new_base = old["merge_base_commit"]["sha"], new["merge_base_commit"]["sha"]
             if not (SHA_RE.fullmatch(old_base) and SHA_RE.fullmatch(new_base)):
                 return False
@@ -2889,20 +2896,21 @@ class PRSnapshot:
         used to reach."""
         if self._linked is not None:
             return self._linked
-        linked = set()
-        for sha in (self.base, self.head):
-            if self.over_git:
-                self.io.fetch(self.repo, sha, ())  # the tree only: no blob yet, as a .env hit reads nothing
-            tree = self.io.tree(self.repo, sha)
-            if tree is not None:
-                linked |= {path for path, (mode, _) in tree.items() if mode in ("120000", "160000")}
-                continue
-            tree = self.io.get(f"repos/{self.repo}/git/trees/{sha}?recursive=1")
-            if tree.get("truncated"):
-                raise OSError("트리가 커서 REST가 다 보여 주지 않는다")
-            linked |= {e["path"] for e in tree["tree"] if e["mode"] in ("120000", "160000")}
-        self._linked = linked
-        return linked
+        self._linked = {path for sha in (self.base, self.head) for path, mode in self.modes(sha).items()
+                        if mode in ("120000", "160000")}
+        return self._linked
+
+    def modes(self, sha):
+        """{path: git mode} of the whole tree of sha."""
+        if self.over_git:
+            self.io.fetch(self.repo, sha, ())  # the tree only: no blob yet, as a .env hit reads nothing
+        tree = self.io.tree(self.repo, sha)
+        if tree is not None:
+            return {path: mode for path, (mode, _) in tree.items()}
+        tree = self.io.get(f"repos/{self.repo}/git/trees/{sha}?recursive=1")
+        if tree.get("truncated"):
+            raise OSError("트리가 커서 REST가 다 보여 주지 않는다")
+        return {e["path"]: e["mode"] for e in tree["tree"]}
 
     def prefetch(self, paths):
         """Fetch paths of base and head in one git fetch each, not one REST call each, when git read the changes.

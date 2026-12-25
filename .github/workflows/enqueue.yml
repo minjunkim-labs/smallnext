@@ -2,7 +2,7 @@
 # A cloud session cannot call GitHub GraphQL, so it cannot queue a PR. `baseline.py enqueue` there comments
 # `/enqueue <reviewed head SHA>` on the PR instead, and this workflow runs the same checks as the local command
 # (POLICY §5) on GitHub's side, queues the PR with expectedHeadOid, and answers in a PR comment.
-# This file changes workflow permissions, so the PR that adds it is hard (POLICY §3) and the owner merges it.
+# This file changes workflow permissions, so the PR that adds it is merged by the owner (POLICY §3).
 #
 # Why a comment and not workflow_dispatch: an issue_comment run always uses the workflow file and the
 # .baseline/ copy on the default branch, so a PR cannot change the code that decides whether it may be queued.

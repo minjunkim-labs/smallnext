@@ -2,7 +2,7 @@
 # GitHub shows only "removed from merge queue" in the PR timeline. This workflow comments on the PR with the reason GitHub
 # sends, the failed jobs of the PR's last merge group run and their first error lines, so the owner sees why. It checks out
 # nothing and runs no PR code.
-# This file changes workflow permissions, so the PR that adds it is hard (POLICY §3) and the owner merges it.
+# This file changes workflow permissions, so the PR that adds it is merged by the owner (POLICY §3).
 # Docs checked 2026-12-05:
 # - https://docs.github.com/en/webhooks/webhook-events-and-payloads#pull_request (action `dequeued`: "A pull request was
 #   removed from the merge queue."; `reason` is a required string, its values are NOT listed, so it is shown as given)
