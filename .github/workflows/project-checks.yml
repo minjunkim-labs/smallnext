@@ -29,7 +29,9 @@ jobs:
     outputs:
       api: ${{ steps.scope.outputs.api }}
       container: ${{ steps.scope.outputs.container }}
-      ios: ${{ steps.scope.outputs.ios }}
+      # Not in the queue: a PR leaves the queue when iOS gets no macOS runner in time, and a queue run cannot be re-run.
+      # The PR run before the queue and the main push after it still test iOS (docs/CI.md).
+      ios: ${{ github.event_name == 'merge_group' && 'false' || steps.scope.outputs.ios }}
       android: ${{ steps.scope.outputs.android }}
       ios_simulator: ${{ steps.scope.outputs.ios_simulator }}
     steps:
