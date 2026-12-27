@@ -1,7 +1,12 @@
 //! Reads the bytes that the real Sentry transport sends to a local server.
 use axum::{Router, extract::Request, http::StatusCode, routing::post};
 use serde_json::Value;
-use std::{net::TcpListener, process::Command, sync::mpsc};
+use std::{
+    net::TcpListener,
+    process::Command,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 use tracing_subscriber::layer::SubscriberExt;
 
 const GOAL: &str = "see a doctor about my secret goal";
@@ -103,6 +108,11 @@ fn events_hold_only_the_kind_and_the_code_location() {
             ..Default::default()
         }));
         scope.set_extra("goal", GOAL.into());
+        scope.add_attachment(sentry::protocol::Attachment {
+            buffer: GOAL.into(),
+            filename: "goal.txt".into(),
+            ..Default::default()
+        });
     });
     sentry::add_breadcrumb(sentry::Breadcrumb {
         message: Some(GOAL.into()),
@@ -176,4 +186,14 @@ fn the_operator_test_fails_without_a_usable_dsn() {
         let output = [output.stdout, output.stderr].concat();
         assert!(!String::from_utf8(output).unwrap().contains("not-a-dsn"));
     }
+}
+
+#[test]
+fn a_silent_sentry_does_not_hold_the_process() {
+    // Accepts the connection and never answers.
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let dsn = format!("http://public@{}/1", silent.local_addr().unwrap());
+    let started = Instant::now();
+    assert!(test_command(Some(&dsn)).status.success());
+    assert!(started.elapsed() < Duration::from_secs(15));
 }

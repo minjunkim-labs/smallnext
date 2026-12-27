@@ -1,16 +1,17 @@
-//! Sends the kind and code location of server errors to Sentry, and nothing else.
+//! Sends the kind and code location of server errors to Sentry.
 //!
-//! Panic messages, log messages and log fields can quote goals, tokens or addresses, so they are
+//! The SDK adds its own name and version, and how many events it dropped. Panic messages, log messages and log fields can quote goals, tokens or addresses, so they are
 //! never read here. The container log keeps them as before.
 use sentry::{
-    ClientInitGuard, ClientOptions,
+    ClientInitGuard, ClientOptions, Hub, Transport, TransportFactory, TransportOptions,
     protocol::{Event, Exception, Frame, Level, Mechanism, Stacktrace},
+    transports::ReqwestHttpTransportOptions,
     types::Dsn,
 };
 use std::{
     borrow::Cow,
     collections::HashMap,
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
 };
 use tracing::Subscriber;
@@ -23,6 +24,9 @@ use tracing_subscriber::{
 
 /// One place that keeps failing must not use up the monthly event quota.
 const REPEAT_AFTER: Duration = Duration::from_secs(60 * 60);
+
+/// The SDK sets no limit and waits for the running request when the process ends.
+const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Starts Sentry when `SENTRY_DSN` is set. Without it nothing is installed or sent.
 pub fn from_environment() -> Option<ClientInitGuard> {
@@ -37,7 +41,12 @@ pub fn start(dsn: &str, release: Option<String>) -> Option<ClientInitGuard> {
         tracing::warn!("SENTRY_DSN is invalid; server errors are not sent to Sentry");
         return None;
     };
+    let Ok(http) = reqwest::Client::builder().timeout(SEND_TIMEOUT).build() else {
+        tracing::warn!("cannot initialize HTTPS client; server errors are not sent to Sentry");
+        return None;
+    };
     let mut options = ClientOptions::new()
+        .transport(HttpTransport(http))
         .maybe_release(release)
         // The defaults add the host name, OS, thread names and the panic message.
         .default_integrations(false)
@@ -53,6 +62,15 @@ pub fn start(dsn: &str, release: Option<String>) -> Option<ClientInitGuard> {
         capture("panic", Level::Fatal, location);
     }));
     Some(guard)
+}
+
+struct HttpTransport(reqwest::Client);
+
+impl TransportFactory for HttpTransport {
+    fn create_transport_with_options(&self, options: TransportOptions) -> Arc<dyn Transport> {
+        let options = ReqwestHttpTransportOptions::from(options).with_client(self.0.clone());
+        Arc::new(options.build())
+    }
 }
 
 /// Reports this crate's `tracing::error!` calls. It does nothing until Sentry has started.
@@ -74,13 +92,16 @@ impl<S: Subscriber> Layer<S> for ErrorLayer {
 }
 
 fn capture(kind: &str, level: Level, location: Option<(&str, u32)>) {
+    let Some(client) = Hub::main().client() else {
+        return;
+    };
     let frame = location.map(|(file, line)| Frame {
         filename: Some(source_path(file).into()),
         lineno: Some(line.into()),
         in_app: Some(!file.starts_with('/')),
         ..Default::default()
     });
-    sentry::capture_event(Event {
+    let event = Event {
         level,
         exception: vec![Exception {
             ty: kind.into(),
@@ -97,7 +118,9 @@ fn capture(kind: &str, level: Level, location: Option<(&str, u32)>) {
         }]
         .into(),
         ..Default::default()
-    });
+    };
+    // Without a scope, users, breadcrumbs and attachments set elsewhere cannot join the event.
+    client.capture_event(event, None);
 }
 
 /// Dependencies compile with absolute paths. Keep the crate and file, not the build machine's folders.
@@ -114,8 +137,8 @@ fn source_path(file: &str) -> &str {
     file.rsplit('/').next().unwrap_or(file)
 }
 
-/// The last step before sending. It builds a new event from an allowlist, so data that the SDK or
-/// later code adds to an event is dropped, and it holds back repeats from the same place.
+/// The last step before sending. It builds a new event from an allowlist, so data that the SDK
+/// adds or other code puts in its own events is dropped. It also holds back repeats from one place.
 fn only_kind_and_location(
     repeat_after: Duration,
 ) -> impl Fn(Event<'static>) -> Option<Event<'static>> + Send + Sync + 'static {
@@ -182,7 +205,22 @@ fn allowed(exception: Exception) -> Exception {
 
 #[cfg(test)]
 mod tests {
-    use super::source_path;
+    use super::{Event, Exception, only_kind_and_location, source_path};
+    use std::time::Duration;
+
+    #[test]
+    fn a_repeated_error_is_sent_again_after_the_interval() {
+        let event = || Event {
+            exception: vec![Exception::default()].into(),
+            ..Default::default()
+        };
+        let within = only_kind_and_location(Duration::from_secs(60));
+        assert!(within(event()).is_some());
+        assert!(within(event()).is_none());
+        let after = only_kind_and_location(Duration::ZERO);
+        assert!(after(event()).is_some());
+        assert!(after(event()).is_some());
+    }
 
     #[test]
     fn dependency_locations_lose_the_folders_of_the_build_machine() {

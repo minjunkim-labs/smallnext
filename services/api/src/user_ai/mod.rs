@@ -266,7 +266,12 @@ pub(crate) async fn suggest(
         .await
     {
         Ok(value) => value,
-        Err(reason) => return reject(reason),
+        Err(reason) => {
+            if matches!(reason, Rejection::DatabaseUnavailable) {
+                tracing::error!("AI request reservation failed");
+            }
+            return reject(reason);
+        }
     };
     let recorder = metrics::Recorder::new(
         server.database.clone(),
@@ -303,6 +308,7 @@ pub(crate) async fn suggest(
                     .await
                     .is_err()
                 {
+                    tracing::error!("AI request settlement failed");
                     trace.fail(None, Failure::SettlementFailed);
                     (Disposition::Failed, None, evaluation.usage)
                 } else {
