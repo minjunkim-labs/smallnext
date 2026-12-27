@@ -17,7 +17,7 @@
 - SDK가 이미 보내기 시작한 기록은 끄더라도 취소하지 못합니다. 오프라인이면 나중에 연결됐을 때 전송될 수 있습니다.
 - 사용자가 앱을 다시 열어야 기록이 도착합니다. 열자마자 꺼지는 문제는 물어볼 틈이 없어, 이미 `보내기`를 고른 기기에서만 올 수 있습니다.
 - Android의 멈춤(ANR)은 SDK가 서버 설정을 한 번 받은 뒤부터 기록합니다. 처음 보내기 전의 멈춤은 남지 않습니다. iOS의 멈춤은 수집하지 않습니다.
-- 선택은 iOS `UserDefaults`, Android는 백업에서 빠지는 동의 설정 파일의 `crash_report_consent`에 둡니다.
+- 선택은 iOS `UserDefaults`, Android는 백업에서 빠지는 동의 설정 파일의 `crash_report_consent`에 둡니다. 그래서 iOS는 백업을 새 기기에 복원하면 선택도 따라가고, Android는 새 기기에서 다시 고릅니다.
 
 보내는 항목을 바꾸면 [처리방침](../infra/production/site/privacy/index.html)과 [화면 문구](DESIGN.md#문구)를 함께 고칩니다.
 
