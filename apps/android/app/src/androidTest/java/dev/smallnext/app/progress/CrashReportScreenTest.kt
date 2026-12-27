@@ -104,8 +104,8 @@ class CrashReportScreenTest {
                 }
             }
         }
-        val off = "앱이 갑자기 꺼져도 오류 기록을 보내지 않아요"
-        val on = "앱이 갑자기 꺼지면 오류 기록을 보내요"
+        val off = "앱에 문제가 생겨도 오류 기록을 보내지 않아요"
+        val on = "앱에 문제가 생기면 오류 기록을 보내요"
         compose.onNodeWithText(off).assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         tap("오류 기록 보내기 켜기")
         compose.onNodeWithText(on).assertExists()

@@ -65,10 +65,15 @@ final class CrashReports {
 }
 
 enum CrashReporting {
+    /// 끄는 자리(`AI와 내 정보`)는 핵심 흐름과 서버 AI를 켠 앱에만 있다. 끌 수 없는 앱에서는 묻지도 보내지도 않는다.
+    static func usesReports(crashReporting: Bool, coreFlow: Bool, serverAI: Bool) -> Bool {
+        crashReporting && coreFlow && serverAI
+    }
+
     /// 플래그가 꺼져 있거나 설정이 잘못되면 nil이다. 그때는 묻지 않고 설정도 보이지 않는다.
-    /// 끄는 자리(`AI와 내 정보`)는 핵심 흐름과 서버 AI를 켠 앱에만 있다. 끌 수 없는 앱에서는 묻지 않는다.
     @MainActor
-    static func reports(enabled: Bool = FeatureFlags.iosCrashReporting && FeatureFlags.iosCoreFlow && FeatureFlags.userServerAI,
+    static func reports(enabled: Bool = usesReports(crashReporting: FeatureFlags.iosCrashReporting,
+                                                    coreFlow: FeatureFlags.iosCoreFlow, serverAI: FeatureFlags.userServerAI),
                         info: [String: Any] = Bundle.main.infoDictionary ?? [:]) -> CrashReports? {
         guard enabled, let options = FirebaseClientConfiguration.options(info: info) else { return nil }
         let reports = CrashReports { start(options) }
@@ -144,6 +149,6 @@ struct CrashReportSetting: View {
     }
 
     private static func status(_ allowed: Bool) -> String {
-        allowed ? "앱이 갑자기 꺼지면 오류 기록을 보내요" : "앱이 갑자기 꺼져도 오류 기록을 보내지 않아요"
+        allowed ? "앱에 문제가 생기면 오류 기록을 보내요" : "앱에 문제가 생겨도 오류 기록을 보내지 않아요"
     }
 }

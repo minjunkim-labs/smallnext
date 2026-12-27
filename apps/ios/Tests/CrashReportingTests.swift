@@ -50,6 +50,13 @@ final class CrashReportingTests: XCTestCase {
         XCTAssertNil(FirebaseApp.app())
     }
 
+    func testReportsNeedTheScreenThatTurnsThemOff() {
+        XCTAssertTrue(CrashReporting.usesReports(crashReporting: true, coreFlow: true, serverAI: true))
+        XCTAssertFalse(CrashReporting.usesReports(crashReporting: true, coreFlow: false, serverAI: true))
+        XCTAssertFalse(CrashReporting.usesReports(crashReporting: true, coreFlow: true, serverAI: false))
+        XCTAssertFalse(CrashReporting.usesReports(crashReporting: false, coreFlow: true, serverAI: true))
+    }
+
     func testBundledCrashReportingFlagIsOn() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "feature-flags", withExtension: "json"))
         XCTAssertTrue(FeatureFlags.isEnabled("ios_crash_reporting", registry: try Data(contentsOf: url)))
