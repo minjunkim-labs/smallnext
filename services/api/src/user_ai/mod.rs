@@ -415,7 +415,7 @@ pub(crate) async fn delete_account(
         tracing::info!("anonymous account deleted");
         StatusCode::NO_CONTENT
     } else {
-        tracing::warn!("account deletion failed");
+        tracing::error!("account deletion failed");
         StatusCode::SERVICE_UNAVAILABLE
     }
 }

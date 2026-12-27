@@ -22,6 +22,7 @@ AI_SETTINGS = (
     "AI_BUDGET_MICRO_USD", "AI_DAILY_BUDGET_MICRO_USD", "AI_USER_DAILY_REQUESTS",
     "AI_PUBLIC_ACCESS", "AI_USAGE_HASH_KEY",
 )
+FORWARDED_SETTINGS = AI_SETTINGS + ("SENTRY_DSN", "SENTRY_RELEASE")
 DATABASE_URL = "postgres://smallnext:smallnext-local-only@postgres:5432/smallnext"
 
 
@@ -83,15 +84,18 @@ def deploy_fixture(image, project, temporary, override, empty_env, address, env,
                   "--compose-override", str(override), "--url", "http://" + address.replace("127.0.0.1", "localhost")], env)
     print(result.stdout.strip())
     pointer = deployed / "infra/production/.env.image"
-    selected = pointer.read_text().strip().split("=", 1)[1]
+    selected = dict(line.split("=", 1) for line in pointer.read_text().splitlines())["SMALLNEXT_API_IMAGE"]
     scheduler_env = dict(env)
     scheduler_env.pop("SMALLNEXT_API_IMAGE", None)
+    scheduler_env.pop("SENTRY_RELEASE", None)
     scheduler_compose = ["docker", "compose", "--project-name", project,
                          "--env-file", str(empty_env), "--env-file", str(pointer),
                          "-f", str(deployed / "infra/production/compose.yaml"), "-f", str(override)]
     configured = json.loads(run(scheduler_compose + ["config", "--format", "json"], scheduler_env).stdout)
     if configured["services"]["api"]["image"] != selected:
         raise RuntimeError("scheduler compose does not read the persisted image pointer")
+    if configured["services"]["api"]["environment"].get("SENTRY_RELEASE") != source:
+        raise RuntimeError("the API does not receive its source SHA as the error report release")
     if json.loads(run(["docker", "image", "inspect", selected], env).stdout)[0]["Id"] != built["Id"]:
         raise RuntimeError("deployment image pointer does not select the verified image")
     print("PASS actual local load/up/status and scheduler image pointer (synthetic draft-format bundle; not CI provenance)")
@@ -99,9 +103,9 @@ def deploy_fixture(image, project, temporary, override, empty_env, address, env,
 
 def check(image, check_purge, check_deploy=False):
     project = "smallnext-smoke-" + uuid.uuid4().hex[:12]
-    # Do not inherit operator AI settings, database URLs or Compose overrides.
+    # Do not inherit operator AI or Sentry settings, database URLs or Compose overrides.
     env = {key: value for key, value in os.environ.items()
-           if key not in AI_SETTINGS and not key.startswith("COMPOSE_")
+           if key not in FORWARDED_SETTINGS and not key.startswith("COMPOSE_")
            and key not in {"DATABASE_URL", "API_DOMAIN", "SMALLNEXT_API_IMAGE"}}
     env.update(DATABASE_URL=DATABASE_URL, API_DOMAIN="http://localhost", SMALLNEXT_API_IMAGE=image)
     with tempfile.TemporaryDirectory(prefix="smallnext-compose-") as directory:
@@ -141,8 +145,8 @@ def check(image, check_purge, check_deploy=False):
                    "-f", str(ROOT / "infra/production/compose.yaml"), "-f", str(override)]
         cleanup_images = []
         try:
-            # Resolve every AI variable from a Git-external env file, without displaying its values.
-            forwarded = {key: f"synthetic-{index}" for index, key in enumerate(AI_SETTINGS)}
+            # Resolve every forwarded variable from a Git-external env file, without displaying its values.
+            forwarded = {key: f"synthetic-{index}" for index, key in enumerate(FORWARDED_SETTINGS)}
             values = temporary / "settings.env"
             values.write_text("".join(f"{key}={value}\n" for key, value in forwarded.items()))
             config_command = compose.copy()
@@ -150,8 +154,8 @@ def check(image, check_purge, check_deploy=False):
             configured = json.loads(run(config_command + ["config", "--format", "json"], env).stdout)
             actual = configured["services"]["api"]["environment"]
             if any(actual.get(key) != value for key, value in forwarded.items()):
-                raise RuntimeError("production compose did not forward all AI settings")
-            print("PASS production compose forwards all AI environment settings")
+                raise RuntimeError("production compose did not forward all AI and Sentry settings")
+            print("PASS production compose forwards all AI and Sentry environment settings")
 
             run(compose + ["up", "-d", "--wait", "--wait-timeout", "90", "postgres"], env)
             run(compose + ["run", "--rm", "-T", "--no-deps", "migrate"], env)

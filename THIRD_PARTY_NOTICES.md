@@ -35,6 +35,7 @@ Cargo.lock과 `cargo metadata --locked`의 패키지 메타데이터를 확인�
 | http-body | 1.1.0 | MIT | [hyperium/http-body](https://github.com/hyperium/http-body) |
 | jsonwebtoken | 12.0.0 | MIT | [Keats/jsonwebtoken](https://github.com/Keats/jsonwebtoken) |
 | reqwest | 0.13.5 | MIT OR Apache-2.0 | [seanmonstar/reqwest](https://github.com/seanmonstar/reqwest) |
+| sentry | 0.49.6 | MIT | [getsentry/sentry-rust](https://github.com/getsentry/sentry-rust) |
 | serde | 1.0.229 | MIT OR Apache-2.0 | [serde-rs/serde](https://github.com/serde-rs/serde) |
 | serde_json | 1.0.154 | MIT OR Apache-2.0 | [serde-rs/json](https://github.com/serde-rs/json) |
 | sha2 | 0.11.1 | MIT OR Apache-2.0 | [RustCrypto/hashes](https://github.com/RustCrypto/hashes) |

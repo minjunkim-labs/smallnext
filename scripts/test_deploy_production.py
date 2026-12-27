@@ -100,6 +100,8 @@ class DeployTests(unittest.TestCase):
             pointer = directory / "infra/production/.env.image"
             self.assertEqual(pointer.stat().st_mode & 0o777, 0o600)
             self.assertIn(metadata["image_id"][7:], pointer.read_text())
+            self.assertIn(f"SENTRY_RELEASE={SOURCE}\n", pointer.read_text())
+            self.assertEqual(up.kwargs["env"]["SENTRY_RELEASE"], SOURCE)
             self.assertEqual(up.args[0].count("--env-file"), 2)
             migrate = next(call for call in run.call_args_list if "migrate" in call.args[0])
             self.assertLess(run.call_args_list.index(migrate), run.call_args_list.index(up))

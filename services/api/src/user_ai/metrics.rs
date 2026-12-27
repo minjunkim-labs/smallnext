@@ -247,7 +247,7 @@ impl Recorder {
             .execute(&pool)
             .await;
             if result.is_err() {
-                tracing::warn!("AI request metric update failed");
+                tracing::error!("AI request metric update failed");
             }
             tracing::info!(
                 metric,
