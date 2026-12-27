@@ -46,7 +46,7 @@ final class CrashReports {
         if allow { reporter?.send() } else { reporter?.delete() }
     }
 
-    /// `AI와 내 정보`에서 켜고 끈다. 끄면 남은 기록을 지운다. 켜도 그전에 남은 기록은 보내지 않는다.
+    /// `AI와 내 정보`에서 켜고 끈다. 끄면 이후의 기록을 보내지 않는다. SDK가 이미 보내기 시작한 기록은 취소하지 못한다. 켜도 그전에 남은 기록은 보내지 않는다.
     func set(_ allow: Bool) {
         store(allow)
         if allow { opened()?.delete() } else { reporter?.delete() }
@@ -66,8 +66,9 @@ final class CrashReports {
 
 enum CrashReporting {
     /// 플래그가 꺼져 있거나 설정이 잘못되면 nil이다. 그때는 묻지 않고 설정도 보이지 않는다.
+    /// 끄는 자리(`AI와 내 정보`)는 핵심 흐름과 서버 AI를 켠 앱에만 있다. 끌 수 없는 앱에서는 묻지 않는다.
     @MainActor
-    static func reports(enabled: Bool = FeatureFlags.iosCrashReporting,
+    static func reports(enabled: Bool = FeatureFlags.iosCrashReporting && FeatureFlags.iosCoreFlow && FeatureFlags.userServerAI,
                         info: [String: Any] = Bundle.main.infoDictionary ?? [:]) -> CrashReports? {
         guard enabled, let options = FirebaseClientConfiguration.options(info: info) else { return nil }
         let reports = CrashReports { start(options) }
@@ -118,7 +119,7 @@ extension View {
             Button("보내기") { reports?.answer(true) }
             Button("보내지 않기", role: .cancel) { reports?.answer(false) }
         } message: {
-            Text("지난번에 앱이 갑자기 꺼졌어요. 문제가 난 위치와 기기 정보를 Google(Firebase)에 보내 고치는 데 써요. 목표와 답은 따로 담지 않아요.\n\n다음 오류부터는 묻지 않고 보내요. ‘목표’의 ‘AI와 내 정보’에서 언제든 끌 수 있어요.")
+            Text("지난번에 앱이 갑자기 꺼졌어요. 문제가 난 위치와 오류 메시지, 기기 정보, 앱 설치 식별자를 Google(Firebase)에 보내 고치는 데 써요. 목표와 답은 따로 담지 않아요.\n\n다음 오류부터는 묻지 않고 보내요. ‘목표’의 ‘AI와 내 정보’에서 언제든 끌 수 있어요.")
         }
     }
 }
@@ -137,12 +138,12 @@ struct CrashReportSetting: View {
                     AccessibilityNotification.Announcement(Self.status(reports.allowed)).post()
                 } label: { koreanText(reports.allowed ? "오류 기록 보내기 끄기" : "오류 기록 보내기 켜기") }
                     .buttonStyle(.fireflyOutline)
-                    .accessibilityHint("앱이 꺼지거나 멈춘 위치와 기기 정보를 Google(Firebase)에 보내는 설정이에요.")
+                    .accessibilityHint("앱의 오류 기록을 Google(Firebase)에 보내는 설정이에요.")
             }
         }
     }
 
     private static func status(_ allowed: Bool) -> String {
-        allowed ? "앱이 꺼지거나 멈추면 오류 기록을 보내요" : "앱이 꺼지거나 멈춰도 오류 기록을 보내지 않아요"
+        allowed ? "앱이 갑자기 꺼지면 오류 기록을 보내요" : "앱이 갑자기 꺼져도 오류 기록을 보내지 않아요"
     }
 }

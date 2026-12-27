@@ -39,7 +39,7 @@ python3 scripts/app_drive.py ios shot /tmp/now.png
 | --- | --- | --- |
 | `android_core_flow` | 목표 입력 → 완료 조건 확인 → 현재 행동 → 완료 → 다음 행동 | 시작 화면(`welcome`)만 보임 |
 | `android_server_ai` | 동의 시트, `목표` 시트의 `AI와 내 정보`, `제안 신고`, 서버 제안 공급자 | Debug는 고정 공급자 |
-| `android_crash_reporting` (기본 ON) | 앱이 꺼진 뒤 묻는 `오류 기록을 보낼까요?`, `AI와 내 정보`의 오류 기록 설정. Firebase 설정(`SMALLNEXT_FIREBASE_*`)이 없으면 끈 것과 같음 | 묻지 않고 전송도 없음 |
+| `android_crash_reporting` (기본 ON) | 앱이 꺼진 뒤 묻는 `오류 기록을 보낼까요?`, `AI와 내 정보`의 오류 기록 설정. `android_core_flow`·`android_server_ai`나 Firebase 설정(`SMALLNEXT_FIREBASE_*`)이 없으면 끈 것과 같음 | 묻지 않고 전송도 없음 |
 | `ios_core_flow`, `user_server_ai`, `ios_crash_reporting` | iOS의 같은 기능 | 같음 |
 
 처음 확인할 때는 `android_core_flow`만 켭니다. 서버 설정이 없으면 `android_server_ai`를 켜도 제안이 `사용 불가`입니다.

@@ -3,16 +3,18 @@
 ## 언제 보내나
 
 두 앱의 규칙은 같습니다. 플래그는 `ios_crash_reporting`과 `android_crash_reporting`이고 기본값은 ON입니다.
-플래그가 ON이고 Firebase 설정이 올바른 빌드에서만 동작합니다. 그 밖에는 묻지 않고 설정도 보이지 않습니다.
+이 플래그와 함께 핵심 흐름(`ios_core_flow`, `android_core_flow`)과 서버 AI(`user_server_ai`, `android_server_ai`)도 ON이고, Firebase 설정이 올바른 빌드에서만 동작합니다.
+끄는 자리인 `AI와 내 정보`가 그 앱에만 있기 때문입니다. 그 밖에는 묻지 않고 Firebase도 시작하지 않습니다.
 
 | 사용자의 선택 | 앱을 열 때 | 앱이 꺼지면 |
 | --- | --- | --- |
 | 아직 고르지 않음 | SDK를 시작하고 남은 기록이 있는지만 확인한다. 있으면 `오류 기록을 보낼까요?`를 묻는다 | 기록을 기기에만 둔다 |
 | 보내기 | 남은 기록을 묻지 않고 보낸다 | 기록을 기기에 두고 다음에 열 때 보낸다 |
-| 보내지 않기 | Firebase를 시작하지 않는다 | 기록하지 않는다 |
+| 보내지 않기 | Firebase를 시작하지 않는다 | 기록하지 않는다. 고른 그 실행에서 꺼지면 기기에만 남고 보내지 않는다 |
 
 - 앱이 꺼진 적이 없으면 묻지 않습니다. 필수가 아닌 동의를 미리 묻지 않기 위해서입니다.
 - 고른 것은 `목표` 시트의 `AI와 내 정보`에서 바꿉니다. 켜도 그전에 남은 기록은 보내지 않고 지웁니다.
+- SDK가 이미 보내기 시작한 기록은 끄더라도 취소하지 못합니다. 오프라인이면 나중에 연결됐을 때 전송될 수 있습니다.
 - 사용자가 앱을 다시 열어야 기록이 도착합니다. 열자마자 꺼지는 문제는 물어볼 틈이 없어, 이미 `보내기`를 고른 기기에서만 올 수 있습니다.
 - Android의 멈춤(ANR)은 SDK가 서버 설정을 한 번 받은 뒤부터 기록합니다. 처음 보내기 전의 멈춤은 남지 않습니다. iOS의 멈춤은 수집하지 않습니다.
 - 선택은 iOS `UserDefaults`, Android는 백업에서 빠지는 동의 설정 파일의 `crash_report_consent`에 둡니다.
@@ -56,7 +58,7 @@ Debug·Release의 `FirebaseCrashlyticsCollectionEnabled`와 `FirebaseDataCollect
 `setCrashlyticsCollectionEnabled(true)`는 사용자가 끈 다음 실행에도 남으므로 사용하지 않습니다.
 
 Firebase 공개 클라이언트 설정은 [SERVER_AI](SERVER_AI.md#ios-연결)와 같은 네 항목을 사용합니다.
-API 서버 주소와 AI 플래그는 필요하지 않습니다.
+API 서버 주소는 필요하지 않습니다. 핵심 흐름과 서버 AI 플래그는 켜야 합니다.
 설정이 누락되거나 형식이 잘못되면 Firebase를 초기화하거나 보고서를 보내지 않습니다.
 유효한 형식의 앱 ID·키가 실제 프로젝트와 일치하는지는 콘솔에서 확인합니다.
 
@@ -101,10 +103,10 @@ SDK를 연결한 Debug 앱을 설치한 뒤 실행합니다.
 ```sh
 # 합성 크래시. 실제 목표나 답변은 사용하지 않습니다.
 xcrun simctl launch --terminate-running-process <UDID> dev.smallnext.app \
-  -ios_crash_reporting YES -crashlytics_test_crash YES -FIRDebugEnabled
+  -ios_core_flow YES -user_server_ai YES -ios_crash_reporting YES -crashlytics_test_crash YES -FIRDebugEnabled
 # 재실행하여 보내기를 고릅니다. 크래시 인자를 제거합니다.
 xcrun simctl launch <UDID> dev.smallnext.app \
-  -ios_crash_reporting YES -FIRDebugEnabled
+  -ios_core_flow YES -user_server_ai YES -ios_crash_reporting YES -FIRDebugEnabled
 # OFF 복귀
 xcrun simctl launch --terminate-running-process <UDID> dev.smallnext.app \
   -ios_crash_reporting NO
@@ -125,7 +127,7 @@ SDK 전송 로그, 심볼 업로드, 콘솔 수신, 앱 프레임 심볼화는 �
 
 `android_crash_reporting`의 기본값은 ON입니다. Debug 빌드에서만 실행 인텐트 extra로 끄거나 켭니다.
 Release는 extra를 열지 않으므로 플래그를 바꾸거나 합성 크래시를 발생시킬 수 없습니다.
-진행 흐름 플래그(`android_core_flow`)와 독립입니다.
+진행 흐름(`android_core_flow`)과 서버 AI(`android_server_ai`)도 켜야 동작합니다.
 
 매니페스트에서 `FirebaseInitProvider`를 제거합니다. 앱 시작 때 Firebase가 자동으로 초기화되지 않습니다.
 `firebase_crashlytics_collection_enabled`와 `firebase_data_collection_default_enabled`는 false입니다.
@@ -167,9 +169,10 @@ adb shell setprop log.tag.FirebaseCrashlytics DEBUG
 adb shell am start -S -n dev.smallnext.app/.MainActivity --ez android_crash_reporting false
 # 2. 합성 크래시. 3초 뒤 고정 메시지로 종료합니다.
 adb shell am start -S -n dev.smallnext.app/.MainActivity \
-  --ez android_crash_reporting true --ez crashlytics_test_crash true
+  --ez android_core_flow true --ez android_server_ai true --ez android_crash_reporting true --ez crashlytics_test_crash true
 # 3. 크래시 extra 없이 재실행해 「오류 기록을 보낼까요?」에서 「보내기」를 고릅니다.
-adb shell am start -S -n dev.smallnext.app/.MainActivity --ez android_crash_reporting true
+adb shell am start -S -n dev.smallnext.app/.MainActivity \
+  --ez android_core_flow true --ez android_server_ai true --ez android_crash_reporting true
 # 4. OFF 실행
 adb shell am start -S -n dev.smallnext.app/.MainActivity --ez android_crash_reporting false
 adb logcat -s FirebaseCrashlytics AndroidRuntime

@@ -49,7 +49,7 @@ class SmallnextApplication : Application() {
 
     /** 오류 기록의 선택과 SDK는 앱 수명에 묶는다. 화면을 다시 만들어도 SDK를 다시 시작하거나 다시 묻지 않는다. 메인 스레드에서만 부른다. */
     fun crashReports(flags: FeatureFlags, launch: Intent?): CrashReports? {
-        if (!flags.crashReporting) return null
+        if (!flags.usesCrashReports) return null
         return openedCrashReports ?: CrashReporting.reports(this, true, launch).also { openedCrashReports = it }
     }
 

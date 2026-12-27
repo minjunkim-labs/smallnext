@@ -111,7 +111,7 @@ class CrashReports(private val store: CrashReportStore, private val start: () ->
         asking = false
     }
 
-    /** `AI와 내 정보`에서 켜고 끈다. 끄면 남은 기록을 지운다. 켜도 그전에 남은 기록은 보내지 않는다. 저장하지 못하면 바꾸지 않고 false다. */
+    /** `AI와 내 정보`에서 켜고 끈다. 끄면 이후의 기록을 보내지 않는다. SDK가 이미 보내기 시작한 기록은 취소하지 못한다. 켜도 그전에 남은 기록은 보내지 않는다. 저장하지 못하면 바꾸지 않고 false다. */
     fun set(allow: Boolean): Boolean {
         if (!store.write(allow)) return false
         allowed = allow

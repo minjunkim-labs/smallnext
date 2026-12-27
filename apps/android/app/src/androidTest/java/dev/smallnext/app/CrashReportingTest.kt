@@ -4,6 +4,7 @@ import android.content.pm.PackageManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.firebase.FirebaseApp
+import dev.smallnext.app.progress.SharedPreferencesConsentStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -70,14 +71,19 @@ class CrashReportingTest {
 
     @Test
     fun choiceIsStoredWithTheConsentFileThatBackupsSkip() {
-        val preferences = context.getSharedPreferences("smallnext-test-crash-reports", 0)
-        preferences.edit().clear().commit()
-        val store = SharedPreferencesCrashReportStore(preferences)
-        assertNull(store.read())
-        for (allowed in listOf(true, false)) {
-            assertTrue(store.write(allowed))
-            assertEquals(allowed, SharedPreferencesCrashReportStore(preferences).read())
+        // 백업 제외 규칙은 이 파일 이름으로 정한다.
+        val preferences = context.getSharedPreferences(SharedPreferencesConsentStore.FILE, 0)
+        val key = SharedPreferencesCrashReportStore.KEY
+        preferences.edit().remove(key).commit()
+        try {
+            assertNull(SharedPreferencesCrashReportStore(context).read())
+            for (allowed in listOf(true, false)) {
+                assertTrue(SharedPreferencesCrashReportStore(context).write(allowed))
+                assertEquals(allowed, preferences.getBoolean(key, !allowed))
+                assertEquals(allowed, SharedPreferencesCrashReportStore(context).read())
+            }
+        } finally {
+            preferences.edit().remove(key).commit()
         }
-        preferences.edit().clear().commit()
     }
 }

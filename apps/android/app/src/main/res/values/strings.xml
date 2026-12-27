@@ -158,14 +158,14 @@
 
     <!-- 앱이 꺼진 뒤 오류 기록을 보낼지 묻는 창과 설정이다. iOS CrashReporting과 같은 문구다. -->
     <string name="crash_report_title">오류 기록을 보낼까요?</string>
-    <string name="crash_report_message">지난번에 앱이 갑자기 꺼졌어요. 문제가 난 위치와 기기 정보를 Google(Firebase)에 보내 고치는 데 써요. 목표와 답은 따로 담지 않아요.\n\n다음 오류부터는 묻지 않고 보내요. ‘목표’의 ‘AI와 내 정보’에서 언제든 끌 수 있어요.</string>
+    <string name="crash_report_message">지난번에 앱이 갑자기 꺼졌어요. 문제가 난 위치와 오류 메시지, 기기 정보, 앱 설치 식별자를 Google(Firebase)에 보내 고치는 데 써요. 목표와 답은 따로 담지 않아요.\n\n다음 오류부터는 묻지 않고 보내요. ‘목표’의 ‘AI와 내 정보’에서 언제든 끌 수 있어요.</string>
     <string name="crash_report_send">보내기</string>
     <string name="crash_report_decline">보내지 않기</string>
-    <string name="crash_report_on">앱이 꺼지거나 멈추면 오류 기록을 보내요</string>
-    <string name="crash_report_off">앱이 꺼지거나 멈춰도 오류 기록을 보내지 않아요</string>
+    <string name="crash_report_on">앱이 갑자기 꺼지면 오류 기록을 보내요</string>
+    <string name="crash_report_off">앱이 갑자기 꺼져도 오류 기록을 보내지 않아요</string>
     <string name="crash_report_turn_on">오류 기록 보내기 켜기</string>
     <string name="crash_report_turn_off">오류 기록 보내기 끄기</string>
-    <string name="crash_report_hint">앱이 꺼지거나 멈춘 위치와 기기 정보를 Google(Firebase)에 보내는 설정이에요.</string>
+    <string name="crash_report_hint">앱의 오류 기록을 Google(Firebase)에 보내는 설정이에요.</string>
 
     <string name="goal_stopped_notice">진행 상태와 입력·기록을 보관했어요.</string>
     <string name="last_action">마지막 행동</string>
