@@ -12,24 +12,25 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class FeatureFlagsBundleTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val off = FeatureFlags(coreFlow = false, serverAI = false, crashReporting = false)
+    // 크래시 보고만 켠 채 출시한다.
+    private val bundled = FeatureFlags(coreFlow = false, serverAI = false, crashReporting = true)
 
     @Test
-    fun bundledCoreFlowIsOff() {
-        assertEquals(off, FeatureFlags.forLaunch(context, null))
+    fun bundledCoreFlowIsOffAndCrashReportingIsOn() {
+        assertEquals(bundled, FeatureFlags.forLaunch(context, null))
     }
 
     @Test
     fun iOSUserServerAIDoesNotChangeAndroidFlags() {
-        val bundled = context.assets.open("feature-flags.json").bufferedReader().use { it.readText() }
-        val root = JsonParser.parseString(bundled).asJsonObject
+        val registry = context.assets.open("feature-flags.json").bufferedReader().use { it.readText() }
+        val root = JsonParser.parseString(registry).asJsonObject
         val flags = root.getAsJsonArray("flags")
         val userServerAI = flags.map { it.asJsonObject }.single { it["key"].asString == "user_server_ai" }
 
         userServerAI.addProperty("default", true)
-        assertEquals(off, FeatureFlags.resolve(root.toString(), emptyMap(), debug = false))
+        assertEquals(bundled, FeatureFlags.resolve(root.toString(), emptyMap(), debug = false))
         flags.remove(userServerAI)
-        assertEquals(off, FeatureFlags.resolve(root.toString(), emptyMap(), debug = false))
+        assertEquals(bundled, FeatureFlags.resolve(root.toString(), emptyMap(), debug = false))
     }
 
     @Test
@@ -37,6 +38,6 @@ class FeatureFlagsBundleTest {
         val launch = Intent()
             .putExtra(FeatureFlags.CORE_FLOW, true)
             .putExtra("user_server_ai", true)
-        assertEquals(off.copy(coreFlow = true), FeatureFlags.forLaunch(context, launch))
+        assertEquals(bundled.copy(coreFlow = true), FeatureFlags.forLaunch(context, launch))
     }
 }

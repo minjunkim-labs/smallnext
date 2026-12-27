@@ -193,6 +193,7 @@ struct AIInfoSection: View {
                 .buttonStyle(.fireflyDestructive)
                 .accessibilityHint("이후 목표와 자료를 AI로 보내지 않아요. 적어 둔 목표와 기록은 그대로 있어요.")
             }
+            CrashReportSetting().disabled(deleting)
             if hasLocalData || hasAccount {
                 Button(role: .destructive) {
                     confirmingDeletion = true

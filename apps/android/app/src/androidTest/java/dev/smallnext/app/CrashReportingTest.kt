@@ -6,12 +6,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.firebase.FirebaseApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-// iOS CrashReportingTests 대응. testBundledCrashReportingFlagIsOff는 FeatureFlagsBundleTest.bundledCoreFlowIsOff가 맡는다.
-// 유효한 설정으로 start를 부르지 않는다. 테스트 프로세스에서 Crashlytics를 켜지 않는다.
+// iOS CrashReportingTests 대응. testBundledCrashReportingFlagIsOn은 FeatureFlagsBundleTest가 맡는다.
+// 유효한 설정으로 reports를 부르지 않는다. 테스트 프로세스에서 Crashlytics를 켜지 않는다.
 @RunWith(AndroidJUnit4::class)
 class CrashReportingTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -44,7 +45,7 @@ class CrashReportingTest {
     @Test
     fun offAndInvalidSettingsNeverInitializeFirebase() {
         assertTrue(FirebaseApp.getApps(context).isEmpty())
-        assertFalse(CrashReporting.start(context, enabled = false, config = valid))
+        assertNull(CrashReporting.reports(context, enabled = false, config = valid))
         val fields = listOf<(FirebaseConfig, String) -> FirebaseConfig>(
             { c, v -> c.copy(appId = v) },
             { c, v -> c.copy(senderId = v) },
@@ -53,7 +54,7 @@ class CrashReportingTest {
         )
         for ((index, field) in fields.withIndex()) {
             for (invalid in listOf("", "\$(UNSET)", "invalid value", " ")) {
-                assertFalse("$index $invalid", CrashReporting.start(context, enabled = true, config = field(valid, invalid)))
+                assertNull("$index $invalid", CrashReporting.reports(context, enabled = true, config = field(valid, invalid)))
             }
         }
         for (invalid in listOf(
@@ -62,8 +63,21 @@ class CrashReportingTest {
             valid.copy(apiKey = "AIza-short"),
             valid.copy(projectId = "UPPER-case"),
         )) {
-            assertFalse(invalid.toString(), CrashReporting.start(context, enabled = true, config = invalid))
+            assertNull(invalid.toString(), CrashReporting.reports(context, enabled = true, config = invalid))
         }
         assertTrue(FirebaseApp.getApps(context).isEmpty())
+    }
+
+    @Test
+    fun choiceIsStoredWithTheConsentFileThatBackupsSkip() {
+        val preferences = context.getSharedPreferences("smallnext-test-crash-reports", 0)
+        preferences.edit().clear().commit()
+        val store = SharedPreferencesCrashReportStore(preferences)
+        assertNull(store.read())
+        for (allowed in listOf(true, false)) {
+            assertTrue(store.write(allowed))
+            assertEquals(allowed, SharedPreferencesCrashReportStore(preferences).read())
+        }
+        preferences.edit().clear().commit()
     }
 }
