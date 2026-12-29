@@ -13,7 +13,7 @@
 아래 자동 리뷰 설명과 연결 절차는 이전 운영 방식의 근거다. 다시 활성화하는 지시가 아니다.
 옛 Claude workflow는 제거했다. 남은 helper와 보안 검사는 과거 계약의 회귀 근거로 보존한다.
 [머지 큐 이탈 알림 workflow](../.github/workflows/merge-queue-dequeued.yml)는 PR이 큐에서 빠진 이유를 PR에 댓글로 남기는 repo-baseline v2.8.2 사본이다. 아직 실제로 돌려 보지 않았다.
-[main CI 실패 알림 workflow](../.github/workflows/main-ci-alert.yml)는 `main`의 `Project checks`·`Repository checks`·`CodeQL`이 실패하면 Issue를 여는 repo-baseline v2.18.0 사본이다. 아직 실제로 돌려 보지 않았다.
+[main CI 실패 알림 workflow](../.github/workflows/main-ci-alert.yml)는 `main`의 `Project checks`·`Repository checks`·`CodeQL`이 실패하면 Issue를 연다. repo-baseline v2.18.0 원본에서 workflow 이름과 집계 job 이름만 바꿨으므로, 원본이 바뀌면 손으로 맞춘다. 아직 실제로 돌려 보지 않았다.
 
 ## GitHub 서버 기준선
 
