@@ -7,10 +7,10 @@
       "sha256": "369065b46c217a5898cb1a400652c3399449252f4d5dbf8937eb8d4922d3cf6b"
     },
     ".claude/hooks/allow_enqueue.py": {
-      "sha256": "68bb4cf05ea598b71e120f4aef9bdad9914b928d23daf174b35461a9392f145b"
+      "sha256": "a0ebb262585cdfb93a0ce1c324ce825bfc572a4466db7738a117fc9b50c2c272"
     },
     ".claude/hooks/check.py": {
-      "sha256": "6b27ea25423c46e4cd0acd2510b7b4b1d0ee6ae6f38f8f4307a37ce6b1b3b758"
+      "sha256": "eda952d34813baba1be042fb053e28b00e2eed632d34bb981e61100accd787f1"
     },
     ".claude/skills/architect/LICENSE": {
       "sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"
@@ -2422,16 +2422,16 @@
       "prefix_sha256": "f01ccd20df59eeae0218ed8481f7f5674731d2f9ff22a8c0b7f0193359bc3f8b"
     },
     ".github/pull_request_template.md": {
-      "sha256": "1344670b2a6af3e62de968996f77bd2a337ad830a81c7c697f98e13fefba8fcf"
+      "sha256": "fd063232b278723327546473435568cd531df7622385e1aa6188ef619ca9fa72"
     },
     "AGENTS.md": {
-      "block_sha256": "a0d5f4e8a7335519355d4de22ef3c28566a73d5c125bc0ed239dedb23c6a7a3b"
+      "block_sha256": "09d460be5855131952ce32af1a8254d6e740cc69a56e364d32a721a35904c423"
     },
     "CLAUDE.md": {
       "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"
     },
     "REVIEW.md": {
-      "block_sha256": "87b2ea3f7b186f14c1ec8742ab7ba1121cc567ebb4f6083f2c62842d32abf5e1"
+      "block_sha256": "728f50e85b8fb6260336bb84bfc493fe201c44728eb5772a8e132b9433e209ac"
     },
     "docs/agents/LICENSE": {
       "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
@@ -2449,5 +2449,5 @@
   "profiles": [
     "ops"
   ],
-  "version": "2.15.2"
+  "version": "2.18.0"
 }

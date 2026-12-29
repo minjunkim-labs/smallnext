@@ -20,7 +20,7 @@
               "-I",
               "${CLAUDE_PROJECT_DIR}/.claude/hooks/allow_enqueue.py",
               "--sha256",
-              "d05747c1231de0adfa0b4ee6e737cfcf3b86c60160802ff5c7057d8a511e5bdf",
+              "24667d0e4629837d6353802a82abea4cff2948f020fc73af04a270a47ca8c10f",
               "--repo",
               "minjunkim-labs/smallnext"
             ],
@@ -173,7 +173,9 @@
       "Bash(gh api *method*'DELETE'*)",
       "Bash(gh api *method*'delete'*)",
       "Bash(gh api *method*\"DELETE\"*)",
-      "Bash(gh api *method*\"delete\"*)"
+      "Bash(gh api *method*\"delete\"*)",
+      "Read(**/.ssh/**)",
+      "Read(**/.aws/**)"
     ]
   }
 }

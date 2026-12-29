@@ -12,12 +12,13 @@ origin/main, so the hook runs that same git command and allows only when the byt
 options make the output the stored blob, the same on both runs. As with the local copy, a writer running at the same
 time could change the ref or the file between the hook and the command; the hook does not guard against that.
 
-Allowed: `enqueue <PR number> <40-hex SHA>` exactly, and the read, check or PR comment commands in READ with
+Allowed: `enqueue <PR number> <40-hex SHA>` exactly, and the read, check or PR comment commands in SUBCOMMANDS with
 plain words only. A command with any character outside SAFE (so no `;`, `&`, `|`, `<`, `>`, `$`, backtick,
 backslash, glob or newline), an option outside FLAGS and OPTIONS (no abbreviations, one value each), a PR that
 is not a plain number or `--remote` with any value but `origin` (either could write to another repository) gets nothing.
+Never `run` or `doctor`: they execute what `.baseline/commands.json` or `.mise.toml` names, which is not pinned.
 `review-report` also takes the flag `--owner-decision`; no other subcommand does. `unlabel <number> <label>` takes no
-option, and the label must be one of LABELS: a free label could take off one a project gates work on, and
+option, and the label must be one of REMOVABLE_LABELS: a free label could take off one a project gates work on, and
 `ready-for-human` and `wontfix` hold agents back, so taking either off always asks.
 A command that names a PR also needs `git remote get-url origin` to be the GitHub repository given in `--repo`, which
 sits next to `--sha256` in `.claude/settings.json`: the remote is the agent's to change, the settings file is not.
@@ -46,26 +47,21 @@ PREFIX = "python3 -I .baseline/baseline.py "
 MAIN_COPY = ["git", "--no-replace-objects", "show", "--no-textconv", "origin/main:.baseline/baseline.py"]
 MAIN = "python3 -I <(" + " ".join(MAIN_COPY) + ") "
 ENQUEUE = re.compile(re.escape(PREFIX) + r"enqueue [1-9][0-9]{0,9} [0-9a-f]{40}")
-# Never `run` or `doctor`: they execute what `.baseline/commands.json` or `.mise.toml` names, which is not pinned.
-READ = {"review-preflight", "review-status", "review-report", "check", "budget", "unlabel"}
+SUBCOMMANDS = {"review-preflight", "review-status", "review-report", "check", "budget", "unlabel"}
 NO_PR = {"check", "budget"}
-# The PR is a number of the origin repository only: a URL or another remote would write to a repository outside the project.
 PR = re.compile(r"[1-9][0-9]{0,9}")
-FLAGS = {"--json"}  # every other option takes one value
+FLAGS = {"--json"}
 OPTIONS = {"--remote", "--file", "--thread", "--exception"}
-# baseline.py's LABELS (the labels `github apply` makes) minus `ready-for-human` and `wontfix`, the only ones `unlabel`
-# may take off: those two hold agents back, so an agent must not lift them without a prompt. Keep the two in step.
-LABELS = {"needs-triage", "needs-info", "ready-for-agent", "career-evidence",
-          "wayfinder:map", "wayfinder:research", "wayfinder:prototype", "wayfinder:grilling", "wayfinder:task"}
+REMOVABLE_LABELS = {"needs-triage", "needs-info", "ready-for-agent", "career-evidence",
+                    "wayfinder:map", "wayfinder:research", "wayfinder:prototype", "wayfinder:grilling", "wayfinder:task"}
 # Words, spaces, quotes, URL punctuation and Korean prose marks: bash, zsh and shlex split these the same way.
 SAFE = re.compile(r"[\w '\".,:/=@+%\-·「」—…]*")
 # GIT_* that change no repository, object or config git reads: anything else in the environment means no answer.
 GIT_ENV_OK = re.compile(r"GIT_(EDITOR|SEQUENCE_EDITOR|PAGER|TERMINAL_PROMPT|ASKPASS|(AUTHOR|COMMITTER)_(NAME|EMAIL|DATE))")
-LIMIT = 4 << 20  # bytes of baseline.py the hook hashes; the real copy is far smaller
-# baseline.py's GITHUB_REMOTE: keep the two in step.
+MAX_COPY_BYTES = 4 << 20
 GITHUB_REMOTE = re.compile(r"^(?:(?:https?|ssh)://(?:[^\s/@?#\\]*@)?github\.com/|(?:[\w.-]+@)?github\.com:)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$")
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
-REVIEW_FILE = "baseline-review.md"  # `git rev-parse --git-path` of it is the one file `review-report --file` may read
+REVIEW_FILE = "baseline-review.md"
 
 
 def subcommand(command):
@@ -76,14 +72,14 @@ def subcommand(command):
     if not prefix or not SAFE.fullmatch(command[len(prefix):]):
         return None, None
     words = shlex.split(command[len(prefix):])
-    if not words or words[0] not in READ:
+    if not words or words[0] not in SUBCOMMANDS:
         return None, None
     if words[0] in NO_PR:
         return (words[0] if len(words) == 1 else None), None
     if len(words) < 2 or not PR.fullmatch(words[1]):
         return None, None
     if words[0] == "unlabel":
-        return ("unlabel" if len(words) == 3 and words[2] in LABELS else None), None
+        return ("unlabel" if len(words) == 3 and words[2] in REMOVABLE_LABELS else None), None
     rest, file = words[2:], None
     while rest:
         option, rest = rest[0], rest[1:]
@@ -123,7 +119,7 @@ def git(cwd, *args):
 def review_file(cwd, file):
     """True when `file` from cwd is the git directory's review file: a regular file with one link, not a symlink."""
     fixed = os.path.join(cwd, git(cwd, "rev-parse", "--git-path", REVIEW_FILE).decode("utf-8").rstrip("\n"))
-    st = os.lstat(fixed)  # the fixed path, not `file`: a symlink there could point at the file the agent names
+    st = os.lstat(fixed)
     return (os.path.realpath(os.path.join(cwd, file)) == os.path.realpath(fixed)
             and stat.S_ISREG(st.st_mode) and st.st_nlink == 1)
 
@@ -143,20 +139,19 @@ def allowed(event, want, repo):
     if name is None or (name not in NO_PR and not origin_is(cwd, repo)):
         return None
     if command.startswith(MAIN):
-        # The allowed command must print one file's bytes, and only a blob is that.
         if git(cwd, "--no-replace-objects", "cat-file", "-t", MAIN_COPY[-1]) != b"blob\n":
             return None
-        if int(git(cwd, "--no-replace-objects", "cat-file", "-s", MAIN_COPY[-1])) > LIMIT:
+        if int(git(cwd, "--no-replace-objects", "cat-file", "-s", MAIN_COPY[-1])) > MAX_COPY_BYTES:
             return None
-        code = git(cwd, *MAIN_COPY[1:])  # the same command the shell runs, in the same folder
+        code = git(cwd, *MAIN_COPY[1:])
     else:
         folder = os.path.join(cwd, ".baseline")
         copy = os.path.join(folder, "baseline.py")
         if os.path.islink(folder) or os.path.islink(copy):
             return None
         with open(copy, "rb") as f:
-            code = f.read(LIMIT + 1)
-    if len(code) > LIMIT or hashlib.sha256(code).hexdigest() != want:
+            code = f.read(MAX_COPY_BYTES + 1)
+    if len(code) > MAX_COPY_BYTES or hashlib.sha256(code).hexdigest() != want:
         return None
     return name if file is None or review_file(cwd, file) else None
 

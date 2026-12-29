@@ -10,7 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-BIG = 16 << 20  # larger files count by size and mtime, so a turn never waits on reading them
+CONTENT_HASH_MAX_BYTES = 16 << 20
 
 
 def git(cwd, *args):
@@ -32,13 +32,13 @@ def fingerprint(root):
     for name in sorted(set(names.split(b"\0")) - {b""}):
         path = os.path.join(os.fsencode(root), name)
         h.update(name + b"\0")
-        if os.path.islink(path):  # never follow: a link to /dev/zero would not end
+        if os.path.islink(path):
             h.update(os.readlink(path))
         elif os.path.commonpath([top, os.path.realpath(os.fsdecode(path))]) != top:
-            continue  # a linked parent folder leads out of the repo
+            continue
         elif os.path.isfile(path):
             st = os.stat(path)
-            if st.st_size > BIG:
+            if st.st_size > CONTENT_HASH_MAX_BYTES:
                 h.update(f"{st.st_size} {st.st_mtime_ns}".encode())
                 continue
             with open(path, "rb") as f:
@@ -66,7 +66,7 @@ def main():
         root = git(cwd, "rev-parse", "--show-toplevel").decode().rstrip("\n")
         stamp = Path(git(cwd, "rev-parse", "--absolute-git-dir").decode().rstrip("\n")) / "baseline-check"
     except (OSError, subprocess.CalledProcessError):
-        return 0  # not a git repo
+        return 0
     try:
         try:
             trees = git(project, "worktree", "list", "--porcelain", "-z").split(b"\0")
@@ -98,11 +98,11 @@ def main():
         print(result.stdout + result.stderr, end="", file=sys.stderr)
         return 2
     if fingerprint(root) != now:
-        return 0  # the tree changed while check ran; check it again next turn
+        return 0
     temp = stamp.with_name(stamp.name + ".tmp")
     temp.unlink(missing_ok=True)
     temp.write_text(now)
-    os.replace(temp, stamp)  # replaces a link at stamp instead of writing through it
+    os.replace(temp, stamp)
     return 0
 
 
