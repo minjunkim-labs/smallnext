@@ -1,0 +1,165 @@
+# 스토어 등록 자료
+
+App Store Connect와 Play Console에 넣을 글과 양식 답의 초안입니다. 제출은 사람이 합니다.
+화면 문구는 [디자인 기준](DESIGN.md#문구), 보관 기간과 외부 서비스는 [처리방침](../infra/production/site/privacy/index.html)이 기준입니다. 앱이 보내는 항목이나 처리방침이 바뀌면 이 문서의 답도 다시 확인합니다.
+
+## 정해지지 않은 값
+
+| 자리 | 넣을 값 |
+| --- | --- |
+| 앱 이름 | 최종 이름. `Smallnext`는 [작업 이름](PRODUCT.md)입니다 |
+| 지원·처리방침·계정 삭제 주소 | 배포한 도메인의 `/support/`, `/privacy/`, `/delete-account/` |
+| 저작권 표시, 심사 연락처, Play 지원 이메일 | 운영자 이름, 이메일, `+82`로 시작하는 전화번호 |
+| 대상 연령 | 처리방침 6번의 만 14세 미만 이용 여부와 같은 답 |
+
+## 소개 글
+
+두 스토어 모두 기본 언어는 한국어, 분류는 생산성, 가격은 무료이고 앱 내 구입과 광고는 없습니다.
+
+| 항목 | 한도 | 글 |
+| --- | --- | --- |
+| App Store 이름 | 30자 | `Smallnext` |
+| App Store 부제 | 30자 | `큰 목표를 지금 할 작은 행동으로` |
+| App Store 프로모션 문구 | 170자 | `할 일은 큰데 어디서 시작할지 모르겠다면, 목표를 한 문장으로 적어 보세요. 지금 할 수 있는 행동 하나만 보여 드려요.` |
+| App Store 키워드 | 100바이트 | `할일관리,목표관리,미루기,작은습관,집중력,시작하기,계획표,자기계발` |
+| Play 앱 이름 | 30자 | `Smallnext: 목표를 작은 행동으로` |
+| Play 간단한 설명 | 80자 | `큰 목표를 적으면 지금 할 작은 행동 하나를 알려 줘요. 버거우면 더 작게 나눠요.` |
+
+자세한 설명(두 스토어 공통, 4,000자까지):
+
+```text
+이력서 정리, 시험 공부, 방 청소. 하고 싶은데 첫 손이 안 가는 일이 있죠.
+Smallnext는 큰 목표에서 지금 할 수 있는 작은 행동 하나를 찾아 보여 줘요.
+
+이렇게 써요
+• 목표를 한 문장으로 적어요. 기한이나 막힌 점을 더하면 더 알맞은 행동을 받아요.
+• 무엇이 되면 끝인지 함께 확인해요.
+• 화면에 나온 행동 하나만 해요. 끝나면 완료를 누르고 다음 행동을 받아요.
+• 버거우면 ‘더 작게’를 눌러요. 같은 일을 더 쉬운 행동으로 나눠요.
+• 지금 할 수 없으면 ‘나중에’로 미뤄 두고 다른 행동을 받아요.
+
+끝낸 만큼 보여요
+• 행동을 끝내면 병 속에 반딧불이가 모여요.
+• 행동마다 결과나 메모를 남길 수 있어요.
+
+내 정보는 이렇게 다뤄요
+• 이름, 이메일, 전화번호 없이 익명 계정으로 써요.
+• 목표와 기록은 기기에 저장해요.
+• 행동을 제안받을 때는 목표와 거기에 더한 정보, 행동 기록을 Anthropic의 AI(Claude)로 보내요. 행동에 남긴 결과와 메모는 보내지 않아요. 보내기 전에 먼저 묻고, 동의는 언제든 철회할 수 있어요.
+• 앱에서 목표와 기록, 익명 계정을 모두 지울 수 있어요.
+• 광고가 없어요.
+
+알아 두세요
+• 행동 제안에는 인터넷 연결과 AI 전송 동의가 필요해요.
+• 하루에 받을 수 있는 제안 횟수에 한도가 있어요.
+• AI의 제안은 틀릴 수 있어요. 문제가 있으면 앱에서 바로 신고할 수 있어요.
+```
+
+## 이미지
+
+실제 앱 화면만 씁니다. 다른 앱 이름, 순위, 가격, 할인 문구는 넣지 않습니다. 상태 표시줄은 알림 없이 배터리와 연결이 가득 찬 상태로 둡니다.
+
+| 스토어 | 이미지 | 크기와 수 |
+| --- | --- | --- |
+| App Store | iPhone 화면(필수) | 1206×2622 또는 1179×2556, 1~10장 |
+| App Store | 큰 iPhone 화면(권장) | 1320×2868, 1~10장 |
+| App Store | iPad 화면(iPad를 지원하므로 필수) | 2064×2752 또는 2048×2732, 1~10장 |
+| Play | 휴대전화 화면 | 짧은 변 1080 이상, 긴 변은 짧은 변의 2.3배까지, 4~8장 |
+| Play | 아이콘 | 512×512 PNG, 1024KB까지 |
+| Play | 그래픽 이미지 | 1024×500, 투명 없음 |
+
+App Store와 Play 그래픽 이미지, 화면 캡처는 투명 채널이 없는 PNG나 JPEG입니다.
+
+찍을 순서와 상태입니다. 목표는 모두 `이력서 정리하기`로 맞춥니다.
+
+1. 실행 화면: 현재 행동 하나와 하단의 `완료`·`더 작게`·`나중에`
+2. 목표 입력: `무엇을 이루고 싶나요?`에 목표를 적은 상태
+3. `더 작게`를 누른 뒤: 더 쉬운 행동과 `원래 …`
+4. `하나 끝났어요.`와 반딧불이가 모인 병
+5. 동의 시트: `목표를 AI에 보내도 될까요?`
+
+캡처 방법은 [기능 지도](feature-map.md#앱-조작-도구)에 있습니다. 출시 빌드와 화면이 다르면 다시 찍습니다.
+
+## App Store 앱 개인정보
+
+추적은 하지 않습니다. 항목은 앱의 `PrivacyInfo.xcprivacy`에서 시작했습니다.
+오류 기록에 관한 답은 두 스토어 모두 [#624](https://github.com/minjunkim-labs/smallnext/pull/624)의 동작이 들어간 빌드를 기준으로 합니다. 오류 기록을 보내지 않는 빌드라면 그 줄을 뺍니다.
+
+| 데이터 | 이 앱에서 | 사용자와 연결 | 용도 |
+| --- | --- | --- | --- |
+| 사용자 ID | 익명 계정 식별자 | 예 | 앱 기능 |
+| 기타 사용자 콘텐츠 | AI로 보내는 목표와 입력, 신고한 제안 글 | 예 | 앱 기능 |
+| 제품 상호 작용 | 계정별 하루 제안 횟수 | 예 | 앱 기능, 분석 |
+| 기타 진단 데이터 | 익명 요청 지표, 오류 기록에 담기는 기기 상태 | 아니요 | 앱 기능, 분석 |
+| 충돌 데이터 | 사용자가 보내기로 고른 오류 기록 | 아니요 | 앱 기능 |
+
+오류 기록을 보내는 빌드에서는 `PrivacyInfo.xcprivacy`의 기타 진단 데이터에도 `앱 기능` 용도를 더해야 합니다.
+
+사람이 정할 것: 처리방침대로 Supabase 세션 정보에 IP 주소와 User-Agent가 남습니다. Apple은 저장하는 IP 주소를 쓰임에 맞는 항목으로 신고하라고 안내합니다. 위 표에는 이 항목이 없습니다. `기타 데이터 유형`(연결됨, 앱 기능)으로 더할 수 있습니다. 더하면 `PrivacyInfo.xcprivacy`도 같은 PR에서 고칩니다.
+
+## Play 데이터 보안
+
+- 데이터 수집: 예
+- 전송 중 암호화: 예
+- 삭제 요청: 예. 앱의 `목표·기록과 익명 계정 삭제`와 계정 삭제 요청 페이지
+- 공유: 없음. Anthropic, Supabase, Cloudflare, Google에는 운영자를 대신해 처리하는 서비스로 보냅니다. 처리방침 4번의 위탁 구분이 이와 다르게 정해지면 이 답을 고칩니다.
+
+| 데이터 유형 | 필수 여부 | 목적 |
+| --- | --- | --- |
+| 사용자 ID | 필수 | 앱 기능, 계정 관리 |
+| 기타 사용자 제작 콘텐츠 | 필수 | 앱 기능 |
+| 앱 상호작용 | 필수 | 앱 기능, 분석 |
+| 비정상 종료 로그 | 선택 | 분석 |
+| 진단 | 선택 | 분석 |
+| 기기 또는 기타 ID | 선택 | 분석 |
+
+어느 것도 일시적으로만 처리한다고 답하지 않습니다. 마지막 세 줄은 Crashlytics가 보내는 오류 기록, 기기 상태, 설치 식별자입니다.
+IP 주소는 위치를 추정하는 데 쓰지 않으므로 위치로 신고하지 않습니다. Supabase는 인증과 가입 횟수 제한에, Cloudflare는 자동 가입 방지에 씁니다.
+
+## 연령 등급
+
+App Store 설문은 `건강·웰니스 주제`만 `있음`으로, 나머지는 `없음`이나 `아니요`로 답합니다. 이 답의 등급은 기본 기준 9+, 한국 전체 이용가입니다. 헷갈리기 쉬운 항목의 근거입니다.
+
+| 항목 | 답 | 근거 |
+| --- | --- | --- |
+| 무제한 웹 접근 | 아니요 | 자료 링크는 앱 밖의 브라우저에서 열립니다 |
+| 사용자 제작 콘텐츠, 소셜 미디어, 메시지와 채팅 | 아니요 | 적은 내용이 다른 사용자에게 보이지 않습니다 |
+| 건강·웰니스 주제 | 있음 | 사용자가 적은 목표에 따라 AI가 운동 같은 행동을 제안할 수 있습니다 |
+| 의료·치료 정보 | 없음 | 진단, 약, 치료를 안내하는 기능이 없습니다 |
+| 보호자 통제, 연령 확인 | 아니요 | 기능이 없습니다 |
+| 광고 | 아니요 | 광고 SDK가 없습니다 |
+
+Play의 콘텐츠 등급 설문도 같은 사실로 답합니다.
+
+## 암호화 수출 규정
+
+App Store에는 신고 대상 암호화를 쓰지 않는다고 답합니다. iOS 앱은 HTTPS와 Keychain, 요청 내용의 SHA-256 해시만 쓰고, `Release.plist`의 `ITSAppUsesNonExemptEncryption`이 `false`입니다.
+
+## 심사 메모
+
+App Store Connect의 심사 메모와 Play의 앱 액세스 안내에 넣습니다. 로그인은 필요 없음으로 답합니다.
+
+```text
+Smallnext turns one goal into one small next action. The app is in Korean.
+
+No sign-in is needed. The app creates an anonymous account by itself the first time the user agrees to send a goal to the AI. A short security check (Cloudflare Turnstile) may appear once.
+
+How to test
+1. Type a goal, for example "이력서 정리하기" (organize my resume), and tap "첫 행동 받기".
+2. A sheet asks for permission to send the goal to Anthropic's AI. Tap "동의하고 첫 행동 받기".
+3. Check the completion condition and tap "이대로 시작".
+4. One action appears. "완료" completes it, "더 작게" makes it easier, "나중에" puts it off.
+A suggestion can take up to about 2 minutes 30 seconds.
+
+AI content: open "설명·메모" and tap "제안 신고" at the bottom to report a suggestion.
+Privacy and deletion: "목표" > "AI와 내 정보" has the privacy policy, consent withdrawal, and deletion of all goals, records and the anonymous account.
+There are no ads, purchases or subscriptions.
+```
+
+## 근거
+
+2026-12-29에 읽은 공식 안내입니다. 제출할 때 콘솔의 문항과 다시 대조합니다.
+
+- App Store: [버전 정보](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/), [앱 정보](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/), [화면 크기](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/), [연령 등급](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions/), [앱 개인정보](https://developer.apple.com/app-store/app-privacy-details/)
+- Play: [앱 만들기](https://support.google.com/googleplay/android-developer/answer/9859152?hl=en), [미리보기 이미지](https://support.google.com/googleplay/android-developer/answer/9866151?hl=en), [데이터 보안](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en)
+- Firebase: [Play 데이터 공개](https://firebase.google.com/docs/android/play-data-disclosure)
