@@ -131,18 +131,20 @@ def response_status(url, method):
         return error.code
 
 
-def check_ai_mode(mode, environment, site):
+def check_ai_mode(mode, environment):
     """The environment file and the command must name the same mode; one alone never turns server AI ON."""
     enabled = environment.get("USER_SERVER_AI") == "1"
     public = environment.get("AI_PUBLIC_ACCESS") == "1"
     if enabled != (mode != "off") or (enabled and public != (mode == "public")):
         print(f"The environment file does not match --server-ai {mode}", file=sys.stderr)
         raise ValueError("the environment file and --server-ai name different modes")
-    if mode == "public":
-        pages = [page.read_text(encoding="utf-8") for page in sorted(site.glob("*/index.html"))]
-        if not pages or any("[확정 필요]" in page or "mailto:?" in page for page in pages):
-            print("Privacy, support or deletion page still has open items", file=sys.stderr)
-            raise ValueError("public server AI requires finished policy pages")
+
+
+def check_policy_pages(site):
+    pages = [page.read_text(encoding="utf-8") for page in sorted(site.glob("*/index.html"))]
+    if not pages or any(re.search(r"""\[확정 필요\]|mailto:["'?]""", page) for page in pages):
+        print("Privacy, support or deletion page still has open items", file=sys.stderr)
+        raise ValueError("public server AI requires finished policy pages")
 
 
 def check_ai_settings(compose, env, environment):
@@ -178,7 +180,10 @@ def apply(args, directory, metadata, tags):
         compose += ["-f", str(Path(args.compose_override).resolve())]
     configured = json.loads(command(compose + ["config", "--format", "json"], env=env).stdout)
     environment = configured["services"]["api"]["environment"]
-    check_ai_mode(args.server_ai, environment, directory / "infra/production/site")
+    check_ai_mode(args.server_ai, environment)
+    if args.server_ai == "off":
+        # Without this line the image follows its own flag default, which can be ON.
+        env["USER_SERVER_AI"] = "0"
     for tag in tags:
         existing = command(["docker", "image", "inspect", tag], check=False)
         if existing.returncode == 0 and json.loads(existing.stdout)[0]["Id"] != metadata["image_id"]:
@@ -238,6 +243,9 @@ def deploy(args):
     if any(not Path(value).is_absolute() or any(char in value for char in "\r\n\0")
            for value in (args.deploy_dir, args.env_file, args.migration_env_file)):
         raise ValueError("use absolute deployment and environment file paths")
+    if args.server_ai == "public":
+        # Caddy serves the copied pages at once, so check them before the copy.
+        check_policy_pages(ROOT / "infra/production/site")
     bundle = Path(args.bundle).resolve()
     metadata = verify(bundle, args.version, args.source_sha)
     tags = archive_tags(bundle, metadata)

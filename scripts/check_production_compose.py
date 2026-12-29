@@ -110,7 +110,8 @@ def deploy_fixture(image, project, temporary, override, empty_env, address, env,
         "AI_BUDGET_MICRO_USD": "3000000", "AI_DAILY_BUDGET_MICRO_USD": "3000000", "AI_USER_DAILY_REQUESTS": "50",
     }.items()))
     deploy += ["--env-file", str(ai_env)]
-    if not run(deploy, env, check=False).returncode:
+    result = run(deploy, env, check=False)
+    if not result.returncode or "does not match --server-ai off" not in result.stderr:
         raise RuntimeError("deployment turned server AI ON without an explicit mode")
     refused = temporary / "ai-refused.env"
     refused.write_text(ai_env.read_text().replace(SYNTHETIC_AI["AI_USAGE_HASH_KEY"], "short"))
