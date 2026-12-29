@@ -118,7 +118,7 @@ python3 scripts/deploy_production.py \
 묶음의 checksum·metadata와 적재한 이미지의 ID·source label을 대조한다.
 Compose는 지정 이미지를 `--no-build --pull never`로 실행한다.
 배포한 이미지 ID는 비밀 값 없는 `infra/production/.env.image`에 저장한다. 월 삭제도 이 이미지 ID를 사용한다.
-환경 파일에 `USER_SERVER_AI=1`이 있는데 `--server-ai`를 지정하지 않으면 스크립트는 이미지를 적재하기 전에 멈춘다. 이 단계에서는 설정을 켜지 않는다.
+스크립트가 서버 AI OFF 준비 범위를 벗어난 환경 설정을 거부하면 #242의 활성화 계획을 확인한다. 이 절차에서 설정을 켜지 않는다.
 
 이전 Draft의 `smallnext-api:ci` 태그가 다른 이미지 ID를 가리키면 적재를 보류한다.
 이 경우 현재 이미지 ID·`.env.image`·직전 묶음을 먼저 보존한다.
