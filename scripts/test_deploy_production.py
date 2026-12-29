@@ -61,7 +61,7 @@ class DeployTests(unittest.TestCase):
                                   source_sha=SOURCE, deploy_dir=str(directory), env_file=str(directory / "private.env"),
                                   project_name="local-check", compose_override=None, ssh_host=None,
                                   migration_env_file=str(directory / "migration.env"),
-                                  url="http://127.0.0.1:8080")
+                                  url="http://127.0.0.1:8080", server_ai="off")
 
     def prepared(self, directory):
         (directory / "bundle").mkdir()
@@ -70,11 +70,11 @@ class DeployTests(unittest.TestCase):
         migration.touch(mode=0o600)
         return bundle(directory / "bundle")
 
-    def runner(self, metadata, *, enabled=False, label=SOURCE):
+    def runner(self, metadata, *, environment=None, label=SOURCE):
         def run(args, **kwargs):
             output = ""
             if "config" in args:
-                output = json.dumps({"services": {"api": {"environment": {"USER_SERVER_AI": "1" if enabled else None}}}})
+                output = json.dumps({"services": {"api": {"environment": environment or {"USER_SERVER_AI": None}}}})
             elif args[:3] == ["docker", "image", "inspect"]:
                 output = json.dumps([{"Id": metadata["image_id"], "Os": "linux", "Architecture": "arm64",
                                       "Config": {"Labels": {"org.opencontainers.image.revision": label}}}])
@@ -101,6 +101,8 @@ class DeployTests(unittest.TestCase):
             self.assertEqual(pointer.stat().st_mode & 0o777, 0o600)
             self.assertIn(metadata["image_id"][7:], pointer.read_text())
             self.assertEqual(up.args[0].count("--env-file"), 2)
+            # An environment file without USER_SERVER_AI must not follow the image's flag default.
+            self.assertEqual(up.kwargs["env"]["USER_SERVER_AI"], "0")
             migrate = next(call for call in run.call_args_list if "migrate" in call.args[0])
             self.assertLess(run.call_args_list.index(migrate), run.call_args_list.index(up))
             self.assertEqual(migrate.args[0][-4:], ["--rm", "-T", "--no-deps", "migrate"])
@@ -126,17 +128,111 @@ class DeployTests(unittest.TestCase):
             self.assertFalse(any("up" in call.args[0] for call in run.call_args_list))
             self.assertEqual(pointer.read_text(), "SMALLNEXT_API_IMAGE=previous\n")
 
-    def test_ai_on_and_wrong_source_stop_before_compose_up(self):
-        for enabled, label in ((True, SOURCE), (False, "b" * 40)):
-            with self.subTest(enabled=enabled), tempfile.TemporaryDirectory() as temporary:
-                directory = Path(temporary)
-                metadata = self.prepared(directory)
-                with patch.object(deploy, "command", side_effect=self.runner(metadata, enabled=enabled, label=label)) as run:
-                    with self.assertRaises(ValueError):
-                        deploy.apply(self.args(directory), directory, metadata, ["smallnext-api:fixture"])
-                self.assertFalse(any("up" in call.args[0] for call in run.call_args_list))
-                if enabled:
-                    self.assertFalse(any("load" in call.args[0] for call in run.call_args_list))
+    def test_wrong_source_stops_before_compose_up(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            metadata = self.prepared(directory)
+            with patch.object(deploy, "command", side_effect=self.runner(metadata, label="b" * 40)) as run:
+                with self.assertRaises(ValueError):
+                    deploy.apply(self.args(directory), directory, metadata, ["smallnext-api:fixture"])
+            self.assertFalse(any("up" in call.args[0] for call in run.call_args_list))
+
+    ON = {"USER_SERVER_AI": "1", "ANTHROPIC_API_KEY": "synthetic-secret"}
+    PUBLIC = {**ON, "AI_PUBLIC_ACCESS": "1"}
+    # What the API prints when only the deliberately invalid database URL stops it.
+    ACCEPTED = "Error: Configuration(RelativeUrlWithoutBase)\n"
+
+    def ai_deploy(self, mode, environment, *, statuses=(), api_error=ACCEPTED):
+        """Run one deployment; returns the error, the Docker commands and the printed text."""
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            metadata = self.prepared(directory)
+            args = self.args(directory)
+            args.server_ai = mode
+            runner = self.runner(metadata, environment=environment)
+
+            def run(command, **kwargs):
+                if "DATABASE_URL=invalid" in command:
+                    return subprocess.CompletedProcess(command, 1, "", api_error)
+                return runner(command, **kwargs)
+
+            output = io.StringIO()
+            error = None
+            with patch.object(deploy, "command", side_effect=run) as docker, \
+                 patch.object(deploy, "response_status", side_effect=list(statuses)), \
+                 patch("sys.stdout", output), patch("sys.stderr", output):
+                try:
+                    deploy.apply(args, directory, metadata, ["smallnext-api:fixture"])
+                except (RuntimeError, ValueError) as caught:
+                    error = caught
+            self.assertNotIn("synthetic-secret", output.getvalue())
+            return error, [call.args[0] for call in docker.call_args_list], output.getvalue()
+
+    def assert_running_api_untouched(self, commands):
+        self.assertFalse(any("migrate" in command or "up" in command for command in commands))
+
+    def test_server_ai_needs_the_same_mode_in_the_environment_and_the_command(self):
+        for mode, environment in (("off", self.ON), ("off", self.PUBLIC), ("allowlist", None),
+                                  ("allowlist", self.PUBLIC), ("public", None), ("public", self.ON)):
+            with self.subTest(mode=mode, environment=environment):
+                error, commands, output = self.ai_deploy(mode, environment)
+                self.assertIsInstance(error, ValueError)
+                self.assertEqual(output, f"The environment file does not match --server-ai {mode}\n")
+                self.assertFalse(any("load" in command for command in commands))
+                self.assert_running_api_untouched(commands)
+
+    def test_settings_the_api_refuses_stop_before_the_running_api_is_replaced(self):
+        environment = {**self.ON, "AI_USAGE_HASH_KEY": "", "AI_BUDGET_MICRO_USD": None}
+        for api_error, reason in (('Error: "missing setting; see docs"\n', "missing setting; see docs"),
+                                  ("thread panicked at synthetic-secret\n", "unknown reason"), ("", "unknown reason")):
+            with self.subTest(api_error=api_error):
+                error, commands, output = self.ai_deploy("allowlist", environment, api_error=api_error)
+                self.assertIsInstance(error, ValueError)
+                self.assertEqual(output, f"The API refuses the server AI settings: {reason}\n"
+                                         "Empty settings (some are optional): AI_BUDGET_MICRO_USD, AI_USAGE_HASH_KEY\n")
+                self.assert_running_api_untouched(commands)
+
+    def test_public_ai_requires_finished_policy_pages(self):
+        for page, finished in ((None, False), ("문의처: [확정 필요]", False), ('<a href="mailto:?subject=x">', False),
+                               ('<a href="mailto:">', False), ('<a href="mailto:a@example.com?subject=x">', True)):
+            with self.subTest(page=page), tempfile.TemporaryDirectory() as temporary:
+                site = Path(temporary) / "infra/production/site"
+                if page is not None:
+                    (site / "privacy").mkdir(parents=True)
+                    (site / "privacy/index.html").write_text(page, encoding="utf-8")
+                args = self.args(Path(temporary))
+                args.server_ai = "public"
+                # verify() is the first step after the page check; nothing is copied before it.
+                with patch.object(deploy, "ROOT", Path(temporary)), \
+                     patch.object(deploy, "verify", side_effect=RuntimeError("reached")), \
+                     patch("sys.stderr", new_callable=io.StringIO), \
+                     self.assertRaises(RuntimeError if finished else ValueError):
+                    deploy.deploy(args)
+        error, commands, output = self.ai_deploy("public", self.PUBLIC, statuses=[200, 200, 200, 401, 401, 401])
+        self.assertIsNone(error)
+        self.assertTrue(any("up" in command for command in commands))
+        self.assertIn("server AI public", output)
+
+    def test_ssh_deployment_passes_the_server_ai_mode(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            self.prepared(directory)
+            args = self.args(directory)
+            args.target, args.ssh_host, args.url, args.server_ai = "ssh", "server.example", "https://a.example", "allowlist"
+            with patch.object(deploy, "ssh") as ssh, patch("sys.stdout", new_callable=io.StringIO):
+                deploy.deploy(args)
+            remote = ssh.call_args.args[1]
+            self.assertEqual(remote[remote.index("--server-ai") + 1], "allowlist")
+
+    def test_server_ai_deployment_fails_unless_every_ai_route_refuses_an_anonymous_request(self):
+        error, _, output = self.ai_deploy("allowlist", self.ON, statuses=[200, 200, 200, 401, 401, 401])
+        self.assertIsNone(error)
+        self.assertIn("PASS POST /v1/suggestions = 401", output)
+        for statuses in ([200, 200, 200, 404], [200, 200, 200, 401, 401, 204]):
+            with self.subTest(statuses=statuses):
+                error, _, output = self.ai_deploy("allowlist", self.ON, statuses=statuses)
+                self.assertIsInstance(error, RuntimeError)
+                self.assertNotIn("Deployment completed", output)
 
     def test_corrupt_bundle_is_rejected_before_docker(self):
         with tempfile.TemporaryDirectory() as temporary:

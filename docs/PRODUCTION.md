@@ -5,7 +5,7 @@
 서버는 Supabase DB에 PostgreSQL로 직접 연결한다. Data API는 OFF, 자동 RLS는 ON으로 유지한다.
 서버 공급자는 사람이 선택한다. 레지스트리와 CI 자동 배포는 사용하지 않는다.
 
-이 절차는 서버 AI를 켜지 않는다. `USER_SERVER_AI`는 설정하지 않는다.
+1~7단계는 서버 AI를 켜지 않는다. `USER_SERVER_AI`에 `1`을 넣지 않는다. 켜는 절차는 [서버 AI를 켠다](#서버-ai를-켠다)에 있다.
 제공사 API 키 생성·모델 API 접근 확인·단가·예산 설정·AI 활성화·유료 smoke는 [#242](https://github.com/minjunkim-labs/smallnext/issues/242)의 별도 승인 범위다. 실제 품질·비용·지연의 출시 검증은 [#47](https://github.com/minjunkim-labs/smallnext/issues/47)에서 병행한다.
 Supabase 프로젝트 생성·연결은 [#168](https://github.com/minjunkim-labs/smallnext/issues/168)에서 별도로 확인했다.
 [#162](https://github.com/minjunkim-labs/smallnext/issues/162)의 전체 wizard 실행과 [#164](https://github.com/minjunkim-labs/smallnext/issues/164)의 실제 서버 실행은 보류한다.
@@ -420,11 +420,41 @@ docker compose --env-file infra/production/.env.production --env-file infra/prod
 2. 처음 쓴 날(`created_at`), 마지막으로 쓴 날(`last_used`), 휴대폰 종류(`agents`)가 모두 요청과 맞는 계정만 후보로 남긴다. 후보가 정확히 하나일 때만 `SELECT smallnext_delete_anonymous_user('<id>');`를 실행하고 `true`를 확인한다. 세션도 함께 지워진다. 그 계정의 일일 사용 횟수는 보통 31일 안에 자동으로 지워진다.
 3. 후보가 없거나 둘 이상이면 지우지 않는다. 날짜를 한 번 더 묻고, 그래도 좁혀지지 않으면 찾지 못했다고 답장한다. 찾지 못한 계정도 마지막 사용 뒤 180일이 지나면 자동으로 지워진다고 함께 알린다.
 
+## 서버 AI를 켠다
+
+[#242](https://github.com/minjunkim-labs/smallnext/issues/242)의 유료 실행을 승인한 뒤에 따른다. 1~6단계를 마친 서버에서 두 번에 나누어 켠다.
+환경 파일과 배포 명령의 `--server-ai`가 같은 상태를 가리켜야 한다. 다르면 스크립트는 실행 중인 API를 건드리지 않고 멈춘다.
+
+| `--server-ai` | 환경 파일 | 쓸 수 있는 사람 |
+| --- | --- | --- |
+| `off`(기본값) | `USER_SERVER_AI=0`이거나 줄이 없음 | 없음 |
+| `allowlist` | `USER_SERVER_AI=1` | `AI_ALLOWED_SUPABASE_UIDS`에 적은 익명 계정 |
+| `public` | `USER_SERVER_AI=1`, `AI_PUBLIC_ACCESS=1` | 모든 익명 계정 |
+
+줄이 없으면 이미지에 든 피처 플래그 `user_server_ai`의 기본값을 따른다. 배포 스크립트는 `off`일 때 이 기본값과 관계없이 끈다. 스크립트 없이 `docker compose`로 API를 다시 만들 때도 꺼져 있으려면 환경 파일에 `0`을 적는다.
+
+켜려면 [서버 환경 파일 예시](../infra/production/.env.production.example)에서 AI ON에 필요하다고 적은 값이 모두 맞아야 한다. 스크립트는 새 이미지의 API에 설정을 먼저 읽혀 본다. API가 거부하면 거부한 까닭과 빈 설정의 이름만 출력하고, 실행 중인 API를 그대로 둔 채 멈춘다.
+SSH로 배포하면 이 출력이 보이지 않는다. 까닭을 보려면 서버에서 `python3 /opt/smallnext/scripts/deploy_production.py`를 같은 인자로 실행하되 `--target local --bundle /opt/smallnext/bundle`로 바꾸고 `--ssh-host`를 뺀다. 설정이 맞으면 이 명령도 실제로 배포한다.
+
+1. 서버의 `.env.production`에 [실제 연결 전에 설정할 값](SERVER_AI.md#실제-연결-전에-설정할-값)을 넣는다. 그 목록의 6번에 있는 유료 시험은 아래 3단계에서 하고, 끝날 때까지 월·하루 예산을 시험 한도(`3000000`)로 둔다.
+2. 4단계의 명령에 `--server-ai allowlist`를 더해 배포한다. 기동 뒤 AI 경로 세 개가 로그인 없는 요청에 401을 답하는지 스크립트가 확인한다. 제공사는 호출하지 않는다.
+3. 허용한 계정으로 [유료 시험과 계정 삭제 확인](SERVER_AI.md#실제-연결-전에-설정할-값)(6번)을 끝낸다.
+4. 모두에게 열기 전에 [CAPTCHA와 접근 제한](#captcha와-접근-제한의-배포-전-조건)을 켠다. 이 상태는 스크립트가 확인하지 못한다.
+5. `AI_PUBLIC_ACCESS=1`과 [공개 예산](SERVER_AI.md#비용과-보관)을 넣고 `--server-ai public`으로 배포한다. 처리방침·지원·계정 삭제 요청 페이지에 `[확정 필요]`나 받는 사람 없는 `mailto:`가 남아 있으면 멈춘다.
+6. [15분 확인 timer](#15분마다-자동으로-확인한다)를 켠다.
+
+급히 끄려면 환경 파일에 `USER_SERVER_AI=0`을 적고 서버의 `/opt/smallnext`에서 API만 다시 만든다.
+
+```sh
+docker compose --env-file infra/production/.env.production --env-file infra/production/.env.image \
+  -f infra/production/compose.yaml up -d --no-build --pull never api
+```
+
 ## 7. 직전 이미지로 되돌린다
 
 배포 전에 직전 검증 이미지의 세 asset, 버전과 source SHA를 별도 경로에 보존한다.
 같은 배포 명령에 직전 묶음의 `--bundle`, `--version`, `--source-sha`를 넣어 다시 실행한다.
-새 이미지로 다시 빌드하지 않는다. 되돌린 뒤 200/200/404와 `.env.image`의 이미지 ID를 다시 확인한다.
+새 이미지로 다시 빌드하지 않는다. 서버 AI가 켜져 있으면 같은 `--server-ai`를 함께 넣는다. 마이그레이션 0009를 포함하지 않은 이미지에는 제안 신고 경로가 없어 켠 상태의 확인에 실패하므로, 먼저 서버 AI를 끄고 되돌린다. 되돌린 뒤 스크립트의 상태 확인 결과와 `.env.image`의 이미지 ID를 다시 확인한다.
 월 삭제 timer도 되돌린 이미지에서 `purge-ai-budget`을 실행할 수 있어야 한다.
 
 이미지 롤백은 DB 마이그레이션을 되돌리지 않는다. 이전 이미지와 현재 DB의 호환성을 먼저 확인한다.

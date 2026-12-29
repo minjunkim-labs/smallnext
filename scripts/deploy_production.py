@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Load a verified draft image and start production compose with server AI OFF."""
+"""Load a verified draft image and start production compose. Server AI stays OFF unless --server-ai names a mode."""
 
 import argparse
 import hashlib
@@ -42,6 +42,8 @@ SNAPSHOT = (
     "scripts/deploy_production.py", "scripts/draft_release.py", "scripts/trusted_ci.py",
     "scripts/ci_scope.py", "scripts/review_context.py",
 )
+# OFF has no AI routes. ON must refuse a request without an identity before anything else runs.
+AI_ROUTE_STATUS = {"off": 404, "allowlist": 401, "public": 401}
 
 
 def command(args, *, env=None, input_stream=None, check=True):
@@ -121,10 +123,44 @@ def response_status(url, method):
             return None
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     try:
-        with opener.open(urllib.request.Request(url, method=method), timeout=3) as response:
+        # The AI routes check the content type before the identity.
+        request = urllib.request.Request(url, method=method, headers={"Content-Type": "application/json"})
+        with opener.open(request, timeout=3) as response:
             return response.status
     except urllib.error.HTTPError as error:
         return error.code
+
+
+def check_ai_mode(mode, environment):
+    """The environment file and the command must name the same mode; one alone never turns server AI ON."""
+    enabled = environment.get("USER_SERVER_AI") == "1"
+    public = environment.get("AI_PUBLIC_ACCESS") == "1"
+    if enabled != (mode != "off") or (enabled and public != (mode == "public")):
+        print(f"The environment file does not match --server-ai {mode}", file=sys.stderr)
+        raise ValueError("the environment file and --server-ai name different modes")
+
+
+def check_policy_pages(site):
+    pages = [page.read_text(encoding="utf-8") for page in sorted(site.glob("*/index.html"))]
+    if not pages or any(re.search(r"""\[확정 필요\]|mailto:["'?]""", page) for page in pages):
+        print("Privacy, support or deletion page still has open items", file=sys.stderr)
+        raise ValueError("public server AI requires finished policy pages")
+
+
+def check_ai_settings(compose, env, environment):
+    """Ask the new image itself, so a refused setting never replaces a running API."""
+    # The API reads its AI settings before it parses this URL, and this URL never reaches a database.
+    result = command(compose + ["run", "--rm", "-T", "--no-deps", "-e", "DATABASE_URL=invalid", "api"],
+                     env=env, check=False)
+    if result.returncode and "Error: Configuration(" in result.stderr:
+        return
+    # The API's own refusals are fixed quoted sentences; anything else stays unprinted.
+    reason = re.search(r'^Error: "([^"\n]{1,200})"$', result.stderr, re.MULTILINE)
+    print("The API refuses the server AI settings: " + (reason[1] if reason else "unknown reason"), file=sys.stderr)
+    # Names only; the values are private.
+    print("Empty settings (some are optional): " + ", ".join(sorted(key for key, value in environment.items() if not value)),
+          file=sys.stderr)
+    raise ValueError("the API refuses the server AI settings")
 
 
 def apply(args, directory, metadata, tags):
@@ -143,8 +179,11 @@ def apply(args, directory, metadata, tags):
     if args.compose_override:
         compose += ["-f", str(Path(args.compose_override).resolve())]
     configured = json.loads(command(compose + ["config", "--format", "json"], env=env).stdout)
-    if configured["services"]["api"]["environment"].get("USER_SERVER_AI") == "1":
-        raise ValueError("this deployment step requires server AI OFF; activation belongs to #242")
+    environment = configured["services"]["api"]["environment"]
+    check_ai_mode(args.server_ai, environment)
+    if args.server_ai == "off":
+        # Without this line the image follows its own flag default, which can be ON.
+        env["USER_SERVER_AI"] = "0"
     for tag in tags:
         existing = command(["docker", "image", "inspect", tag], check=False)
         if existing.returncode == 0 and json.loads(existing.stdout)[0]["Id"] != metadata["image_id"]:
@@ -158,6 +197,8 @@ def apply(args, directory, metadata, tags):
     if command(["docker", "run", "--rm", "--entrypoint", "id", metadata["image_id"], "-u"]).stdout.strip() != "10001":
         raise ValueError("runtime user differs from the draft image contract")
     command(["docker", "image", "tag", metadata["image_id"], image])
+    if args.server_ai != "off":
+        check_ai_settings(compose, env, environment)
     # Only this one-shot service receives the schema owner's connection URL.
     command(compose + ["run", "--rm", "-T", "--no-deps", "migrate"], env=env)
     temporary = None
@@ -185,13 +226,14 @@ def apply(args, directory, metadata, tags):
         if time.monotonic() >= deadline:
             raise RuntimeError("deployed API readiness check failed")
         time.sleep(0.5)
+    ai = AI_ROUTE_STATUS[args.server_ai]
     for path, method, expected in (("/health", "GET", 200), ("/ready", "GET", 200),
-                                   ("/v1/suggestions", "POST", 404), ("/v1/suggestion-reports", "POST", 404),
-                                   ("/v1/account", "DELETE", 404)):
+                                   ("/v1/suggestions", "POST", ai), ("/v1/suggestion-reports", "POST", ai),
+                                   ("/v1/account", "DELETE", ai)):
         if response_status(args.url + path, method) != expected:
             raise RuntimeError("deployed API status check failed")
         print(f"PASS {method} {path} = {expected}")
-    print("Deployment completed with server AI OFF; verified image ID and source label")
+    print(f"Deployment completed with server AI {args.server_ai}; verified image ID and source label")
 
 
 def deploy(args):
@@ -201,6 +243,9 @@ def deploy(args):
     if any(not Path(value).is_absolute() or any(char in value for char in "\r\n\0")
            for value in (args.deploy_dir, args.env_file, args.migration_env_file)):
         raise ValueError("use absolute deployment and environment file paths")
+    if args.server_ai == "public":
+        # Caddy serves the copied pages at once, so check them before the copy.
+        check_policy_pages(ROOT / "infra/production/site")
     bundle = Path(args.bundle).resolve()
     metadata = verify(bundle, args.version, args.source_sha)
     tags = archive_tags(bundle, metadata)
@@ -223,10 +268,11 @@ def deploy(args):
                   "--version", args.version, "--source-sha", args.source_sha,
                   "--deploy-dir", args.deploy_dir, "--env-file", args.env_file,
                   "--migration-env-file", args.migration_env_file,
-                  "--url", args.url, "--project-name", args.project_name]
+                  "--url", args.url, "--project-name", args.project_name, "--server-ai", args.server_ai]
         # The remote program emits only fixed status messages; never relay arbitrary SSH output.
         ssh(args.ssh_host, remote)
-        print("Remote deployment passed: health=200 ready=200 suggestions=404; server AI OFF")
+        print(f"Remote deployment passed: health=200 ready=200 AI routes={AI_ROUTE_STATUS[args.server_ai]}; "
+              f"server AI {args.server_ai}")
     else:
         directory = Path(args.deploy_dir)
         for name, source in files.items():
@@ -252,6 +298,8 @@ def main():
     parser.add_argument("--ssh-host")
     parser.add_argument("--project-name", default="smallnext")
     parser.add_argument("--compose-override")
+    parser.add_argument("--server-ai", choices=tuple(AI_ROUTE_STATUS), default="off",
+                        help="must match the environment file (default: off)")
     try:
         deploy(parser.parse_args())
     except (AssertionError, KeyError, OSError, RuntimeError, ValueError, TypeError,
