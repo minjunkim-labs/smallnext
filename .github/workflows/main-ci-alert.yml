@@ -33,7 +33,7 @@ jobs:
       - name: Open, update or close the Issue
         env:
           # Jobs that fail only because a job they need did not succeed: a JSON array of job names.
-          AGGREGATE_JOBS: '["ci"]'
+          AGGREGATE_JOBS: '["Project checks","ci"]'
           ALERT_ATTEMPT: 3
           WAIT_TRIES: 40
           WAIT_SECONDS: 30
