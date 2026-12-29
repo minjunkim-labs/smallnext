@@ -112,9 +112,17 @@ def deploy_fixture(image, project, temporary, override, empty_env, address, env,
     deploy += ["--env-file", str(ai_env)]
     if not run(deploy, env, check=False).returncode:
         raise RuntimeError("deployment turned server AI ON without an explicit mode")
+    refused = temporary / "ai-refused.env"
+    refused.write_text(ai_env.read_text().replace(SYNTHETIC_AI["AI_USAGE_HASH_KEY"], "short"))
+    running = run(["docker", "ps", "--quiet", "--filter", f"label=com.docker.compose.project={project}"], env).stdout
+    result = run(deploy[:-1] + [str(refused), "--server-ai", "allowlist"], env, check=False)
+    if not result.returncode or "AI_USAGE_HASH_KEY must be" not in result.stderr:
+        raise RuntimeError("deployment did not report the setting that the API refuses")
+    if run(["docker", "ps", "--quiet", "--filter", f"label=com.docker.compose.project={project}"], env).stdout != running:
+        raise RuntimeError("a refused setting replaced the running API")
     # The status check sends no identity, so the synthetic provider key is never used.
     print(run(deploy + ["--server-ai", "allowlist"], env).stdout.strip())
-    print("PASS server AI ON deploys only with an explicit mode and refuses requests without an identity")
+    print("PASS server AI ON needs an explicit mode and settings the API accepts, and refuses anonymous requests")
 
 
 def check(image, check_purge, check_deploy=False):

@@ -135,12 +135,13 @@ class DeployTests(unittest.TestCase):
                     deploy.apply(self.args(directory), directory, metadata, ["smallnext-api:fixture"])
             self.assertFalse(any("up" in call.args[0] for call in run.call_args_list))
 
-    def settings(self, **changes):
-        return {**{key: "synthetic" for key in deploy.AI_REQUIRED}, "USER_SERVER_AI": "1",
-                "AI_ALLOWED_SUPABASE_UIDS": "synthetic", **changes}
+    ON = {"USER_SERVER_AI": "1", "ANTHROPIC_API_KEY": "synthetic-secret"}
+    PUBLIC = {**ON, "AI_PUBLIC_ACCESS": "1"}
+    # What the API prints when only the deliberately invalid database URL stops it.
+    ACCEPTED = "Error: Configuration(RelativeUrlWithoutBase)\n"
 
-    def ai_deploy(self, mode, environment, *, page=None, statuses=None):
-        """Run one deployment; returns the Docker commands and the printed text."""
+    def ai_deploy(self, mode, environment, *, page=None, statuses=(), api_error=ACCEPTED):
+        """Run one deployment; returns the error, the Docker commands and the printed text."""
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             metadata = self.prepared(directory)
@@ -150,59 +151,68 @@ class DeployTests(unittest.TestCase):
                 target.write_text(page, encoding="utf-8")
             args = self.args(directory)
             args.server_ai = mode
+            runner = self.runner(metadata, environment=environment)
+
+            def run(command, **kwargs):
+                if "DATABASE_URL=invalid" in command:
+                    return subprocess.CompletedProcess(command, 1, "", api_error)
+                return runner(command, **kwargs)
+
             output = io.StringIO()
-            with patch.object(deploy, "command", side_effect=self.runner(metadata, environment=environment)) as run, \
-                 patch.object(deploy, "response_status", side_effect=statuses or []), \
+            error = None
+            with patch.object(deploy, "command", side_effect=run) as docker, \
+                 patch.object(deploy, "response_status", side_effect=list(statuses)), \
                  patch("sys.stdout", output), patch("sys.stderr", output):
                 try:
                     deploy.apply(args, directory, metadata, ["smallnext-api:fixture"])
-                    error = None
                 except (RuntimeError, ValueError) as caught:
                     error = caught
-            return error, [call.args[0] for call in run.call_args_list], output.getvalue()
+            self.assertNotIn("synthetic-secret", output.getvalue())
+            return error, [call.args[0] for call in docker.call_args_list], output.getvalue()
+
+    def assert_running_api_untouched(self, commands):
+        self.assertFalse(any("migrate" in command or "up" in command for command in commands))
 
     def test_server_ai_needs_the_same_mode_in_the_environment_and_the_command(self):
-        public = self.settings(AI_PUBLIC_ACCESS="1")
-        for mode, environment in (("off", self.settings()), ("off", public), ("allowlist", None),
-                                  ("allowlist", public), ("public", None), ("public", self.settings())):
+        for mode, environment in (("off", self.ON), ("off", self.PUBLIC), ("allowlist", None),
+                                  ("allowlist", self.PUBLIC), ("public", None), ("public", self.ON)):
             with self.subTest(mode=mode, environment=environment):
-                error, commands, _ = self.ai_deploy(mode, environment, page="확정한 문서")
-                self.assertIsInstance(error, ValueError)
-                self.assertFalse(any("load" in command or "migrate" in command or "up" in command
-                                     for command in commands))
-
-    def test_missing_ai_setting_is_named_without_values_before_the_running_api_is_replaced(self):
-        for mode, key in (("allowlist", "AI_ALLOWED_SUPABASE_UIDS"), ("allowlist", "ANTHROPIC_API_KEY"),
-                          ("public", "AI_USAGE_HASH_KEY")):
-            environment = self.settings(AI_PUBLIC_ACCESS="1" if mode == "public" else None)
-            environment[key] = " "
-            with self.subTest(mode=mode, key=key):
                 error, commands, output = self.ai_deploy(mode, environment, page="확정한 문서")
                 self.assertIsInstance(error, ValueError)
-                self.assertEqual(output, f"Missing server AI settings: {key}\n")
-                self.assertFalse(any("load" in command or "up" in command for command in commands))
+                self.assertEqual(output, f"The environment file does not match --server-ai {mode}\n")
+                self.assertFalse(any("load" in command for command in commands))
+                self.assert_running_api_untouched(commands)
+
+    def test_settings_the_api_refuses_stop_before_the_running_api_is_replaced(self):
+        environment = {**self.ON, "AI_USAGE_HASH_KEY": "", "AI_BUDGET_MICRO_USD": None}
+        for api_error, reason in (('Error: "missing setting; see docs"\n', "missing setting; see docs"),
+                                  ("thread panicked at synthetic-secret\n", "unknown reason"), ("", "unknown reason")):
+            with self.subTest(api_error=api_error):
+                error, commands, output = self.ai_deploy("allowlist", environment, api_error=api_error)
+                self.assertIsInstance(error, ValueError)
+                self.assertEqual(output, f"The API refuses the server AI settings: {reason}\n"
+                                         "Empty settings: AI_BUDGET_MICRO_USD, AI_USAGE_HASH_KEY\n")
+                self.assert_running_api_untouched(commands)
 
     def test_public_ai_requires_finished_policy_pages(self):
-        environment = self.settings(AI_PUBLIC_ACCESS="1", AI_ALLOWED_SUPABASE_UIDS=None)
         for page in (None, "문의처: [확정 필요]", '<a href="mailto:?subject=x">'):
             with self.subTest(page=page):
-                error, commands, _ = self.ai_deploy("public", environment, page=page)
+                error, commands, _ = self.ai_deploy("public", self.PUBLIC, page=page)
                 self.assertIsInstance(error, ValueError)
-                self.assertFalse(any("load" in command or "up" in command for command in commands))
-        error, commands, output = self.ai_deploy("public", environment, page="확정한 문서",
+                self.assert_running_api_untouched(commands)
+        error, commands, output = self.ai_deploy("public", self.PUBLIC, page="확정한 문서",
                                                  statuses=[200, 200, 200, 401, 401, 401])
         self.assertIsNone(error)
         self.assertTrue(any("up" in command for command in commands))
         self.assertIn("server AI public", output)
 
     def test_server_ai_deployment_fails_unless_every_ai_route_refuses_an_anonymous_request(self):
-        error, _, output = self.ai_deploy("allowlist", self.settings(), statuses=[200, 200, 200, 401, 401, 401])
+        error, _, output = self.ai_deploy("allowlist", self.ON, statuses=[200, 200, 200, 401, 401, 401])
         self.assertIsNone(error)
         self.assertIn("PASS POST /v1/suggestions = 401", output)
-        self.assertNotIn("synthetic", output)
         for statuses in ([200, 200, 200, 404], [200, 200, 200, 401, 401, 204]):
             with self.subTest(statuses=statuses):
-                error, _, output = self.ai_deploy("allowlist", self.settings(), statuses=statuses)
+                error, _, output = self.ai_deploy("allowlist", self.ON, statuses=statuses)
                 self.assertIsInstance(error, RuntimeError)
                 self.assertNotIn("Deployment completed", output)
 

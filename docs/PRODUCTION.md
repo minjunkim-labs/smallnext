@@ -427,11 +427,14 @@ docker compose --env-file infra/production/.env.production --env-file infra/prod
 
 | `--server-ai` | 환경 파일 | 쓸 수 있는 사람 |
 | --- | --- | --- |
-| `off`(기본값) | `USER_SERVER_AI`가 없거나 `1`이 아님 | 없음 |
+| `off`(기본값) | `USER_SERVER_AI=0`이거나 줄이 없음 | 없음 |
 | `allowlist` | `USER_SERVER_AI=1` | `AI_ALLOWED_SUPABASE_UIDS`에 적은 익명 계정 |
 | `public` | `USER_SERVER_AI=1`, `AI_PUBLIC_ACCESS=1` | 모든 익명 계정 |
 
-켜려면 [서버 환경 파일 예시](../infra/production/.env.production.example)에서 AI ON에 필요하다고 적은 값이 모두 있어야 한다. 빠진 값이 있으면 스크립트가 이름만 알려 주고 멈춘다. SSH로 배포하면 이 안내가 보이지 않으므로 서버에서 같은 명령을 `--target local`로 실행해 확인한다.
+줄이 없으면 이미지에 든 피처 플래그 `user_server_ai`의 기본값을 따른다. 이 값을 `true`로 바꾼 이미지부터는 끌 때 반드시 `0`을 적는다.
+
+켜려면 [서버 환경 파일 예시](../infra/production/.env.production.example)에서 AI ON에 필요하다고 적은 값이 모두 맞아야 한다. 스크립트는 새 이미지의 API에 설정을 먼저 읽혀 본다. API가 거부하면 거부한 까닭과 빈 설정의 이름만 출력하고, 실행 중인 API를 그대로 둔 채 멈춘다.
+SSH로 배포하면 이 출력이 보이지 않는다. 까닭을 보려면 서버에서 `python3 /opt/smallnext/scripts/deploy_production.py`를 같은 인자로 실행하되 `--target local --bundle /opt/smallnext/bundle`로 바꾸고 `--ssh-host`를 뺀다. 설정이 맞으면 이 명령도 실제로 배포한다.
 
 1. 서버의 `.env.production`에 [실제 연결 전에 설정할 값](SERVER_AI.md#실제-연결-전에-설정할-값)을 넣는다. 첫 시험에서는 월·하루 예산을 3 USD(`3000000`)로 둔다.
 2. 4단계의 명령에 `--server-ai allowlist`를 더해 배포한다. 기동 뒤 AI 경로 세 개가 로그인 없는 요청에 401을 답하는지 스크립트가 확인한다. 제공사는 호출하지 않는다.
@@ -440,7 +443,7 @@ docker compose --env-file infra/production/.env.production --env-file infra/prod
 5. `AI_PUBLIC_ACCESS=1`과 [공개 예산](SERVER_AI.md#비용과-보관)을 넣고 `--server-ai public`으로 배포한다. 처리방침·지원·계정 삭제 요청 페이지에 `[확정 필요]`나 받는 사람 없는 `mailto:`가 남아 있으면 멈춘다.
 6. [15분 확인 timer](#15분마다-자동으로-확인한다)를 켠다.
 
-급히 끄려면 환경 파일에 `USER_SERVER_AI=0`을 적고 서버의 `/opt/smallnext`에서 API만 다시 만든다. 줄을 지우지 않고 `0`을 적는다. 줄이 없으면 이미지에 든 피처 플래그 기본값을 따른다.
+급히 끄려면 환경 파일에 `USER_SERVER_AI=0`을 적고 서버의 `/opt/smallnext`에서 API만 다시 만든다.
 
 ```sh
 docker compose --env-file infra/production/.env.production --env-file infra/production/.env.image \
@@ -451,7 +454,7 @@ docker compose --env-file infra/production/.env.production --env-file infra/prod
 
 배포 전에 직전 검증 이미지의 세 asset, 버전과 source SHA를 별도 경로에 보존한다.
 같은 배포 명령에 직전 묶음의 `--bundle`, `--version`, `--source-sha`를 넣어 다시 실행한다.
-새 이미지로 다시 빌드하지 않는다. 서버 AI가 켜져 있으면 같은 `--server-ai`를 함께 넣는다. 되돌린 뒤 스크립트의 상태 확인 결과와 `.env.image`의 이미지 ID를 다시 확인한다.
+새 이미지로 다시 빌드하지 않는다. 서버 AI가 켜져 있으면 같은 `--server-ai`를 함께 넣는다. 마이그레이션 0009를 포함하지 않은 이미지에는 제안 신고 경로가 없어 켠 상태의 확인에 실패하므로, 먼저 서버 AI를 끄고 되돌린다. 되돌린 뒤 스크립트의 상태 확인 결과와 `.env.image`의 이미지 ID를 다시 확인한다.
 월 삭제 timer도 되돌린 이미지에서 `purge-ai-budget`을 실행할 수 있어야 한다.
 
 이미지 롤백은 DB 마이그레이션을 되돌리지 않는다. 이전 이미지와 현재 DB의 호환성을 먼저 확인한다.
