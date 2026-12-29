@@ -131,6 +131,10 @@ App Store 설문은 `건강·웰니스 주제`만 `있음`으로, 나머지는 `
 
 Play의 콘텐츠 등급 설문도 같은 사실로 답합니다.
 
+## 암호화 수출 규정
+
+App Store에는 신고 대상 암호화를 쓰지 않는다고 답합니다. iOS 앱은 HTTPS와 Keychain, 요청 내용의 SHA-256 해시만 쓰고, `Release.plist`의 `ITSAppUsesNonExemptEncryption`이 `false`입니다.
+
 ## 심사 메모
 
 App Store Connect의 심사 메모와 Play의 앱 액세스 안내에 넣습니다. 로그인은 필요 없음으로 답합니다.
