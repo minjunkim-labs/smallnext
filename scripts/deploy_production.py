@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Load a verified draft image and start production compose with server AI OFF."""
+"""Load a verified draft image and start production compose. Server AI stays OFF unless --server-ai names a mode."""
 
 import argparse
 import hashlib
@@ -41,6 +41,12 @@ SNAPSHOT = (
     "infra/production/systemd/smallnext-ai-alert.service", "scripts/send_ai_alert.py",
     "scripts/deploy_production.py", "scripts/draft_release.py", "scripts/trusted_ci.py",
     "scripts/ci_scope.py", "scripts/review_context.py",
+)
+# With server AI ON the API refuses to start without these, so check them before replacing a running one.
+AI_REQUIRED = (
+    "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "AI_USAGE_HASH_KEY", "AI_MODEL_CONFIRMED", "ANTHROPIC_API_KEY",
+    "AI_MODEL_CONTEXT_TOKENS", "AI_MAX_OUTPUT_TOKENS", "AI_INPUT_MICRO_USD_PER_MILLION",
+    "AI_OUTPUT_MICRO_USD_PER_MILLION", "AI_BUDGET_MICRO_USD", "AI_DAILY_BUDGET_MICRO_USD", "AI_USER_DAILY_REQUESTS",
 )
 
 
@@ -121,10 +127,33 @@ def response_status(url, method):
             return None
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     try:
-        with opener.open(urllib.request.Request(url, method=method), timeout=3) as response:
+        # The AI routes check the content type before the identity.
+        request = urllib.request.Request(url, method=method, headers={"Content-Type": "application/json"})
+        with opener.open(request, timeout=3) as response:
             return response.status
     except urllib.error.HTTPError as error:
         return error.code
+
+
+def check_ai_settings(mode, environment, site):
+    """The environment file and the command must name the same mode; one alone never turns server AI ON."""
+    enabled = environment.get("USER_SERVER_AI") == "1"
+    public = environment.get("AI_PUBLIC_ACCESS") == "1"
+    if enabled != (mode != "off") or (enabled and public != (mode == "public")):
+        raise ValueError("the environment file and --server-ai name different modes")
+    if not enabled:
+        return
+    required = AI_REQUIRED if public else AI_REQUIRED + ("AI_ALLOWED_SUPABASE_UIDS",)
+    missing = [key for key in required if not (environment.get(key) or "").strip()]
+    if missing:
+        # Names only; the values are private.
+        print("Missing server AI settings: " + ", ".join(missing), file=sys.stderr)
+        raise ValueError("server AI settings are incomplete")
+    if public:
+        pages = [page.read_text(encoding="utf-8") for page in sorted(site.glob("*/index.html"))]
+        if not pages or any("[확정 필요]" in page or "mailto:?" in page for page in pages):
+            print("Privacy, support or deletion page still has open items", file=sys.stderr)
+            raise ValueError("public server AI requires finished policy pages")
 
 
 def apply(args, directory, metadata, tags):
@@ -143,8 +172,8 @@ def apply(args, directory, metadata, tags):
     if args.compose_override:
         compose += ["-f", str(Path(args.compose_override).resolve())]
     configured = json.loads(command(compose + ["config", "--format", "json"], env=env).stdout)
-    if configured["services"]["api"]["environment"].get("USER_SERVER_AI") == "1":
-        raise ValueError("this deployment step requires server AI OFF; activation belongs to #242")
+    check_ai_settings(args.server_ai, configured["services"]["api"]["environment"],
+                      directory / "infra/production/site")
     for tag in tags:
         existing = command(["docker", "image", "inspect", tag], check=False)
         if existing.returncode == 0 and json.loads(existing.stdout)[0]["Id"] != metadata["image_id"]:
@@ -185,13 +214,15 @@ def apply(args, directory, metadata, tags):
         if time.monotonic() >= deadline:
             raise RuntimeError("deployed API readiness check failed")
         time.sleep(0.5)
+    # OFF has no AI routes. ON must refuse a request without an identity before anything else runs.
+    ai = 404 if args.server_ai == "off" else 401
     for path, method, expected in (("/health", "GET", 200), ("/ready", "GET", 200),
-                                   ("/v1/suggestions", "POST", 404), ("/v1/suggestion-reports", "POST", 404),
-                                   ("/v1/account", "DELETE", 404)):
+                                   ("/v1/suggestions", "POST", ai), ("/v1/suggestion-reports", "POST", ai),
+                                   ("/v1/account", "DELETE", ai)):
         if response_status(args.url + path, method) != expected:
             raise RuntimeError("deployed API status check failed")
         print(f"PASS {method} {path} = {expected}")
-    print("Deployment completed with server AI OFF; verified image ID and source label")
+    print(f"Deployment completed with server AI {args.server_ai}; verified image ID and source label")
 
 
 def deploy(args):
@@ -223,10 +254,10 @@ def deploy(args):
                   "--version", args.version, "--source-sha", args.source_sha,
                   "--deploy-dir", args.deploy_dir, "--env-file", args.env_file,
                   "--migration-env-file", args.migration_env_file,
-                  "--url", args.url, "--project-name", args.project_name]
+                  "--url", args.url, "--project-name", args.project_name, "--server-ai", args.server_ai]
         # The remote program emits only fixed status messages; never relay arbitrary SSH output.
         ssh(args.ssh_host, remote)
-        print("Remote deployment passed: health=200 ready=200 suggestions=404; server AI OFF")
+        print(f"Remote deployment passed health, readiness and AI route checks; server AI {args.server_ai}")
     else:
         directory = Path(args.deploy_dir)
         for name, source in files.items():
@@ -252,6 +283,8 @@ def main():
     parser.add_argument("--ssh-host")
     parser.add_argument("--project-name", default="smallnext")
     parser.add_argument("--compose-override")
+    parser.add_argument("--server-ai", choices=("off", "allowlist", "public"), default="off",
+                        help="must match the environment file (default: off)")
     try:
         deploy(parser.parse_args())
     except (AssertionError, KeyError, OSError, RuntimeError, ValueError, TypeError,

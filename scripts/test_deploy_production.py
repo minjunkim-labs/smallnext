@@ -61,7 +61,7 @@ class DeployTests(unittest.TestCase):
                                   source_sha=SOURCE, deploy_dir=str(directory), env_file=str(directory / "private.env"),
                                   project_name="local-check", compose_override=None, ssh_host=None,
                                   migration_env_file=str(directory / "migration.env"),
-                                  url="http://127.0.0.1:8080")
+                                  url="http://127.0.0.1:8080", server_ai="off")
 
     def prepared(self, directory):
         (directory / "bundle").mkdir()
@@ -70,11 +70,11 @@ class DeployTests(unittest.TestCase):
         migration.touch(mode=0o600)
         return bundle(directory / "bundle")
 
-    def runner(self, metadata, *, enabled=False, label=SOURCE):
+    def runner(self, metadata, *, environment=None, label=SOURCE):
         def run(args, **kwargs):
             output = ""
             if "config" in args:
-                output = json.dumps({"services": {"api": {"environment": {"USER_SERVER_AI": "1" if enabled else None}}}})
+                output = json.dumps({"services": {"api": {"environment": environment or {"USER_SERVER_AI": None}}}})
             elif args[:3] == ["docker", "image", "inspect"]:
                 output = json.dumps([{"Id": metadata["image_id"], "Os": "linux", "Architecture": "arm64",
                                       "Config": {"Labels": {"org.opencontainers.image.revision": label}}}])
@@ -126,17 +126,85 @@ class DeployTests(unittest.TestCase):
             self.assertFalse(any("up" in call.args[0] for call in run.call_args_list))
             self.assertEqual(pointer.read_text(), "SMALLNEXT_API_IMAGE=previous\n")
 
-    def test_ai_on_and_wrong_source_stop_before_compose_up(self):
-        for enabled, label in ((True, SOURCE), (False, "b" * 40)):
-            with self.subTest(enabled=enabled), tempfile.TemporaryDirectory() as temporary:
-                directory = Path(temporary)
-                metadata = self.prepared(directory)
-                with patch.object(deploy, "command", side_effect=self.runner(metadata, enabled=enabled, label=label)) as run:
-                    with self.assertRaises(ValueError):
-                        deploy.apply(self.args(directory), directory, metadata, ["smallnext-api:fixture"])
-                self.assertFalse(any("up" in call.args[0] for call in run.call_args_list))
-                if enabled:
-                    self.assertFalse(any("load" in call.args[0] for call in run.call_args_list))
+    def test_wrong_source_stops_before_compose_up(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            metadata = self.prepared(directory)
+            with patch.object(deploy, "command", side_effect=self.runner(metadata, label="b" * 40)) as run:
+                with self.assertRaises(ValueError):
+                    deploy.apply(self.args(directory), directory, metadata, ["smallnext-api:fixture"])
+            self.assertFalse(any("up" in call.args[0] for call in run.call_args_list))
+
+    def settings(self, **changes):
+        return {**{key: "synthetic" for key in deploy.AI_REQUIRED}, "USER_SERVER_AI": "1",
+                "AI_ALLOWED_SUPABASE_UIDS": "synthetic", **changes}
+
+    def ai_deploy(self, mode, environment, *, page=None, statuses=None):
+        """Run one deployment; returns the Docker commands and the printed text."""
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            metadata = self.prepared(directory)
+            if page is not None:
+                target = directory / "infra/production/site/privacy/index.html"
+                target.parent.mkdir(parents=True)
+                target.write_text(page, encoding="utf-8")
+            args = self.args(directory)
+            args.server_ai = mode
+            output = io.StringIO()
+            with patch.object(deploy, "command", side_effect=self.runner(metadata, environment=environment)) as run, \
+                 patch.object(deploy, "response_status", side_effect=statuses or []), \
+                 patch("sys.stdout", output), patch("sys.stderr", output):
+                try:
+                    deploy.apply(args, directory, metadata, ["smallnext-api:fixture"])
+                    error = None
+                except (RuntimeError, ValueError) as caught:
+                    error = caught
+            return error, [call.args[0] for call in run.call_args_list], output.getvalue()
+
+    def test_server_ai_needs_the_same_mode_in_the_environment_and_the_command(self):
+        public = self.settings(AI_PUBLIC_ACCESS="1")
+        for mode, environment in (("off", self.settings()), ("off", public), ("allowlist", None),
+                                  ("allowlist", public), ("public", None), ("public", self.settings())):
+            with self.subTest(mode=mode, environment=environment):
+                error, commands, _ = self.ai_deploy(mode, environment, page="확정한 문서")
+                self.assertIsInstance(error, ValueError)
+                self.assertFalse(any("load" in command or "migrate" in command or "up" in command
+                                     for command in commands))
+
+    def test_missing_ai_setting_is_named_without_values_before_the_running_api_is_replaced(self):
+        for mode, key in (("allowlist", "AI_ALLOWED_SUPABASE_UIDS"), ("allowlist", "ANTHROPIC_API_KEY"),
+                          ("public", "AI_USAGE_HASH_KEY")):
+            environment = self.settings(AI_PUBLIC_ACCESS="1" if mode == "public" else None)
+            environment[key] = " "
+            with self.subTest(mode=mode, key=key):
+                error, commands, output = self.ai_deploy(mode, environment, page="확정한 문서")
+                self.assertIsInstance(error, ValueError)
+                self.assertEqual(output, f"Missing server AI settings: {key}\n")
+                self.assertFalse(any("load" in command or "up" in command for command in commands))
+
+    def test_public_ai_requires_finished_policy_pages(self):
+        environment = self.settings(AI_PUBLIC_ACCESS="1", AI_ALLOWED_SUPABASE_UIDS=None)
+        for page in (None, "문의처: [확정 필요]", '<a href="mailto:?subject=x">'):
+            with self.subTest(page=page):
+                error, commands, _ = self.ai_deploy("public", environment, page=page)
+                self.assertIsInstance(error, ValueError)
+                self.assertFalse(any("load" in command or "up" in command for command in commands))
+        error, commands, output = self.ai_deploy("public", environment, page="확정한 문서",
+                                                 statuses=[200, 200, 200, 401, 401, 401])
+        self.assertIsNone(error)
+        self.assertTrue(any("up" in command for command in commands))
+        self.assertIn("server AI public", output)
+
+    def test_server_ai_deployment_fails_unless_every_ai_route_refuses_an_anonymous_request(self):
+        error, _, output = self.ai_deploy("allowlist", self.settings(), statuses=[200, 200, 200, 401, 401, 401])
+        self.assertIsNone(error)
+        self.assertIn("PASS POST /v1/suggestions = 401", output)
+        self.assertNotIn("synthetic", output)
+        for statuses in ([200, 200, 200, 404], [200, 200, 200, 401, 401, 204]):
+            with self.subTest(statuses=statuses):
+                error, _, output = self.ai_deploy("allowlist", self.settings(), statuses=statuses)
+                self.assertIsInstance(error, RuntimeError)
+                self.assertNotIn("Deployment completed", output)
 
     def test_corrupt_bundle_is_rejected_before_docker(self):
         with tempfile.TemporaryDirectory() as temporary:

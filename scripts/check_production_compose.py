@@ -23,6 +23,13 @@ AI_SETTINGS = (
     "AI_PUBLIC_ACCESS", "AI_USAGE_HASH_KEY",
 )
 DATABASE_URL = "postgres://smallnext:smallnext-local-only@postgres:5432/smallnext"
+SYNTHETIC_AI = {
+    "SUPABASE_URL": "https://test-project.supabase.co",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_synthetic",
+    "AI_ALLOWED_SUPABASE_UIDS": "00000000-0000-0000-0000-000000000001",
+    "AI_USAGE_HASH_KEY": "synthetic-usage-key-of-at-least-32-chars",
+    "AI_MODEL_CONFIRMED": "1", "ANTHROPIC_API_KEY": "synthetic-provider",
+}
 
 
 def run(command, env, *, timeout=120, check=True):
@@ -76,11 +83,12 @@ def deploy_fixture(image, project, temporary, override, empty_env, address, env,
     (bundle / ASSETS[1]).write_text(json.dumps(metadata))
     (bundle / ASSETS[2]).write_text("".join(f"{digest(bundle / name)}  {name}\n" for name in ASSETS[:2]))
     deployed = temporary / "deployed"
-    result = run([sys.executable, str(ROOT / "scripts/deploy_production.py"), "--target", "local",
-                  "--bundle", str(bundle), "--version", metadata["version"], "--source-sha", source,
-                  "--deploy-dir", str(deployed), "--env-file", str(empty_env), "--project-name", project,
-                  "--migration-env-file", env["MIGRATION_ENV_FILE"],
-                  "--compose-override", str(override), "--url", "http://" + address.replace("127.0.0.1", "localhost")], env)
+    deploy = [sys.executable, str(ROOT / "scripts/deploy_production.py"), "--target", "local",
+              "--bundle", str(bundle), "--version", metadata["version"], "--source-sha", source,
+              "--deploy-dir", str(deployed), "--project-name", project,
+              "--migration-env-file", env["MIGRATION_ENV_FILE"],
+              "--compose-override", str(override), "--url", "http://" + address.replace("127.0.0.1", "localhost")]
+    result = run(deploy + ["--env-file", str(empty_env)], env)
     print(result.stdout.strip())
     pointer = deployed / "infra/production/.env.image"
     selected = pointer.read_text().strip().split("=", 1)[1]
@@ -95,6 +103,18 @@ def deploy_fixture(image, project, temporary, override, empty_env, address, env,
     if json.loads(run(["docker", "image", "inspect", selected], env).stdout)[0]["Id"] != built["Id"]:
         raise RuntimeError("deployment image pointer does not select the verified image")
     print("PASS actual local load/up/status and scheduler image pointer (synthetic draft-format bundle; not CI provenance)")
+    ai_env = temporary / "ai-on.env"
+    ai_env.write_text("".join(f"{key}={value}\n" for key, value in {
+        **SYNTHETIC_AI, "USER_SERVER_AI": "1", "AI_MODEL_CONTEXT_TOKENS": "100000", "AI_MAX_OUTPUT_TOKENS": "8192",
+        "AI_INPUT_MICRO_USD_PER_MILLION": "100000", "AI_OUTPUT_MICRO_USD_PER_MILLION": "500000",
+        "AI_BUDGET_MICRO_USD": "3000000", "AI_DAILY_BUDGET_MICRO_USD": "3000000", "AI_USER_DAILY_REQUESTS": "50",
+    }.items()))
+    deploy += ["--env-file", str(ai_env)]
+    if not run(deploy, env, check=False).returncode:
+        raise RuntimeError("deployment turned server AI ON without an explicit mode")
+    # The status check sends no identity, so the synthetic provider key is never used.
+    print(run(deploy + ["--server-ai", "allowlist"], env).stdout.strip())
+    print("PASS server AI ON deploys only with an explicit mode and refuses requests without an identity")
 
 
 def check(image, check_purge, check_deploy=False):
@@ -181,15 +201,8 @@ def check(image, check_purge, check_deploy=False):
                     or not volumes[0].get("read_only") or actual.get("API_AUTO_MIGRATE") != "0"):
                 raise RuntimeError("production API must use only the read-only CA mount and separate migration")
             print("PASS runtime API skips migrations and mounts only read-only CA files")
-            required = {
-                "SUPABASE_URL": "https://test-project.supabase.co",
-                "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_synthetic",
-                "AI_ALLOWED_SUPABASE_UIDS": "00000000-0000-0000-0000-000000000001",
-                "AI_USAGE_HASH_KEY": "synthetic-usage-key-of-at-least-32-chars",
-                "AI_MODEL_CONFIRMED": "1", "ANTHROPIC_API_KEY": "synthetic-provider",
-            }
-            for missing in required:
-                settings = dict(required, **{missing: ""})
+            for missing in SYNTHETIC_AI:
+                settings = dict(SYNTHETIC_AI, **{missing: ""})
                 command = compose + ["run", "--rm", "-T", "--no-deps", "-e", "USER_SERVER_AI=1"]
                 for key, value in settings.items():
                     command += ["-e", f"{key}={value}"]
