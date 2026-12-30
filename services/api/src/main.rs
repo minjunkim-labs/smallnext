@@ -1,15 +1,30 @@
 use sqlx::postgres::PgPoolOptions;
 use std::{env, net::SocketAddr, time::Duration};
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{EnvFilter, Layer, layer::SubscriberExt, util::SubscriberInitExt};
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| "smallnext_api=info".into()),
-        )
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let log_filter =
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| "smallnext_api=info".into());
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer().with_filter(log_filter))
+        .with(smallnext_api::error_reports::layer())
         .init();
+    // Sentry must start before the runtime. Dropping the guard sends what is still queued.
+    let error_reports = smallnext_api::error_reports::from_environment();
+    if env::args().nth(1).as_deref() == Some("--test-error-report") {
+        if error_reports.is_none() {
+            return Err("set a valid SENTRY_DSN before the test".into());
+        }
+        tracing::error!("error report test");
+        return Ok(());
+    }
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(serve())
+}
 
+async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let database_url = env::var("DATABASE_URL")?;
     let address: SocketAddr = env::var("API_BIND_ADDRESS")
         .unwrap_or_else(|_| "127.0.0.1:8080".into())
@@ -42,7 +57,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .await
                 .is_err()
             {
-                tracing::warn!("expired AI budget purge failed");
+                tracing::error!("expired AI budget purge failed");
             }
             // 180 days does not need minute precision; the first round and then once an hour.
             if round % 60 == 0
@@ -50,7 +65,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .await
                     .is_err()
             {
-                tracing::warn!("unused anonymous account purge failed");
+                tracing::error!("unused anonymous account purge failed");
             }
             flush(maintenance_rejections.as_ref(), &maintenance_database).await;
         }
@@ -84,7 +99,7 @@ async fn flush(
     if let Some(rejections) = rejections
         && rejections.flush(database).await.is_err()
     {
-        tracing::warn!("AI rejection count flush failed");
+        tracing::error!("AI rejection count flush failed");
     }
 }
 

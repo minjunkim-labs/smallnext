@@ -169,7 +169,8 @@ def apply(args, directory, metadata, tags):
     if (migration_file.is_symlink() or not migration_file.is_file()
             or migration_file.stat().st_mode & 0o077):
         raise ValueError("use a private migration environment file with mode 0600")
-    env = dict(os.environ, SMALLNEXT_API_IMAGE=image, MIGRATION_ENV_FILE=str(migration_file))
+    env = dict(os.environ, SMALLNEXT_API_IMAGE=image, SENTRY_RELEASE=args.source_sha,
+               MIGRATION_ENV_FILE=str(migration_file))
     compose = ["docker", "compose", "--project-name", args.project_name, "--env-file", args.env_file,
                "-f", str(directory / "infra/production/compose.yaml")]
     pointer = directory / "infra/production/.env.image"
@@ -205,7 +206,7 @@ def apply(args, directory, metadata, tags):
     try:
         with tempfile.NamedTemporaryFile(mode="w", dir=pointer.parent, delete=False) as stream:
             temporary = Path(stream.name)
-            stream.write(f"SMALLNEXT_API_IMAGE={image}\n")
+            stream.write(f"SMALLNEXT_API_IMAGE={image}\nSENTRY_RELEASE={args.source_sha}\n")
         os.replace(temporary, pointer)
     finally:
         if temporary and temporary.exists():

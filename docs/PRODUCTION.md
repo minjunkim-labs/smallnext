@@ -117,7 +117,7 @@ python3 scripts/deploy_production.py \
 서버의 기존 환경 파일은 전송하거나 출력하지 않는다.
 묶음의 checksum·metadata와 적재한 이미지의 ID·source label을 대조한다.
 Compose는 지정 이미지를 `--no-build --pull never`로 실행한다.
-배포한 이미지 ID는 비밀 값 없는 `infra/production/.env.image`에 저장한다. 월 삭제도 이 이미지 ID를 사용한다.
+배포한 이미지 ID와 source SHA는 비밀 값 없는 `infra/production/.env.image`에 저장한다. 월 삭제도 이 이미지 ID를 사용한다.
 스크립트가 서버 AI OFF 준비 범위를 벗어난 환경 설정을 거부하면 #242의 활성화 계획을 확인한다. 이 절차에서 설정을 켜지 않는다.
 
 이전 Draft의 `smallnext-api:ci` 태그가 다른 이미지 ID를 가리키면 적재를 보류한다.
@@ -283,6 +283,43 @@ sudo systemctl enable --now smallnext-ai-health.timer
 시험 메시지가 도착하기 전에는 마지막 줄을 실행하지 않는다.
 서버 AI가 OFF이거나 이미지에 `--recent`가 없으면 timer를 켜지 않는다. 이전 이미지로 되돌리면 이 확인은 종료 코드 1로 실패하므로 timer를 멈춘다.
 이 확인은 AI 요청 기록만 본다. 서버 프로세스가 멈췄는지는 `/health`와 `/ready`로 따로 확인한다.
+
+## 서버 오류를 Sentry로 받는다
+
+`SENTRY_DSN`이 있으면 API가 서버 오류를 Sentry로 보낸다. 없거나 비어 있으면 아무것도 보내지 않는다.
+보내는 것은 오류 종류, 코드 위치(파일과 줄), 배포한 source SHA, 환경 이름, 시각이다. SDK가 자기 이름과 버전, 보내지 않고 버린 이벤트 수를 덧붙인다. panic 문구, 로그 문구와 필드, 요청 내용, 계정, IP, 서버 이름, 환경 변수는 보내지 않는다. 문구는 지금처럼 컨테이너 로그에만 남는다. 허용 목록은 `services/api/src/error_reports.rs` 한 곳에 있다. 항목을 늘리는 PR은 되돌리기 어려움이고, 처리방침을 먼저 고친다.
+
+| Sentry의 종류 | 뜻 |
+| --- | --- |
+| `panic` | 코드가 예상하지 못한 상태로 멈췄다. 그 요청이나 작업만 끝나고 서버는 계속 돈다. 1분마다 도는 유지보수 작업에서 났으면 그 뒤의 삭제가 모두 멈춘다. 위치만으로는 요청과 유지보수를 가리지 못할 수 있으므로, 요청 처리 코드라고 확인하지 못하면 API를 다시 시작한다 |
+| `server error` | `tracing::error!`로 남긴 처리 실패다. 만료 기록 삭제, 계정 삭제, 신고 저장, AI 요청의 예약·정산·지표 저장 실패가 여기에 든다. 여러 곳에서 함께 나면 DB부터 본다 |
+
+같은 위치의 오류는 한 시간에 한 번만 보낸다. 서버를 다시 시작하면 다시 센다. 무료 요금제의 월 5,000건을 한 오류가 다 쓰지 않게 하려는 것이다. 따라서 Sentry의 건수는 실제 발생 수가 아니다. 실제 수는 컨테이너 로그에서 센다.
+서버가 시작하지 못하거나 통째로 멈춘 것은 Sentry로 오지 않는다. 밖에서 `/ready`를 보는 감시로 확인한다.
+
+처음 켜는 순서다. 1~3은 배포 전에 해도 된다.
+
+1. Sentry의 `minjunkim-labs` 조직(미국 리전, 2026-12-27 확인)에 프로젝트를 만든다. 플랫폼은 Rust, 이름은 `smallnext-api`다. 다른 리전의 조직을 쓰면 처리방침의 저장 국가를 먼저 고친다.
+2. 프로젝트의 Security & Privacy에서 `Prevent Storing of IP Addresses`를 켠다. 서버의 IP도 저장하지 않게 한다.
+3. Alerts에서 새 이슈와 다시 나타난 이슈를 메일로 받는 알림을 만든다.
+4. Sentry가 적힌 처리방침이 `/privacy/`에 공개됐는지, 조직이 체험 기간이 아니라 무료(Developer) 요금제인지 확인한다. 체험 중에 받은 오류는 30일이 아니라 90일 보관된다.
+5. Client Keys에서 DSN을 복사해 서버의 `infra/production/.env.production`에 `SENTRY_DSN=`으로 넣는다. DSN은 비밀값은 아니지만 아는 사람은 이벤트를 보낼 수 있으므로 공개하지 않는다. `SENTRY_AUTH_TOKEN`은 쓰지 않는다.
+6. 서버의 `/opt/smallnext`에서 시험 오류를 보낸다. Sentry에 `server error: src/main.rs:<줄>`이 source SHA와 함께 보이고 메일이 오면 된다. 설정이 없거나 틀리면 명령이 실패한다. 명령의 성공은 전송을 시도했다는 뜻이고 도착은 Sentry에서 확인한다. 메일이 오지 않아 다시 시험할 때는 먼저 Sentry에서 그 이슈를 Resolve한다. 같은 이슈로 합쳐지면 알림이 오지 않을 수 있다.
+
+```sh
+docker compose --env-file infra/production/.env.production --env-file infra/production/.env.image \
+  -f infra/production/compose.yaml run --rm --no-deps --pull never -T api smallnext-api --test-error-report
+```
+
+7. 실행 중인 API에 설정을 넣는다.
+
+```sh
+docker compose --env-file infra/production/.env.production --env-file infra/production/.env.image \
+  -f infra/production/compose.yaml up -d --no-build --pull never api
+```
+
+끄려면 `SENTRY_DSN`을 비우고 7번을 다시 실행한다. 이미 보낸 기록은 Sentry에 30일 남는다. 유료 요금제로 바꾸면 보관 기간이 90일이 되므로 처리방침을 먼저 고친다.
+보관 기간은 [Sentry 문서](https://docs.sentry.io/security-legal-pii/security/data-retention-periods/)에서 2026-12-27에 확인했다.
 
 ## 제안 신고를 읽는다
 
@@ -466,7 +503,7 @@ docker compose --env-file infra/production/.env.production --env-file infra/prod
 | 그 이전 이미지 | DB에 0008 이상이 적용됐으면 migrate가 실패한다. 배포 스크립트는 컨테이너를 바꾸기 전에 멈추고 실행 중인 이미지를 유지한다. 이 스크립트로는 되돌릴 수 없으므로 고친 새 이미지를 배포한다 |
 
 0009를 포함하지 않은 이미지는 제안 신고를 지우거나 출력하지 못한다. 0010을 포함하지 않은 이미지는 오래 쓰지 않은 익명 계정을 지우지 못한다. 이런 이미지로 되돌린 동안에는 매월 한 번 0010을 포함한 이미지로 지운다.
-0010을 포함한 이미지는 시작하기 전에 0010을 적용해야 한다. 배포 스크립트는 migrate를 먼저 실행한다. 적용하지 않으면 API는 시작하지만 익명 계정을 지우지 못하고 1시간마다 경고 로그를 남긴다. `purge-ai-budget`은 다른 기록을 지운 뒤 실패로 끝난다.
+0010을 포함한 이미지는 시작하기 전에 0010을 적용해야 한다. 배포 스크립트는 migrate를 먼저 실행한다. 적용하지 않으면 API는 시작하지만 익명 계정을 지우지 못하고 1시간마다 오류 로그를 남긴다. `purge-ai-budget`은 다른 기록을 지운 뒤 실패로 끝난다.
 0010을 적용하고 새 이미지를 시작하면 이미 180일이 지난 익명 계정을 바로 지운다. 이미지를 되돌려도 지운 계정은 돌아오지 않는다.
 
 ```sh

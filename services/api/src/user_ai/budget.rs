@@ -110,7 +110,7 @@ async fn charge_reservation(
     .execute(pool)
     .await;
     if recorded.is_err() {
-        tracing::warn!("AI request limit count failed");
+        tracing::error!("AI request limit count failed");
     }
     tracing::warn!("AI request rejected: user daily limit");
     Err(Rejection::UserDailyLimit)

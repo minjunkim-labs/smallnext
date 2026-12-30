@@ -4,6 +4,7 @@ use sqlx::PgPool;
 use utoipa::{OpenApi, ToSchema};
 
 pub mod development_ai;
+pub mod error_reports;
 pub mod suggestion;
 mod timing;
 mod transport;

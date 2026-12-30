@@ -26,6 +26,9 @@ services:
       AI_USER_DAILY_REQUESTS:
       AI_PUBLIC_ACCESS:
       AI_USAGE_HASH_KEY:
+      SENTRY_DSN:
+      # deploy_production.py writes the source SHA to .env.image.
+      SENTRY_RELEASE:
     # Rejected-request logs are unauthenticated input; cap their disk use.
     logging:
       driver: json-file

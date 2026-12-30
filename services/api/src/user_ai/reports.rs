@@ -145,7 +145,7 @@ pub(crate) async fn report_suggestion(
         Err(_) => {
             // Database errors can quote the row.
             server.reports.give_back(&uid, day);
-            tracing::warn!("suggestion report was not stored");
+            tracing::error!("suggestion report was not stored");
             StatusCode::SERVICE_UNAVAILABLE
         }
     }
