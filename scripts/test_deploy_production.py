@@ -41,6 +41,14 @@ def bundle(directory):
 
 
 class DeployTests(unittest.TestCase):
+    def setUp(self):
+        # The script refuses these shell variables, so a developer's shell must not decide the results.
+        clean = {name: value for name, value in deploy.os.environ.items()
+                 if name not in ("USER_SERVER_AI", "AI_PUBLIC_ACCESS")}
+        environment = patch.dict(deploy.os.environ, clean, clear=True)
+        environment.start()
+        self.addCleanup(environment.stop)
+
     def test_staged_backup_tool_has_its_imports_and_restore_schema(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
@@ -61,7 +69,7 @@ class DeployTests(unittest.TestCase):
                                   source_sha=SOURCE, deploy_dir=str(directory), env_file=str(directory / "private.env"),
                                   project_name="local-check", compose_override=None, ssh_host=None,
                                   migration_env_file=str(directory / "migration.env"),
-                                  url="http://127.0.0.1:8080", server_ai="off")
+                                  url="http://127.0.0.1:8080", server_ai="off", new_api_may_run=False)
 
     def prepared(self, directory):
         (directory / "bundle").mkdir()
@@ -168,7 +176,9 @@ class DeployTests(unittest.TestCase):
                 except (RuntimeError, ValueError) as caught:
                     error = caught
             self.assertNotIn("synthetic-secret", output.getvalue())
-            return error, [call.args[0] for call in docker.call_args_list], output.getvalue()
+            commands = [call.args[0] for call in docker.call_args_list]
+            self.assertEqual(args.new_api_may_run, any("up" in command for command in commands))
+            return error, commands, output.getvalue()
 
     def assert_running_api_untouched(self, commands):
         self.assertFalse(any("migrate" in command or "up" in command for command in commands))
@@ -182,6 +192,32 @@ class DeployTests(unittest.TestCase):
                 self.assertEqual(output, f"The environment file does not match --server-ai {mode}\n")
                 self.assertFalse(any("load" in command for command in commands))
                 self.assert_running_api_untouched(commands)
+
+    def test_shell_variables_cannot_replace_the_mode_of_the_environment_file(self):
+        for name in ("USER_SERVER_AI", "AI_PUBLIC_ACCESS"):
+            with self.subTest(name=name), patch.dict(deploy.os.environ, {name: "0"}):
+                error, commands, output = self.ai_deploy("allowlist", self.ON)
+                self.assertIsInstance(error, ValueError)
+                self.assertIn(name, output)
+                self.assertEqual(commands, [])
+
+    def test_a_failure_after_the_start_says_that_server_ai_can_be_on(self):
+        def fail(started):
+            def run(args):
+                args.new_api_may_run = started or args.new_api_may_run
+                raise RuntimeError("deployed API status check failed")
+            return run
+
+        for mode, started, warned in (("off", True, False), ("allowlist", False, False),
+                                      ("allowlist", True, True), ("public", True, True)):
+            argv = ["deploy_production.py", "--target", "local", "--bundle", "b", "--version", VERSION,
+                    "--source-sha", SOURCE, "--deploy-dir", "/d", "--env-file", "/e", "--migration-env-file", "/m",
+                    "--url", "http://127.0.0.1:8080", "--server-ai", mode]
+            with self.subTest(mode=mode, started=started), patch.object(sys, "argv", argv), \
+                 patch.object(deploy, "deploy", side_effect=fail(started)), \
+                 patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                self.assertEqual(deploy.main(), 1)
+                self.assertEqual("server AI ON" in stderr.getvalue(), warned)
 
     def test_settings_the_api_refuses_stop_before_the_running_api_is_replaced(self):
         environment = {**self.ON, "AI_USAGE_HASH_KEY": "", "AI_BUDGET_MICRO_USD": None}
@@ -225,6 +261,7 @@ class DeployTests(unittest.TestCase):
                 deploy.deploy(args)
             remote = ssh.call_args.args[1]
             self.assertEqual(remote[remote.index("--server-ai") + 1], "allowlist")
+            self.assertTrue(args.new_api_may_run)
 
     def test_server_ai_deployment_fails_unless_every_ai_route_refuses_an_anonymous_request(self):
         error, _, output = self.ai_deploy("allowlist", self.ON, statuses=[200, 200, 200, 401, 401, 401])
