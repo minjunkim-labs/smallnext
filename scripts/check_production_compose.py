@@ -89,14 +89,12 @@ def deploy_fixture(image, project, temporary, override, empty_env, address, env,
               "--deploy-dir", str(deployed), "--project-name", project,
               "--migration-env-file", env["MIGRATION_ENV_FILE"],
               "--compose-override", str(override), "--url", "http://" + address.replace("127.0.0.1", "localhost")]
-    # The deployment refuses a shell value for anything the environment file must set.
+    # Every deployment below must use the environment file, not these values of the shell.
     required = {name: env[name] for name in ("DATABASE_URL", "API_DOMAIN")}
-    shell = {name: value for name, value in env.items() if name not in required}
+    shell = dict(env, DATABASE_URL="postgres://shell.invalid/shell", API_DOMAIN="shell.invalid", USER_SERVER_AI="1",
+                 AI_USAGE_HASH_KEY="shell")
     off_env = temporary / "ai-off.env"
     off_env.write_text("".join(f"{key}={value}\n" for key, value in required.items()))
-    result = run(deploy + ["--env-file", str(off_env)], env, check=False)
-    if not result.returncode or "Unset these shell variables" not in result.stderr:
-        raise RuntimeError("deployment accepted shell variables over the environment file")
     result = run(deploy + ["--env-file", str(off_env)], shell)
     print(result.stdout.strip())
     pointer = deployed / "infra/production/.env.image"

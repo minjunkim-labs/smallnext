@@ -45,8 +45,6 @@ SNAPSHOT = (
 )
 # OFF has no AI routes. ON must refuse a request without an identity before anything else runs.
 AI_ROUTE_STATUS = {"off": 404, "allowlist": 401, "public": 401}
-# This script sets these for compose itself.
-SCRIPT_SETTINGS = {"SMALLNEXT_API_IMAGE", "SENTRY_RELEASE", "MIGRATION_ENV_FILE"}
 
 
 def command(args, *, env=None, input_stream=None, check=True):
@@ -134,20 +132,10 @@ def response_status(url, method):
         return error.code
 
 
-def environment_file_settings():
-    """Names that compose.yaml takes from the environment file: bare keys and ${NAME}."""
-    text = (ROOT / "infra/production/compose.yaml").read_text(encoding="utf-8")
-    bare = re.findall(r"^ +([A-Z][A-Z0-9_]*):$", text, re.MULTILINE)
-    return {*bare, *re.findall(r"\$\{([A-Z][A-Z0-9_]*)", text)} - SCRIPT_SETTINGS
-
-
-def check_shell():
-    # Compose prefers shell variables, so these would silently replace the environment file.
-    found = sorted(name for name in environment_file_settings() if name in os.environ)
-    if found:
-        # Names only; the values are private.
-        print("Unset these shell variables and set them in the environment file only: " + ", ".join(found), file=sys.stderr)
-        raise ValueError("shell variables override the environment file")
+def compose_environment(**settings):
+    """What docker needs from the shell, and nothing else: compose prefers shell variables to the environment file."""
+    return {name: value for name, value in os.environ.items()
+            if name in ("PATH", "HOME", "XDG_RUNTIME_DIR") or name.startswith("DOCKER_")} | settings
 
 
 def check_ai_mode(mode, environment):
@@ -183,14 +171,13 @@ def check_ai_settings(compose, env, environment):
 
 
 def apply(args, directory, metadata, tags):
-    check_shell()
     image = "smallnext-api:release-" + metadata["image_id"].removeprefix("sha256:")
     migration_file = Path(args.migration_env_file)
     if (migration_file.is_symlink() or not migration_file.is_file()
             or migration_file.stat().st_mode & 0o077):
         raise ValueError("use a private migration environment file with mode 0600")
-    env = dict(os.environ, SMALLNEXT_API_IMAGE=image, SENTRY_RELEASE=args.source_sha,
-               MIGRATION_ENV_FILE=str(migration_file))
+    env = compose_environment(SMALLNEXT_API_IMAGE=image, SENTRY_RELEASE=args.source_sha,
+                              MIGRATION_ENV_FILE=str(migration_file))
     compose = ["docker", "compose", "--project-name", args.project_name, "--env-file", args.env_file,
                "-f", str(directory / "infra/production/compose.yaml")]
     pointer = directory / "infra/production/.env.image"

@@ -42,14 +42,6 @@ def bundle(directory):
 
 
 class DeployTests(unittest.TestCase):
-    def setUp(self):
-        # The script refuses these shell variables, so a developer's shell must not decide the results.
-        refused = deploy.environment_file_settings()
-        clean = {name: value for name, value in deploy.os.environ.items() if name not in refused}
-        environment = patch.dict(deploy.os.environ, clean, clear=True)
-        environment.start()
-        self.addCleanup(environment.stop)
-
     def test_staged_backup_tool_has_its_imports_and_restore_schema(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
@@ -194,19 +186,26 @@ class DeployTests(unittest.TestCase):
                 self.assertFalse(any("load" in command for command in commands))
                 self.assert_running_api_untouched(commands)
 
-    def test_shell_variables_cannot_replace_the_environment_file(self):
-        for name in ("USER_SERVER_AI", "AI_PUBLIC_ACCESS", "AI_ALLOWED_SUPABASE_UIDS", "AI_BUDGET_MICRO_USD",
-                     "SENTRY_DSN", "DATABASE_URL", "API_DOMAIN"):
-            with self.subTest(name=name), patch.dict(deploy.os.environ, {name: "synthetic-secret"}):
-                error, commands, output = self.ai_deploy("allowlist", self.ON)
-                self.assertIsInstance(error, ValueError)
-                self.assertIn(name, output)
-                self.assertNotIn("synthetic-secret", output)
-                self.assertEqual(commands, [])
-        # compose.yaml fixes RUST_LOG, and the script replaces the other two, so a shell value changes nothing.
-        shell = {"RUST_LOG": "debug", "SMALLNEXT_API_IMAGE": "other", "SENTRY_RELEASE": "other"}
-        with patch.dict(deploy.os.environ, shell):
-            self.assertIsNone(self.ai_deploy("allowlist", self.ON, statuses=(200, 200, 200, 401, 401, 401))[0])
+    def test_compose_never_receives_the_settings_of_the_shell(self):
+        shell = {"DATABASE_URL": "shell", "USER_SERVER_AI": "1", "AI_BUDGET_MICRO_USD": "1", "SMALLNEXT_API_IMAGE": "shell",
+                 "COMPOSE_FILE": "shell", "PART_OF_A_PASSWORD": "shell", "DOCKER_HOST": "unix:///docker.sock",
+                 "PATH": "/bin", "HOME": "/home/operator"}
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            metadata = self.prepared(directory)
+            with patch.dict(deploy.os.environ, shell, clear=True), \
+                 patch.object(deploy, "command", side_effect=self.runner(metadata)) as run, \
+                 patch.object(deploy, "response_status", side_effect=[200, 200, 200, 404, 404, 404]), \
+                 patch("sys.stdout", new_callable=io.StringIO):
+                deploy.apply(self.args(directory), directory, metadata, ["smallnext-api:fixture"])
+        compose = [call for call in run.call_args_list if call.args[0][:2] == ["docker", "compose"]]
+        self.assertTrue(compose)
+        for call in compose:
+            environment = call.kwargs["env"]
+            self.assertEqual(environment.keys() - {"USER_SERVER_AI"},
+                             {"PATH", "HOME", "DOCKER_HOST", "SMALLNEXT_API_IMAGE", "SENTRY_RELEASE", "MIGRATION_ENV_FILE"})
+            self.assertNotIn("shell", environment.values())
+            self.assertIn(environment.get("USER_SERVER_AI"), (None, "0"))
 
     def test_a_failure_after_the_start_says_that_server_ai_can_be_on(self):
         def fail(started):

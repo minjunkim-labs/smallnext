@@ -460,7 +460,7 @@ docker compose --env-file infra/production/.env.production --env-file infra/prod
 ## 서버 AI를 켠다
 
 [#242](https://github.com/minjunkim-labs/smallnext/issues/242)의 유료 실행을 승인한 뒤에 따른다. 1~6단계를 마친 서버에서 두 번에 나누어 켠다.
-환경 파일과 배포 명령의 `--server-ai`가 같은 상태를 가리켜야 한다. 다르면 스크립트는 실행 중인 API를 건드리지 않고 멈춘다. Compose는 환경 파일보다 셸 변수를 먼저 쓴다. 그래서 `DATABASE_URL`이나 `AI_BUDGET_MICRO_USD`처럼 환경 파일에서 읽어야 할 값이 서버의 셸에도 있으면, 모드와 관계없이 그 이름을 출력하고 멈춘다.
+환경 파일과 배포 명령의 `--server-ai`가 같은 상태를 가리켜야 한다. 다르면 스크립트는 실행 중인 API를 건드리지 않고 멈춘다. Compose는 환경 파일보다 셸 변수를 먼저 쓰므로, 스크립트는 `PATH`·`HOME`과 Docker 연결 변수 말고는 서버의 셸 변수를 Compose에 넘기지 않는다.
 
 | `--server-ai` | 환경 파일 | 쓸 수 있는 사람 |
 | --- | --- | --- |
@@ -482,13 +482,12 @@ SSH로 배포하면 이 출력이 보이지 않는다. 까닭을 보려면 서�
 
 새 API를 시작한 뒤에 배포가 실패하면 AI를 켠 API가 남을 수 있다. 스크립트가 `The new API may be running with server AI ON`을 출력하면 원인을 찾기 전에 먼저 끈다. AI를 켜는 배포에서 `Deployment failed`만 나오면 새 API를 시작하기 전에 멈춘 것이라, 이 배포 때문에 켜진 것은 없다.
 AI를 끄려던 `off` 배포가 실패하면 전에 켠 API가 그대로 남았을 수 있다. 이때도 아래 명령으로 끈다.
-직접 실행하는 `docker compose` 명령은 셸 변수를 검사하지 않는다. 스크립트가 셸 변수 이름을 출력하고 멈췄으면 그 이름을 `unset`한 뒤에 실행한다.
 스크립트를 직접 중단했거나 SSH 배포가 실패했으면 어느 단계였는지 알 수 없다. 서버에서 배포 스크립트가 아직 돌고 있지 않은지 먼저 보고, `docker ps`로 API 컨테이너를 언제 만들었는지 확인해 정한다.
 
-끄려면 환경 파일에 `USER_SERVER_AI=0`을 적고 서버의 `/opt/smallnext`에서 API만 다시 만든다.
+끄려면 환경 파일에 `USER_SERVER_AI=0`을 적고 서버의 `/opt/smallnext`에서 API만 다시 만든다. `env -i`는 셸에 남은 값이 환경 파일을 바꾸지 못하게 한다.
 
 ```sh
-USER_SERVER_AI=0 docker compose --env-file infra/production/.env.production --env-file infra/production/.env.image \
+env -i PATH="$PATH" HOME="$HOME" USER_SERVER_AI=0 docker compose --env-file infra/production/.env.production --env-file infra/production/.env.image \
   -f infra/production/compose.yaml up -d --no-build --pull never api
 ```
 
