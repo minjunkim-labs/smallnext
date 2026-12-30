@@ -11,6 +11,9 @@ import java.io.StringReader
 
 /** Android 플래그만 담는다. iOS 플래그(`ios_core_flow`, `user_server_ai` 등)는 읽지 않는다. */
 data class FeatureFlags(val coreFlow: Boolean, val serverAI: Boolean, val crashReporting: Boolean) {
+    /** 오류 기록을 끄는 자리(`AI와 내 정보`)는 핵심 흐름과 서버 AI를 켠 앱에만 있다. 끌 수 없는 앱에서는 묻지도 보내지도 않는다. */
+    val usesCrashReports get() = crashReporting && coreFlow && serverAI
+
     companion object {
         const val CORE_FLOW = "android_core_flow"
         const val SERVER_AI = "android_server_ai"

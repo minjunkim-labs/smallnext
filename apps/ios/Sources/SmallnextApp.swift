@@ -4,12 +4,11 @@ import SmallnextCore
 
 @main
 struct SmallnextApp: App {
-    init() { CrashReporting.start() }
-
     @State private var database: AppDatabase?
     @State private var flow: ProgressFlow?
     @State private var account: AnonymousAccount?
     @State private var reports: SuggestionReports?
+    @State private var crashReports = CrashReporting.reports()
     @State private var storageFailed = false
     @State private var captcha = TurnstileChallenge.shared
     private let logger = Logger(subsystem: "dev.smallnext.app", category: "storage")
@@ -22,6 +21,7 @@ struct SmallnextApp: App {
                     CoreFlowView(flow: flow, account: account)
                         .fireflyNight()
                         .environment(reports)
+                        .environment(crashReports)
                 } else {
                     ContentView(storageFailed: storageFailed)
                 }
@@ -33,6 +33,7 @@ struct SmallnextApp: App {
             })) { request in
                 TurnstileSheet(request: request, challenge: captcha)
             }
+            .crashReportPrompt(crashReports)
             .task {
                 guard database == nil, !storageFailed else { return }
                 do {

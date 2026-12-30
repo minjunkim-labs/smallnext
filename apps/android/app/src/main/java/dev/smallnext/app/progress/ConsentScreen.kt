@@ -269,6 +269,7 @@ internal fun AIInfoSection(
                 onClick = withdraw,
             )
         }
+        CrashReportSetting(enabled = !deleting)
         if (hasLocalData || hasAccount) {
             DestructiveButton(
                 if (hasAccount) R.string.delete_account_data else R.string.delete_device_data,

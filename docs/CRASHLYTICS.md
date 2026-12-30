@@ -1,4 +1,40 @@
-# Crashlytics 개발 검증
+# Crashlytics
+
+## 언제 보내나
+
+두 앱의 규칙은 같습니다. 플래그는 `ios_crash_reporting`과 `android_crash_reporting`이고 기본값은 ON입니다.
+이 플래그와 함께 핵심 흐름(`ios_core_flow`, `android_core_flow`)과 서버 AI(`user_server_ai`, `android_server_ai`)도 ON이고, Firebase 설정이 올바른 빌드에서만 동작합니다.
+끄는 자리인 `AI와 내 정보`가 그 앱에만 있기 때문입니다. 그 밖에는 묻지 않고 Firebase도 시작하지 않습니다.
+
+| 사용자의 선택 | 앱을 열 때 | 앱이 꺼지면 |
+| --- | --- | --- |
+| 아직 고르지 않음 | SDK를 시작하고 남은 기록이 있는지만 확인한다. 있으면 `오류 기록을 보낼까요?`를 묻는다 | 기록을 기기에만 둔다 |
+| 보내기 | 남은 기록을 묻지 않고 보낸다 | 기록을 기기에 두고 다음에 열 때 보낸다 |
+| 보내지 않기 | Firebase를 시작하지 않는다 | 기록하지 않는다. 고른 그 실행에서 꺼지면 기기에만 남고 보내지 않는다 |
+
+- 앱이 꺼진 적이 없으면 묻지 않습니다. 필수가 아닌 동의를 미리 묻지 않기 위해서입니다.
+- 고른 것은 `목표` 시트의 `AI와 내 정보`에서 바꿉니다. 켜도 그전에 남은 기록은 보내지 않고 지웁니다.
+- SDK가 이미 보내기 시작한 기록은 끄더라도 취소하지 못합니다. 오프라인이면 나중에 연결됐을 때 전송될 수 있습니다.
+- 사용자가 앱을 다시 열어야 기록이 도착합니다. 열자마자 꺼지는 문제는 물어볼 틈이 없어, 이미 `보내기`를 고른 기기에서만 올 수 있습니다.
+- Android의 멈춤(ANR)은 SDK가 서버 설정을 한 번 받은 뒤부터 기록합니다. 처음 보내기 전의 멈춤은 남지 않습니다. iOS의 멈춤은 수집하지 않습니다.
+- 선택은 iOS `UserDefaults`, Android는 백업에서 빠지는 동의 설정 파일의 `crash_report_consent`에 둡니다. 그래서 iOS는 백업을 새 기기에 복원하면 선택도 따라가고, Android는 새 기기에서 다시 고릅니다.
+
+보내는 항목을 바꾸면 [처리방침](../infra/production/site/privacy/index.html)과 [화면 문구](DESIGN.md#문구)를 함께 고칩니다.
+
+## 테스터에게 배포하기 전
+
+사람이 확인합니다. 하나라도 빠지면 오류가 나도 알 수 없거나 읽을 수 없습니다.
+
+1. 이 변경을 담은 처리방침을 먼저 공개합니다. 앱보다 늦으면 안내와 실제 전송이 어긋납니다.
+2. 출시 빌드에 핵심 흐름과 서버 AI 플래그가 기본 ON인지 보고, Firebase 공개 설정 네 항목을 넣습니다. 하나라도 빠지면 수집이 조용히 꺼집니다. 합성 크래시는 Debug에서만 되므로 이 누락을 잡지 못합니다. 출시 빌드의 `AI와 내 정보`에 `오류 기록 보내기 켜기`가 보이는지 확인합니다.
+3. iOS는 `SMALLNEXT_UPLOAD_CRASHLYTICS_SYMBOLS=YES`로 Archive해 dSYM을 올립니다. Android는 그 빌드의 `mapping.txt`를 보관합니다([설정과 빌드](#설정과-빌드)).
+4. Firebase 콘솔의 알림 설정에서 새 치명적 문제와 ANR의 이메일 알림을 켭니다. 기본값은 꺼짐입니다.
+5. 두 플랫폼에서 아래 합성 크래시를 보내 콘솔 수신과 이메일을 확인합니다. Android 수신 확인은 [#362](https://github.com/minjunkim-labs/smallnext/issues/362)에 기록합니다.
+6. App Store Connect의 앱 개인정보와 Play Console의 데이터 보안 양식에 크래시 기록 수집을 적습니다.
+
+되돌리려면 두 플래그를 `false`로 바꾼 빌드를 다시 배포합니다. 이미 설치한 앱은 새 빌드를 받을 때까지 그대로이고, 사용자는 앱에서 바로 끌 수 있습니다.
+
+## 개발 검증
 
 iOS의 범위와 완료 조건은 [#80](https://github.com/minjunkim-labs/smallnext/issues/80)에서 관리합니다.
 검사 결과와 남은 콘솔 확인도 해당 Issue에 기록합니다.
@@ -7,7 +43,7 @@ Android는 [Android](#android) 절을 따릅니다.
 ## 실행과 전송
 
 `ios_crash_reporting`의 기본값은 [등록 파일](../config/feature-flags.json)에서 확인합니다.
-현재 기본값은 OFF입니다. Debug 실행 인자로만 로컬 ON을 허용합니다.
+현재 기본값은 ON입니다. Debug에서는 실행 인자로 끄거나 켤 수 있습니다.
 Release에서는 실행 인자로 플래그를 바꾸거나 합성 크래시를 발생시킬 수 없습니다.
 
 OFF에서는 기본 FirebaseApp을 초기화하지 않습니다.
@@ -18,12 +54,11 @@ Google Analytics와 breadcrumb 수집은 연결하지 않습니다.
 Crashlytics는 SDK의 기기·앱·스택 정보를 수집합니다.
 
 Debug·Release의 `FirebaseCrashlyticsCollectionEnabled`와 `FirebaseDataCollectionDefaultEnabled`는 false입니다.
-ON 실행은 자동 수집을 켜지 않고 `sendUnsentReports()`로 저장된 보고서만 보냅니다.
-`setCrashlyticsCollectionEnabled(true)`는 다음 실행에도 남으므로 사용하지 않습니다.
-이 경로는 개발 검증용입니다. 출시 수집·동의 정책은 별도로 결정합니다.
+자동 수집은 켜지 않습니다. 사용자가 보내기로 고른 실행에서만 `sendUnsentReports()`로 저장된 보고서를 보냅니다.
+`setCrashlyticsCollectionEnabled(true)`는 사용자가 끈 다음 실행에도 남으므로 사용하지 않습니다.
 
 Firebase 공개 클라이언트 설정은 [SERVER_AI](SERVER_AI.md#ios-연결)와 같은 네 항목을 사용합니다.
-API 서버 주소와 AI 플래그는 필요하지 않습니다.
+API 서버 주소는 필요하지 않습니다. 핵심 흐름과 서버 AI 플래그는 켜야 합니다.
 설정이 누락되거나 형식이 잘못되면 Firebase를 초기화하거나 보고서를 보내지 않습니다.
 유효한 형식의 앱 ID·키가 실제 프로젝트와 일치하는지는 콘솔에서 확인합니다.
 
@@ -61,17 +96,17 @@ SDK를 연결한 Debug 앱을 설치한 뒤 실행합니다.
 
 1. `xcrun simctl launch <UDID> dev.smallnext.app -ios_crash_reporting NO`로 OFF 실행을 확인합니다.
 2. 아래 명령으로 ON 앱을 실행합니다. 앱은 3초 뒤 고정 메시지로 크래시를 발생시킵니다.
-3. 합성 크래시 인자 없이 아래 재실행 명령을 실행합니다. 저장된 보고서를 보냅니다.
+3. 합성 크래시 인자 없이 아래 재실행 명령을 실행합니다. `오류 기록을 보낼까요?`에서 `보내기`를 고릅니다. 이미 골랐다면 묻지 않고 바로 보냅니다.
 4. Firebase 콘솔의 iOS 앱에서 테스트 크래시와 앱 프레임 심볼화를 확인합니다.
 5. 앱을 종료한 뒤 OFF 명령으로 재실행합니다.
 
 ```sh
 # 합성 크래시. 실제 목표나 답변은 사용하지 않습니다.
 xcrun simctl launch --terminate-running-process <UDID> dev.smallnext.app \
-  -ios_crash_reporting YES -crashlytics_test_crash YES -FIRDebugEnabled
-# 재실행하여 전송합니다. 크래시 인자를 제거합니다.
+  -ios_core_flow YES -user_server_ai YES -ios_crash_reporting YES -crashlytics_test_crash YES -FIRDebugEnabled
+# 재실행하여 보내기를 고릅니다. 크래시 인자를 제거합니다.
 xcrun simctl launch <UDID> dev.smallnext.app \
-  -ios_crash_reporting YES -FIRDebugEnabled
+  -ios_core_flow YES -user_server_ai YES -ios_crash_reporting YES -FIRDebugEnabled
 # OFF 복귀
 xcrun simctl launch --terminate-running-process <UDID> dev.smallnext.app \
   -ios_crash_reporting NO
@@ -90,18 +125,18 @@ SDK 전송 로그, 심볼 업로드, 콘솔 수신, 앱 프레임 심볼화는 �
 
 ### 실행과 전송
 
-`android_crash_reporting`의 기본값은 OFF입니다. Debug 빌드에서만 실행 인텐트 extra로 로컬 ON을 지정합니다.
+`android_crash_reporting`의 기본값은 ON입니다. Debug 빌드에서만 실행 인텐트 extra로 끄거나 켭니다.
 Release는 extra를 열지 않으므로 플래그를 바꾸거나 합성 크래시를 발생시킬 수 없습니다.
-진행 흐름 플래그(`android_core_flow`)와 독립입니다.
+진행 흐름(`android_core_flow`)과 서버 AI(`android_server_ai`)도 켜야 동작합니다.
 
 매니페스트에서 `FirebaseInitProvider`를 제거합니다. 앱 시작 때 Firebase가 자동으로 초기화되지 않습니다.
 `firebase_crashlytics_collection_enabled`와 `firebase_data_collection_default_enabled`는 false입니다.
 OFF에서는 FirebaseApp을 초기화하지 않습니다.
-ON에서는 `MainActivity`가 시작될 때 수동 `FirebaseOptions`로 기본 FirebaseApp과 Crashlytics를 시작합니다.
+ON이고 사용자가 끄지 않았으면 `MainActivity`가 시작될 때 수동 `FirebaseOptions`로 기본 FirebaseApp과 Crashlytics를 시작합니다.
 그 전, 곧 `Application` 시작 중의 크래시는 기록되지 않습니다.
 한 번 시작한 Crashlytics는 프로세스가 끝날 때까지 남습니다. 같은 프로세스에서 extra 없이 화면을 다시 열어도 크래시를 기록하므로, 검증은 `am start -S`로 프로세스를 새로 시작합니다.
-iOS와 같이 `setCrashlyticsCollectionEnabled(false)` 뒤 `sendUnsentReports()`로 저장된 보고서만 보냅니다.
-`true`는 다음 OFF 실행에도 남으므로 사용하지 않습니다.
+iOS와 같이 `setCrashlyticsCollectionEnabled(false)`를 유지하고, 사용자가 보내기로 고른 실행에서만 `sendUnsentReports()`로 저장된 보고서를 보냅니다.
+`true`는 사용자가 끈 다음 실행에도 남으므로 사용하지 않습니다.
 Analytics와 Firebase Auth는 연결하지 않습니다. 목표, 답변, AI 원문, 토큰, UID를 custom log, custom key, user ID로 보내지 않습니다.
 
 ### 설정과 빌드
@@ -131,14 +166,15 @@ Release는 R8로 난독화하므로 Crashlytics의 Release 스택은 난독화�
 ./gradlew installDebug   # ~/.gradle/gradle.properties의 SMALLNEXT_FIREBASE_* 사용
 adb shell setprop log.tag.FirebaseCrashlytics DEBUG
 # 1. OFF 확인. Firebase·Crashlytics 로그가 없어야 합니다.
-adb shell am start -S -n dev.smallnext.app/.MainActivity
+adb shell am start -S -n dev.smallnext.app/.MainActivity --ez android_crash_reporting false
 # 2. 합성 크래시. 3초 뒤 고정 메시지로 종료합니다.
 adb shell am start -S -n dev.smallnext.app/.MainActivity \
-  --ez android_crash_reporting true --ez crashlytics_test_crash true
-# 3. 크래시 extra 없이 재실행해 저장된 보고서를 보냅니다.
-adb shell am start -S -n dev.smallnext.app/.MainActivity --ez android_crash_reporting true
-# 4. OFF 복귀
-adb shell am start -S -n dev.smallnext.app/.MainActivity
+  --ez android_core_flow true --ez android_server_ai true --ez android_crash_reporting true --ez crashlytics_test_crash true
+# 3. 크래시 extra 없이 재실행해 「오류 기록을 보낼까요?」에서 「보내기」를 고릅니다.
+adb shell am start -S -n dev.smallnext.app/.MainActivity \
+  --ez android_core_flow true --ez android_server_ai true --ez android_crash_reporting true
+# 4. OFF 실행
+adb shell am start -S -n dev.smallnext.app/.MainActivity --ez android_crash_reporting false
 adb logcat -s FirebaseCrashlytics AndroidRuntime
 ```
 

@@ -1,6 +1,7 @@
 package dev.smallnext.app
 
 import android.app.Application
+import android.content.Intent
 import dev.smallnext.app.auth.KeystoreSessionStore
 import dev.smallnext.app.auth.SupabaseAnonymousIdentity
 import dev.smallnext.app.auth.TurnstileChallenge
@@ -43,6 +44,14 @@ class SmallnextApplication : Application() {
     @Volatile
     var reports: SuggestionReports? = null
         private set
+
+    private var openedCrashReports: CrashReports? = null
+
+    /** 오류 기록의 선택과 SDK는 앱 수명에 묶는다. 화면을 다시 만들어도 SDK를 다시 시작하거나 다시 묻지 않는다. 메인 스레드에서만 부른다. */
+    fun crashReports(flags: FeatureFlags, launch: Intent?): CrashReports? {
+        if (!flags.usesCrashReports) return null
+        return openedCrashReports ?: CrashReporting.reports(this, true, launch).also { openedCrashReports = it }
+    }
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 

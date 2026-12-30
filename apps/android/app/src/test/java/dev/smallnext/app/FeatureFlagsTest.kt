@@ -70,6 +70,14 @@ class FeatureFlagsTest {
     }
 
     @Test
+    fun crashReportsNeedTheScreenThatTurnsThemOff() {
+        assertTrue(FeatureFlags(coreFlow = true, serverAI = true, crashReporting = true).usesCrashReports)
+        assertFalse(FeatureFlags(coreFlow = false, serverAI = true, crashReporting = true).usesCrashReports)
+        assertFalse(FeatureFlags(coreFlow = true, serverAI = false, crashReporting = true).usesCrashReports)
+        assertFalse(FeatureFlags(coreFlow = true, serverAI = true, crashReporting = false).usesCrashReports)
+    }
+
+    @Test
     fun onlyDebugAppliesLaunchOverrides() {
         val registry = """{"version":1,"flags":[{"key":"$key","default":false},{"key":"${FeatureFlags.SERVER_AI}","default":true}]}"""
         val overrides = mapOf(key to true, FeatureFlags.SERVER_AI to false, "user_server_ai" to true)
