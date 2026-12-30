@@ -169,6 +169,11 @@ def apply(args, directory, metadata, tags):
     if (migration_file.is_symlink() or not migration_file.is_file()
             or migration_file.stat().st_mode & 0o077):
         raise ValueError("use a private migration environment file with mode 0600")
+    # Compose prefers shell variables, so these would silently replace the environment file.
+    for name in ("USER_SERVER_AI", "AI_PUBLIC_ACCESS"):
+        if name in os.environ:
+            print(f"Unset the shell variable {name}; set it in the environment file only", file=sys.stderr)
+            raise ValueError("a shell variable overrides the server AI mode")
     env = dict(os.environ, SMALLNEXT_API_IMAGE=image, MIGRATION_ENV_FILE=str(migration_file))
     compose = ["docker", "compose", "--project-name", args.project_name, "--env-file", args.env_file,
                "-f", str(directory / "infra/production/compose.yaml")]
@@ -300,12 +305,17 @@ def main():
     parser.add_argument("--compose-override")
     parser.add_argument("--server-ai", choices=tuple(AI_ROUTE_STATUS), default="off",
                         help="must match the environment file (default: off)")
+    args = parser.parse_args()
     try:
-        deploy(parser.parse_args())
+        deploy(args)
     except (AssertionError, KeyError, OSError, RuntimeError, ValueError, TypeError,
             tarfile.TarError, subprocess.TimeoutExpired):
         # Paths, command output, URLs and exceptions can contain private settings.
         print("Deployment failed; inspect settings locally. No automatic rollback was performed.", file=sys.stderr)
+        if args.server_ai != "off":
+            # The status check runs after the new API starts, so a failed check can leave it running.
+            print("The new API may be running with server AI ON; turn it off as docs/PRODUCTION.md describes.",
+                  file=sys.stderr)
         return 1
     return 0
 

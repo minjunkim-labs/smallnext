@@ -181,6 +181,25 @@ class DeployTests(unittest.TestCase):
                 self.assertFalse(any("load" in command for command in commands))
                 self.assert_running_api_untouched(commands)
 
+    def test_shell_variables_cannot_replace_the_mode_of_the_environment_file(self):
+        for name in ("USER_SERVER_AI", "AI_PUBLIC_ACCESS"):
+            with self.subTest(name=name), patch.dict(deploy.os.environ, {name: "0"}):
+                error, commands, output = self.ai_deploy("allowlist", self.ON)
+                self.assertIsInstance(error, ValueError)
+                self.assertIn(name, output)
+                self.assertEqual(commands, [])
+
+    def test_a_failed_deployment_with_server_ai_says_that_it_can_be_on(self):
+        for mode, warned in (("off", False), ("allowlist", True), ("public", True)):
+            argv = ["deploy_production.py", "--target", "local", "--bundle", "b", "--version", VERSION,
+                    "--source-sha", SOURCE, "--deploy-dir", "/d", "--env-file", "/e", "--migration-env-file", "/m",
+                    "--url", "http://127.0.0.1:8080", "--server-ai", mode]
+            with self.subTest(mode=mode), patch.object(sys, "argv", argv), \
+                 patch.object(deploy, "deploy", side_effect=RuntimeError("deployed API status check failed")), \
+                 patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                self.assertEqual(deploy.main(), 1)
+                self.assertEqual("server AI ON" in stderr.getvalue(), warned)
+
     def test_settings_the_api_refuses_stop_before_the_running_api_is_replaced(self):
         environment = {**self.ON, "AI_USAGE_HASH_KEY": "", "AI_BUDGET_MICRO_USD": None}
         for api_error, reason in (('Error: "missing setting; see docs"\n', "missing setting; see docs"),
