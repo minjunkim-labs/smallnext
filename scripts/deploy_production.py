@@ -217,6 +217,7 @@ def apply(args, directory, metadata, tags):
             temporary.unlink()
     if not had_pointer:
         compose[compose.index("-f"):compose.index("-f")] = ["--env-file", str(pointer)]
+    args.new_api_may_run = True
     command(compose + ["up", "-d", "--no-build", "--pull", "never", "api", "caddy"], env=env)
     container = command(compose + ["ps", "--quiet", "api"], env=env).stdout.strip()
     if command(["docker", "inspect", "--format", "{{.Image}}", container]).stdout.strip() != metadata["image_id"]:
@@ -275,6 +276,8 @@ def deploy(args):
                   "--migration-env-file", args.migration_env_file,
                   "--url", args.url, "--project-name", args.project_name, "--server-ai", args.server_ai]
         # The remote program emits only fixed status messages; never relay arbitrary SSH output.
+        # So a remote failure does not say whether the new API started.
+        args.new_api_may_run = True
         ssh(args.ssh_host, remote)
         print(f"Remote deployment passed: health=200 ready=200 AI routes={AI_ROUTE_STATUS[args.server_ai]}; "
               f"server AI {args.server_ai}")
@@ -305,6 +308,7 @@ def main():
     parser.add_argument("--compose-override")
     parser.add_argument("--server-ai", choices=tuple(AI_ROUTE_STATUS), default="off",
                         help="must match the environment file (default: off)")
+    parser.set_defaults(new_api_may_run=False)
     args = parser.parse_args()
     try:
         deploy(args)
@@ -312,9 +316,8 @@ def main():
             tarfile.TarError, subprocess.TimeoutExpired):
         # Paths, command output, URLs and exceptions can contain private settings.
         print("Deployment failed; inspect settings locally. No automatic rollback was performed.", file=sys.stderr)
-        if args.server_ai != "off":
-            # The status check runs after the new API starts, so a failed check can leave it running.
-            print("The new API may be running with server AI ON; turn it off as docs/PRODUCTION.md describes.",
+        if args.server_ai != "off" and args.new_api_may_run:
+            print("The new API may be running with server AI ON; see docs/PRODUCTION.md to check and turn it off.",
                   file=sys.stderr)
         return 1
     return 0
