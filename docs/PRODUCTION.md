@@ -443,7 +443,8 @@ SSH로 배포하면 이 출력이 보이지 않는다. 까닭을 보려면 서�
 5. `AI_PUBLIC_ACCESS=1`과 [공개 예산](SERVER_AI.md#비용과-보관)을 넣고 `--server-ai public`으로 배포한다. 처리방침·지원·계정 삭제 요청 페이지에 `[확정 필요]`나 받는 사람 없는 `mailto:`가 남아 있으면 멈춘다.
 6. [15분 확인 timer](#15분마다-자동으로-확인한다)를 켠다.
 
-새 API를 시작한 뒤에 배포가 실패하면 AI를 켠 API가 남을 수 있다. 스크립트가 `The new API may be running with server AI ON`을 출력하면 원인을 찾기 전에 먼저 끈다. 이 문구가 없으면 새 API를 시작하기 전에 멈춘 것이라 끄지 않아도 된다. SSH 배포는 어느 단계에서 실패했는지 알 수 없어 원격 실행이 실패하면 늘 출력한다. 그때는 서버에서 `docker ps`로 API 컨테이너를 언제 만들었는지 보고 정한다.
+새 API를 시작한 뒤에 배포가 실패하면 AI를 켠 API가 남을 수 있다. 스크립트가 `The new API may be running with server AI ON`을 출력하면 원인을 찾기 전에 먼저 끈다. `Deployment failed`만 나오면 새 API를 시작하기 전에 멈춘 것이라 끄지 않아도 된다.
+스크립트를 직접 중단했거나 SSH 배포가 실패했으면 어느 단계였는지 알 수 없다. 서버에서 배포 스크립트가 아직 돌고 있지 않은지 먼저 보고, `docker ps`로 API 컨테이너를 언제 만들었는지 확인해 정한다.
 
 끄려면 환경 파일에 `USER_SERVER_AI=0`을 적고 서버의 `/opt/smallnext`에서 API만 다시 만든다.
 
