@@ -1,5 +1,6 @@
 import argparse
 import hashlib
+import http.client
 import io
 import json
 from pathlib import Path
@@ -43,8 +44,8 @@ def bundle(directory):
 class DeployTests(unittest.TestCase):
     def setUp(self):
         # The script refuses these shell variables, so a developer's shell must not decide the results.
-        clean = {name: value for name, value in deploy.os.environ.items()
-                 if name not in ("USER_SERVER_AI", "AI_PUBLIC_ACCESS")}
+        refused = deploy.environment_file_settings()
+        clean = {name: value for name, value in deploy.os.environ.items() if name not in refused}
         environment = patch.dict(deploy.os.environ, clean, clear=True)
         environment.start()
         self.addCleanup(environment.stop)
@@ -193,13 +194,19 @@ class DeployTests(unittest.TestCase):
                 self.assertFalse(any("load" in command for command in commands))
                 self.assert_running_api_untouched(commands)
 
-    def test_shell_variables_cannot_replace_the_mode_of_the_environment_file(self):
-        for name in ("USER_SERVER_AI", "AI_PUBLIC_ACCESS"):
-            with self.subTest(name=name), patch.dict(deploy.os.environ, {name: "0"}):
+    def test_shell_variables_cannot_replace_the_environment_file(self):
+        for name in ("USER_SERVER_AI", "AI_PUBLIC_ACCESS", "AI_ALLOWED_SUPABASE_UIDS", "AI_BUDGET_MICRO_USD",
+                     "SENTRY_DSN", "DATABASE_URL", "API_DOMAIN"):
+            with self.subTest(name=name), patch.dict(deploy.os.environ, {name: "synthetic-secret"}):
                 error, commands, output = self.ai_deploy("allowlist", self.ON)
                 self.assertIsInstance(error, ValueError)
                 self.assertIn(name, output)
+                self.assertNotIn("synthetic-secret", output)
                 self.assertEqual(commands, [])
+        # compose.yaml fixes RUST_LOG, and the script replaces the other two, so a shell value changes nothing.
+        shell = {"RUST_LOG": "debug", "SMALLNEXT_API_IMAGE": "other", "SENTRY_RELEASE": "other"}
+        with patch.dict(deploy.os.environ, shell):
+            self.assertIsNone(self.ai_deploy("allowlist", self.ON, statuses=(200, 200, 200, 401, 401, 401))[0])
 
     def test_a_failure_after_the_start_says_that_server_ai_can_be_on(self):
         def fail(started):
@@ -218,6 +225,23 @@ class DeployTests(unittest.TestCase):
                  patch("sys.stderr", new_callable=io.StringIO) as stderr:
                 self.assertEqual(deploy.main(), 1)
                 self.assertEqual("server AI ON" in stderr.getvalue(), warned)
+
+    def test_an_invalid_http_answer_is_retried_and_never_printed(self):
+        answers = [http.client.BadStatusLine("synthetic-secret"), 200, 200, 200, 404, 404, 404]
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            metadata = self.prepared(directory)
+            with patch.object(deploy, "command", side_effect=self.runner(metadata)), \
+                 patch.object(deploy, "response_status", side_effect=answers), \
+                 patch.object(deploy.time, "sleep"), patch("sys.stdout", new_callable=io.StringIO):
+                deploy.apply(self.args(directory), directory, metadata, ["smallnext-api:fixture"])
+        argv = ["deploy_production.py", "--target", "local", "--bundle", "b", "--version", VERSION,
+                "--source-sha", SOURCE, "--deploy-dir", "/d", "--env-file", "/e", "--migration-env-file", "/m",
+                "--url", "http://127.0.0.1:8080"]
+        with patch.object(sys, "argv", argv), patch.object(deploy, "deploy", side_effect=answers[0]), \
+             patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            self.assertEqual(deploy.main(), 1)
+            self.assertNotIn("synthetic-secret", stderr.getvalue())
 
     def test_settings_the_api_refuses_stop_before_the_running_api_is_replaced(self):
         environment = {**self.ON, "AI_USAGE_HASH_KEY": "", "AI_BUDGET_MICRO_USD": None}

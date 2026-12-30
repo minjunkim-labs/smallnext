@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -44,6 +45,8 @@ SNAPSHOT = (
 )
 # OFF has no AI routes. ON must refuse a request without an identity before anything else runs.
 AI_ROUTE_STATUS = {"off": 404, "allowlist": 401, "public": 401}
+# This script sets these for compose itself.
+SCRIPT_SETTINGS = {"SMALLNEXT_API_IMAGE", "SENTRY_RELEASE", "MIGRATION_ENV_FILE"}
 
 
 def command(args, *, env=None, input_stream=None, check=True):
@@ -131,6 +134,22 @@ def response_status(url, method):
         return error.code
 
 
+def environment_file_settings():
+    """Names that compose.yaml takes from the environment file: bare keys and ${NAME}."""
+    text = (ROOT / "infra/production/compose.yaml").read_text(encoding="utf-8")
+    bare = re.findall(r"^ +([A-Z][A-Z0-9_]*):$", text, re.MULTILINE)
+    return {*bare, *re.findall(r"\$\{([A-Z][A-Z0-9_]*)", text)} - SCRIPT_SETTINGS
+
+
+def check_shell():
+    # Compose prefers shell variables, so these would silently replace the environment file.
+    found = sorted(name for name in environment_file_settings() if name in os.environ)
+    if found:
+        # Names only; the values are private.
+        print("Unset these shell variables and set them in the environment file only: " + ", ".join(found), file=sys.stderr)
+        raise ValueError("shell variables override the environment file")
+
+
 def check_ai_mode(mode, environment):
     """The environment file and the command must name the same mode; one alone never turns server AI ON."""
     enabled = environment.get("USER_SERVER_AI") == "1"
@@ -164,11 +183,7 @@ def check_ai_settings(compose, env, environment):
 
 
 def apply(args, directory, metadata, tags):
-    # Compose prefers shell variables, so these would silently replace the environment file.
-    for name in ("USER_SERVER_AI", "AI_PUBLIC_ACCESS"):
-        if name in os.environ:
-            print(f"Unset the shell variable {name}; set it in the environment file only", file=sys.stderr)
-            raise ValueError("a shell variable overrides the server AI mode")
+    check_shell()
     image = "smallnext-api:release-" + metadata["image_id"].removeprefix("sha256:")
     migration_file = Path(args.migration_env_file)
     if (migration_file.is_symlink() or not migration_file.is_file()
@@ -228,7 +243,7 @@ def apply(args, directory, metadata, tags):
         try:
             if response_status(args.url + "/ready", "GET") == 200:
                 break
-        except (OSError, urllib.error.URLError):
+        except (OSError, http.client.HTTPException):
             pass
         if time.monotonic() >= deadline:
             raise RuntimeError("deployed API readiness check failed")
@@ -314,7 +329,7 @@ def main():
     try:
         deploy(args)
     except (AssertionError, KeyError, OSError, RuntimeError, ValueError, TypeError,
-            tarfile.TarError, subprocess.TimeoutExpired):
+            tarfile.TarError, subprocess.TimeoutExpired, http.client.HTTPException):
         # Paths, command output, URLs and exceptions can contain private settings.
         print("Deployment failed; inspect settings locally. No automatic rollback was performed.", file=sys.stderr)
         if args.server_ai != "off" and args.new_api_may_run:
