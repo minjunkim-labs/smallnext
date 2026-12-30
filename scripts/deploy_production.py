@@ -164,16 +164,16 @@ def check_ai_settings(compose, env, environment):
 
 
 def apply(args, directory, metadata, tags):
-    image = "smallnext-api:release-" + metadata["image_id"].removeprefix("sha256:")
-    migration_file = Path(args.migration_env_file)
-    if (migration_file.is_symlink() or not migration_file.is_file()
-            or migration_file.stat().st_mode & 0o077):
-        raise ValueError("use a private migration environment file with mode 0600")
     # Compose prefers shell variables, so these would silently replace the environment file.
     for name in ("USER_SERVER_AI", "AI_PUBLIC_ACCESS"):
         if name in os.environ:
             print(f"Unset the shell variable {name}; set it in the environment file only", file=sys.stderr)
             raise ValueError("a shell variable overrides the server AI mode")
+    image = "smallnext-api:release-" + metadata["image_id"].removeprefix("sha256:")
+    migration_file = Path(args.migration_env_file)
+    if (migration_file.is_symlink() or not migration_file.is_file()
+            or migration_file.stat().st_mode & 0o077):
+        raise ValueError("use a private migration environment file with mode 0600")
     env = dict(os.environ, SMALLNEXT_API_IMAGE=image, MIGRATION_ENV_FILE=str(migration_file))
     compose = ["docker", "compose", "--project-name", args.project_name, "--env-file", args.env_file,
                "-f", str(directory / "infra/production/compose.yaml")]
