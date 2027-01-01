@@ -207,7 +207,7 @@ internal fun ActionContent(
 
 /**
  * [content] 위에 병을 둔다. 병은 [availableHeight]에서 [content]를 뺀 남는 공간의 가운데 아래쪽에 놓인다.
- * 크기는 너비 `min(150, 폭 × 0.45)`, 높이 `min(190, 공간 × 0.92)`이고 높이가 [JAR_MIN_HEIGHT]보다 작으면 병을 숨긴다.
+ * 크기는 [jarSize]가 정하고, 높이가 [JAR_MIN_HEIGHT]보다 작으면 병을 숨긴다.
  */
 @Composable
 internal fun JarAbove(availableHeight: Dp, jar: @Composable (Modifier) -> Unit, content: @Composable () -> Unit) {
@@ -216,8 +216,9 @@ internal fun JarAbove(availableHeight: Dp, jar: @Composable (Modifier) -> Unit, 
         val rest = measurables[1].measure(loose)
         val gap = 16.dp.roundToPx()
         val space = availableHeight.roundToPx() - rest.height - gap
-        val jarHeight = minOf(190.dp.toPx(), space * .92f).toInt()
-        val jarWidth = minOf(150.dp.toPx(), constraints.maxWidth * .45f).toInt()
+        val size = jarSize(constraints.maxWidth.toFloat(), space.toFloat(), density)
+        val jarHeight = size.height.toInt()
+        val jarWidth = size.width.toInt()
         val shown = jarHeight >= JAR_MIN_HEIGHT.roundToPx()
         // 숨긴 병도 크기 0으로 놓아 자리 보고가 null로 바뀌게 한다.
         val jarPlaceable = measurables[0].measure(if (shown) Constraints.fixed(jarWidth, jarHeight) else Constraints.fixed(0, 0))

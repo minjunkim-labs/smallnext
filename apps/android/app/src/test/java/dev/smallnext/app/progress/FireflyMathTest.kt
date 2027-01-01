@@ -1,6 +1,7 @@
 package dev.smallnext.app.progress
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -14,6 +15,34 @@ class FireflyMathTest {
         assertEquals(0.24678996880538762, FireflyMath.h(1), 1e-12)
         assertEquals(0.11008880822919309, FireflyMath.h(12345), 1e-12)
         assertEquals(0.1631054375320673, FireflyMath.rnd(2, 3, 1), 1e-12)
+    }
+
+    // 공간이 모자라면 너비도 높이만큼만 둔다. 공간이 넉넉하면 시안 크기 그대로다. 기대값은 iOS `FireflyMathTests`와 같다.
+    @Test
+    fun jarNarrowsWithItsHeight() {
+        fun check(width: Float, height: Float, size: Size) {
+            assertEquals(width, size.width, .01f)
+            assertEquals(height, size.height, .01f)
+        }
+        check(150f, 190f, jarSize(width = 360f, space = 400f, unit = 1f))
+        check(90f, 190f, jarSize(width = 200f, space = 400f, unit = 1f))
+        check(92f, 92f, jarSize(width = 360f, space = 100f, unit = 1f))
+        check(0f, 0f, jarSize(width = 360f, space = -20f, unit = 1f))
+        check(184f, 184f, jarSize(width = 720f, space = 200f, unit = 2f))
+    }
+
+    // 낮은 병에서도 어깨가 끝나는 곳은 가장 높은 반딧불이보다 위이고, 둥근 바닥이 시작하는 곳보다 위다.
+    @Test
+    fun shortJarShouldersStayAboveTheFireflies() {
+        for ((width, height) in listOf(150f to 70f, 150f to 120f, 150f to 188f, 72f to 70f, 92f to 90f)) {
+            val jar = Rect(0f, 2f, width, 2f + height)
+            val shoulder = jar.top + jarNeck(jar, 1f) * 2.6f
+            assertTrue("$width×$height", shoulder <= jar.bottom - 18f)
+            for (k in 0 until FireflyMotion.JAR_CAP) for (seconds in listOf(0.0, 1.2, 6.9, 12.0, 30.0)) {
+                val at = FireflyMath.roam(jar, k, seconds, amount = 1.0, unit = 1f)
+                assertTrue("$width×$height $k: $at", at.y >= shoulder - .01f && at.x in jar.left..jar.right && at.y <= jar.bottom)
+            }
+        }
     }
 
     @Test

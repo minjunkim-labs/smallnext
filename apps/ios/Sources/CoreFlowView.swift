@@ -46,6 +46,8 @@ struct CoreFlowView: View {
     @State private var completion: Completion?
     /// 완료 불티가 병에 닿았는지다. 닿은 뒤 병이 새 점을 보인다.
     @State private var completionArrived = false
+    /// 완료 화면이 다음 화면으로 바뀌는 중인지다.
+    @State private var leavingCompletion = false
     /// 완료 연출 중에 바뀐 화면의 안내다. 보이는 화면과 맞추고 완료 안내를 덮지 않도록 연출이 끝날 때 읽는다.
     @State private var heldAnnouncement: String?
     /// 더 작게 연출이다. 값이 있는 동안 명령을 잠시 누를 수 없다.
@@ -127,11 +129,17 @@ struct CoreFlowView: View {
                 ? FireflyMotion.reducedCompletion
                 : FireflyMotion.complete * (1 - FireflyMotion.completeArrive)))
             guard completion?.id == running.id else { return }
+            leavingCompletion = true
             completion = nil
             // 연출 중에 바뀐 화면(다음 행동·보류·오류)은 지금 보이고, 그 안내도 지금 읽는다.
             if case .currentAction = flow.screen { Haptics.light() }
             if let heldAnnouncement { AccessibilityNotification.Announcement(heldAnnouncement).post() }
             heldAnnouncement = nil
+        }
+        .task(id: leavingCompletion) {
+            guard leavingCompletion else { return }
+            try? await Task.sleep(for: .seconds(Motion.nextCard))
+            leavingCompletion = false
         }
         .task(id: scatter?.id) {
             guard let running = scatter else { return }
@@ -231,7 +239,7 @@ struct CoreFlowView: View {
                         screenContent
                             .modifier(SuggestionTimingMarker(sample: flow.timingSample))
                             .id(screenIdentity)
-                            .transition(.opacity)
+                            .transition(screenTransition)
                     }
                     .animation(.easeInOut(duration: Motion.nextCard), value: screenIdentity)
 
@@ -278,6 +286,15 @@ struct CoreFlowView: View {
         case .awaitingNextAction(let problem): "awaitingNextAction-\(String(describing: problem))"
         case .onHold(_, let status): "onHold-\(String(describing: status))"
         }
+    }
+
+    /// 화면 교체 페이드다. 다음 행동은 글 줄 수가 달라 완료 화면의 문구나 병과 겹칠 수 있으므로, 완료 화면이 먼저 사라진 뒤 나온다.
+    private var screenTransition: AnyTransition {
+        let half = Motion.nextCard / 2
+        let leave = AnyTransition.opacity.animation(.easeIn(duration: half))
+        if completion != nil { return .asymmetric(insertion: .opacity, removal: leave) }
+        if leavingCompletion { return .asymmetric(insertion: .opacity.animation(.easeOut(duration: half).delay(half)), removal: leave) }
+        return .opacity
     }
 
     @ViewBuilder

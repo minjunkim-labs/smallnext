@@ -166,14 +166,20 @@ struct FireflyJar: View {
 }
 
 /// 둘째 뷰(행동 글 묶음) 위에 첫째 뷰(병)를 둔다. 병은 `available` 높이에서 글 묶음을 뺀 남는 공간의 가운데 아래쪽에 놓인다.
-/// 크기는 너비 `min(150, 폭 × 0.45)`, 높이 `min(190, 공간 × 0.92)`이고 높이가 72보다 작으면 병을 숨긴다(DESIGN 큰 글꼴).
+/// 높이는 `min(190, 공간 × 0.92)`, 너비는 `min(150, 폭 × 0.45, 높이)`다. 공간이 모자라 낮아진 병은 너비도 줄어 납작해지지 않는다.
+/// 높이가 72보다 작으면 병을 숨긴다(DESIGN 큰 글꼴).
 struct JarAboveLayout: Layout {
     var available: CGFloat
     static let minJarHeight: CGFloat = 72
 
+    static func jarSize(width: CGFloat, space: CGFloat) -> CGSize {
+        let height = max(0, min(190, space * 0.92))
+        return CGSize(width: min(150, width * 0.45, height), height: height)
+    }
+
     private func metrics(_ width: CGFloat, _ rest: CGSize) -> (space: CGFloat, jar: CGSize?) {
         let space = available - rest.height - FireflySpacing.content
-        let jar = CGSize(width: min(150, width * 0.45), height: min(190, space * 0.92))
+        let jar = Self.jarSize(width: width, space: space)
         return (space, jar.height >= Self.minJarHeight ? jar : nil)
     }
 

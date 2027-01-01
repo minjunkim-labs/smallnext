@@ -12,16 +12,24 @@ final class FireflyMathTests: XCTestCase {
     }
 
     func testMovingFirefliesStayInsideShortJarShoulders() {
-        for height in [70.0, 78.0, 120.0, 188.0] {
-            let jar = CGRect(x: 0, y: 2, width: 150, height: height)
+        for (width, height) in [(150.0, 70.0), (150, 78), (150, 120), (150, 188), (72, 70), (92, 90)] {
+            let jar = CGRect(x: 0, y: 2, width: width, height: height)
             let outline = FireflyMath.jarPath(jar)
             for k in 0..<FireflyMotion.jarCap {
                 for seconds in [0.0, 1.2, 6.9, 12.0, 30.0] {
                     let point = FireflyMath.roam(jar: jar, k: k, seconds: seconds, amount: FireflyMotion.roamAmount)
-                    XCTAssertTrue(outline.contains(point), "height=\(height), k=\(k), seconds=\(seconds), point=\(point)")
+                    XCTAssertTrue(outline.contains(point), "\(width)×\(height), k=\(k), seconds=\(seconds), point=\(point)")
                 }
             }
         }
+    }
+
+    /// 공간이 모자라면 너비도 높이만큼만 둔다. 공간이 넉넉하면 시안 크기 그대로다. 기대값은 Android `FireflyMathTest`와 같다.
+    func testJarNarrowsWithItsHeight() {
+        XCTAssertEqual(JarAboveLayout.jarSize(width: 360, space: 400), CGSize(width: 150, height: 190))
+        XCTAssertEqual(JarAboveLayout.jarSize(width: 200, space: 400), CGSize(width: 90, height: 190))
+        XCTAssertEqual(JarAboveLayout.jarSize(width: 360, space: 100), CGSize(width: 92, height: 92))
+        XCTAssertEqual(JarAboveLayout.jarSize(width: 360, space: -20), .zero)
     }
 
     func testStillFirefliesStayInsideTheJarBody() {

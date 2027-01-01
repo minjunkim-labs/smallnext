@@ -19,7 +19,7 @@ public struct DebugActionSuggestionProvider: ActionSuggestionProvider {
                request.context.materialExcerpt == nil, request.context.answers.isEmpty {
                 return .question("무엇을 하려는지 한 가지 알려 주세요.")
             }
-            return .goalSummary("‘\(request.goal)’을 마쳤다고 확인한다.")
+            return .goalSummary("‘\(request.goal)’ 목표를 마쳤다고 확인한다.")
         }
         // 대체: 대체 행동 하나를 돌려준다. 그 행동도 보류했으면 후보가 없다.
         if request.kind == .replacement {
