@@ -2,6 +2,7 @@ package dev.smallnext.app.progress
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -602,6 +603,45 @@ class CoreFlowScreenTest {
                     assertTrue("$name: $a 와 $b 가 겹친다", apart(x, y))
                 }
             }
+        }
+    }
+
+    // 넓은 창(태블릿, 펼친 접이식)에서 본문과 하단 막대의 내용은 좌우 여백을 포함해 560dp를 넘지 않고 가운데에 놓인다. 그보다 좁으면 창 폭을 다 쓴다.
+    // 작은 기기(CI 320×640)에서도 보도록 화면 밖까지 넓힌다. 자리는 창 폭을 채우는 막대 상자를 기준으로 잰다.
+    @Test
+    fun wideWindowCapsAndCentersBodyAndPinnedCommands() {
+        // 병이 보이도록 행동 글이 짧은 행동을 쓴다.
+        val short = ProposedAction("보고서 파일 열기", "파일이 열린다", 1)
+        val flow = flowWithCard(short)
+        val width = mutableStateOf(360.dp)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1f)) {
+                SmallnextTheme { Box(Modifier.requiredWidth(width.value)) { CoreFlowScreen(flow, true) } }
+            }
+        }
+        waitForText(short.task)
+        for ((window, content) in listOf(360.dp to 312.dp, 560.dp to 512.dp, 816.dp to 512.dp)) {
+            compose.runOnIdle { width.value = window }
+            compose.waitForIdle()
+            val bar = compose.onNodeWithTag(PINNED_COMMANDS).getUnclippedBoundsInRoot()
+            assertEquals("막대 상자 $window", window.value, (bar.right - bar.left).value, 1f)
+            val center = (bar.left + bar.right).value / 2
+            val left = center - content.value / 2
+            val right = center + content.value / 2
+            val handle = compose.onNodeWithTag(NOTES_HANDLE, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            for ((name, box) in listOf("행동 글" to bounds(short.task), "막대" to handle)) {
+                assertEquals("$window $name 왼쪽", left, box.left.value, 1f)
+                assertEquals("$window $name 오른쪽", right, box.right.value, 1f)
+            }
+            // 머리줄과 막대 버튼도 같은 폭의 양 끝에 맞는다.
+            assertEquals("$window 목표", left, bounds("목표").left.value, 1f)
+            assertEquals("$window 완료 수", right, bounds("0개 완료").right.value, 1f)
+            assertEquals("$window 완료", left, bounds("완료").left.value, 1f)
+            assertEquals("$window 나중에", right, bounds("나중에").right.value, 1f)
+            val jar = compose.onNodeWithTag(FIREFLY_JAR, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            assertTrue("$window 병이 보인다", jar.right > jar.left)
+            assertEquals("$window 병 가운데", center, (jar.left + jar.right).value / 2, 1f)
         }
     }
 

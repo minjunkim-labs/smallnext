@@ -53,6 +53,7 @@ rounded:
 spacing:
   screen-x: "24px"
   touch-min: "48px"
+  content-max-width: "560px"
 motion:
   screen-fade: "0.18s"
   complete: "1.3s"
@@ -223,6 +224,7 @@ WCAG 대비 계산값(`{colors.night}` 기준): 본문 16.4:1, 보조 8.7:1, 선
 ### 간격
 
 좌우 여백 `{spacing.screen-x}`. 화면 가장자리의 글자 버튼(`목표`, `닫기`)은 터치 영역이 아니라 보이는 글자를 이 여백에 맞춥니다. 하단 막대 버튼 높이 52, 그 밖의 버튼 48 이상(iOS 예외는 아래). 터치 영역은 Android `{spacing.touch-min}` 이상입니다. iOS는 기존 구현이 44pt 이상이고, 리뉴얼한 화면의 버튼과 터치 영역은 48pt 이상으로 키웁니다. 키우지 못한 곳은 44pt 아래로 내리지 않고 PR에 적습니다.
+본문과 하단 막대의 내용 폭은 좌우 여백을 포함해 `{spacing.content-max-width}`을 넘지 않고 가운데에 둡니다(두 앱). 밤 바탕은 창 전체를 채웁니다.
 고정 하단 막대의 큰 글꼴·가로 화면 규칙은 기존 구현을 유지합니다.
 
 ## Elevation & Depth
