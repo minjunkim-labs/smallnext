@@ -337,7 +337,9 @@ keytool -genkeypair -v -keystore "$HOME/smallnext-release.jks" -alias smallnext 
 
 - 비밀번호는 명령이 묻는 자리에 직접 적습니다. 명령줄에 넣지 않습니다. 이름과 조직은 인증서에 남아 누구나 볼 수 있습니다.
 - 키 파일과 비밀번호를 서로 다른 안전한 곳에 백업합니다. 잃어버리면 Play 밖의 스토어에서는 같은 앱으로 업데이트할 수 없습니다.
-- Play는 기본으로 Google이 만든 키로 서명합니다. 공개 테스트나 프로덕션에 처음 내기 전에 Play 앱 서명 화면의 `키 변경`에서 이 키를 등록합니다. Console이 주는 PEPK 도구로 암호화해 올립니다([Play 안내](https://support.google.com/googleplay/android-developer/answer/9842756)).
+- Play는 기본으로 Google이 만든 키로 서명합니다. 공개 테스트나 프로덕션에 처음 내기 전에 Play 앱 서명 화면의 `키 변경`에서 이 키를 등록합니다. 그 뒤에는 바꿀 수 없습니다([Play 안내](https://support.google.com/googleplay/android-developer/answer/9842756)). 등록 방법은 그 화면의 안내를 따릅니다.
+- Play에 서명 키를 등록한 뒤에는 업로드 키를 따로 만들어 등록하고, Play에 올릴 빌드에는 업로드 키를 씁니다. 업로드 키는 새로 바꿀 수 있지만 서명 키는 바꾸기 어렵습니다.
+- 아래 파일에는 비밀번호가 그대로 남습니다. `chmod 600 ~/.gradle/gradle.properties`로 본인만 읽게 합니다. `KEY_ALIAS`는 `smallnext`이고, `KEY_PASSWORD`는 `STORE_PASSWORD`와 같습니다.
 
 ```properties
 # ~/.gradle/gradle.properties
@@ -353,7 +355,7 @@ python3 scripts/check_android_release.py apps/android/app/build/outputs/bundle/r
 ```
 
 설정이 빠지거나 형식이 틀리면 앱은 오류 없이 서버 AI나 오류 기록을 끕니다. 빌드는 성공하므로 `check_android_release.py`로 확인합니다.
-이 검사는 켜져야 하는 플래그, 서명이 있는지, 64비트 라이브러리의 16KB 페이지 지원, 공개 설정의 형식과 그 값이 앱에 들어갔는지를 봅니다. 설정은 `~/.gradle/gradle.properties`에서 읽고, 다른 파일이면 `--settings`로 줍니다. 값은 출력하지 않습니다. 주소가 실제로 열리는지와 서명 키가 맞는지는 보지 않습니다.
+이 검사는 켜져야 하는 플래그, 서명이 있는지, 64비트 라이브러리의 LOAD 정렬(16KB 페이지), 공개 설정의 형식과 그 값이 앱에 들어갔는지를 봅니다. 설정은 `~/.gradle/gradle.properties`에서 읽고, 다른 파일이면 `--settings`로 줍니다. 설정은 `이름=값` 한 줄로 적고, 고치면 다시 빌드합니다. 값은 출력하지 않습니다. 주소가 실제로 열리는지와 서명 키가 맞는지는 보지 않습니다.
 `PASS`가 나오면 스토어에 올립니다. 올릴 때마다 `versionCode`를 올립니다.
 서버 AI·Crashlytics 설정(`SMALLNEXT_*`)도 같은 파일에서 읽습니다. 출시 빌드의 플래그 기본값은 등록 파일을 따릅니다.
 `release`는 R8로 코드와 리소스를 줄이고 이름을 바꿉니다. Gson이 필드 이름을 JSON 키로 쓰는 클래스에는 `@Keep`이나 `@SerializedName`을 붙입니다. 붙이지 않으면 저장한 입력을 다음 판이 읽지 못하거나 서버 요청의 키가 바뀝니다. CI는 Debug만 빌드하므로 이 문제를 잡지 못합니다.

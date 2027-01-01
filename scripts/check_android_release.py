@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that a built Android app can be uploaded: real settings, release flags, signing and 16 KB pages.
+"""Check that a built Android app bundle can be uploaded: real settings, release flags, signing and 16 KB pages.
 
 The app turns features off silently when a setting is missing or malformed, so the build itself cannot show it.
 Prints setting names only, never their values.
@@ -33,10 +33,11 @@ PAGE = 16384
 def read_settings(path):
     """Read only the public settings from a Gradle properties file; signing passwords are never kept."""
     settings = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
+    # Java properties: Latin-1, and spaces after a value belong to it.
+    for line in path.read_text(encoding="iso-8859-1").split("\n"):
         name, separator, value = line.partition("=")
         if separator and name.strip() in PUBLIC:
-            settings[name.strip()] = re.sub(r"\\(.)", r"\1", value.strip())
+            settings[name.strip()] = re.sub(r"\\(.)", r"\1", value.lstrip())
     return settings
 
 
@@ -50,17 +51,24 @@ def smallest_alignment(library):
                if struct.unpack_from("<I", library, table + size * index)[0] == 1)
 
 
+def dex_string(value):
+    """One whole ASCII string as a DEX file stores it: ULEB128 length, bytes, NUL."""
+    length, prefix = len(value), bytearray()
+    while length > 127:
+        prefix.append(length & 127 | 128)
+        length >>= 7
+    return bytes(prefix) + bytes([length]) + value.encode() + b"\0"
+
+
 def problems(archive, settings):
     names = archive.namelist()
-    bundle = "BundleConfig.pb" in names
-    base = "base/" if bundle else ""
-    flags = json.loads(archive.read(base + "assets/feature-flags.json"))
+    flags = json.loads(archive.read("base/assets/feature-flags.json"))
     defaults = {flag["key"]: flag["default"] for flag in flags["flags"]}
     found = [f"The {key} flag is OFF" for key in REQUIRED_FLAGS if defaults.get(key) is not True]
-    if bundle and not any(re.fullmatch(r"META-INF/[^/]+\.(RSA|DSA|EC)", name) for name in names):
+    if not any(re.fullmatch(r"META-INF/[^/]+\.(RSA|DSA|EC)", name) for name in names):
         found.append("The bundle is not signed; set the four SMALLNEXT_RELEASE_ properties")
     for name in names:
-        if re.search(r"(^|/)lib/(arm64-v8a|x86_64)/[^/]+\.so$", name) and smallest_alignment(archive.read(name)) < PAGE:
+        if re.search(r"/lib/(arm64-v8a|x86_64)/[^/]+\.so$", name) and smallest_alignment(archive.read(name)) < PAGE:
             found.append(f"{name.rsplit('/', 1)[1]} does not support 16 KB pages")
 
     def value(name):
@@ -77,15 +85,15 @@ def problems(archive, settings):
     if (address or site_key) and not (https(address, True) and re.fullmatch(SITE_KEY, site_key)):
         found.append(f"{CAPTCHA[0]} and {CAPTCHA[1]} must both be valid or both be empty")
     # A build made before the settings changed still holds the old ones.
-    code = b"".join(archive.read(name) for name in names if re.fullmatch(re.escape(base) + r"(dex/)?classes\d*\.dex", name))
+    code = b"".join(archive.read(name) for name in names if re.fullmatch(r"base/dex/classes\d*\.dex", name))
     found += [f"{name} is not in the app; build it again with these settings" for name in PUBLIC
-              if value(name) and value(name).encode() not in code]
+              if value(name) and dex_string(value(name)) not in code]
     return found
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("app", type=Path, help="an .aab or .apk")
+    parser.add_argument("app", type=Path, help="the .aab file")
     parser.add_argument("--settings", type=Path, default=Path.home() / ".gradle/gradle.properties",
                         help="the Gradle properties file the build used (default: %(default)s)")
     args = parser.parse_args(argv)
