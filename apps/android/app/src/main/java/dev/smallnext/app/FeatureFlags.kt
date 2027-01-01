@@ -47,7 +47,7 @@ data class FeatureFlags(val coreFlow: Boolean, val serverAI: Boolean, val crashR
             return FeatureFlags(flag(CORE_FLOW), flag(SERVER_AI), flag(CRASH_REPORTING))
         }
 
-        /** 예: `adb shell am start -n dev.smallnext.app/.MainActivity --ez android_core_flow true` */
+        /** 예: `adb shell am start -n dev.smallnext.app/.MainActivity --ez android_server_ai false` */
         fun forLaunch(context: Context, intent: Intent?): FeatureFlags {
             val registry = try {
                 context.assets.open("feature-flags.json").bufferedReader().use { it.readText() }
