@@ -49,7 +49,7 @@ SCOPED_FILES = {
         ".github/workflows/draft-release.yml",
         ".github/workflows/enqueue.yml", ".github/workflows/merge-queue-dequeued.yml",
         ".github/workflows/rerun-unacquired.yml", ".github/workflows/trusted-aggregation.yml",
-        "scripts/app_drive.py", "scripts/human_review.py", "scripts/launch_evaluation.py",
+        "scripts/app_drive.py", "scripts/check_ios_release.py", "scripts/human_review.py", "scripts/launch_evaluation.py",
         "scripts/oauth_bridge.py", "scripts/prepare_beta_accounts.sh", "scripts/rejudge_oauth_quality.py",
         "scripts/rerun_unacquired.py", "scripts/screen_evaluation.py", "scripts/screen_observer.py",
         "scripts/supplemental_evaluation.py", "scripts/supplemental_review.py",
