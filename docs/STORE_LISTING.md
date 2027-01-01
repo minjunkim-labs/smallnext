@@ -1,6 +1,6 @@
 # 스토어 등록 자료
 
-App Store Connect와 Play Console에 넣을 글과 양식 답의 초안입니다. 제출은 사람이 합니다.
+App Store Connect, Play Console, 원스토어와 갤럭시 스토어에 넣을 글과 양식 답의 초안입니다. 제출은 사람이 합니다.
 화면 문구는 [디자인 기준](DESIGN.md#문구), 보관 기간과 외부 서비스는 [처리방침](../infra/production/site/privacy/index.html)이 기준입니다. 앱이 보내는 항목이나 처리방침이 바뀌면 이 문서의 답도 다시 확인합니다.
 
 ## 정해지지 않은 값
@@ -14,7 +14,7 @@ App Store Connect와 Play Console에 넣을 글과 양식 답의 초안입니다
 
 ## 소개 글
 
-두 스토어 모두 기본 언어는 한국어, 분류는 생산성, 가격은 무료이고 앱 내 구입과 광고는 없습니다.
+App Store와 Play 모두 기본 언어는 한국어, 분류는 생산성, 가격은 무료이고 앱 내 구입과 광고는 없습니다.
 
 | 항목 | 한도 | 글 |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ App Store Connect와 Play Console에 넣을 글과 양식 답의 초안입니다
 | Play 앱 이름 | 30자 | `Smallnext: 목표를 작은 행동으로` |
 | Play 간단한 설명 | 80자 | `큰 목표를 적으면 지금 할 작은 행동 하나를 알려 줘요. 버거우면 더 작게 나눠요.` |
 
-자세한 설명(두 스토어 공통, 4,000자까지):
+자세한 설명(App Store와 Play 공통, 4,000자까지):
 
 ```text
 이력서 정리, 시험 공부, 방 청소. 하고 싶은데 첫 손이 안 가는 일이 있죠.
@@ -68,6 +68,8 @@ Smallnext는 큰 목표에서 지금 할 수 있는 작은 행동 하나를 찾�
 | Play | 아이콘 | 512×512 PNG, 1024KB까지 |
 | Play | 그래픽 이미지 | 1024×500, 투명 없음 |
 
+원스토어와 갤럭시 스토어의 크기는 [다른 Android 스토어](#다른-android-스토어)에 있습니다.
+
 App Store와 Play 그래픽 이미지, 화면 캡처는 투명 채널이 없는 PNG나 JPEG입니다.
 
 찍을 순서와 상태입니다. 목표는 모두 `이력서 정리하기`로 맞춥니다.
@@ -83,7 +85,7 @@ App Store와 Play 그래픽 이미지, 화면 캡처는 투명 채널이 없는 
 ## App Store 앱 개인정보
 
 추적은 하지 않습니다. 항목은 앱의 `PrivacyInfo.xcprivacy`에서 시작했습니다.
-오류 기록에 관한 답은 두 스토어 모두 [#624](https://github.com/minjunkim-labs/smallnext/pull/624)의 동작이 들어간 빌드를 기준으로 합니다. 오류 기록을 보내지 않는 빌드라면 그 줄을 뺍니다.
+오류 기록에 관한 답은 App Store와 Play 모두 [#624](https://github.com/minjunkim-labs/smallnext/pull/624)의 동작이 들어간 빌드를 기준으로 합니다. 오류 기록을 보내지 않는 빌드라면 그 줄을 뺍니다.
 
 | 데이터 | 이 앱에서 | 사용자와 연결 | 용도 |
 | --- | --- | --- | --- |
@@ -114,6 +116,53 @@ Apple은 저장하는 IP 주소를 쓰임에 맞는 항목으로 신고하라고
 
 어느 것도 일시적으로만 처리한다고 답하지 않습니다. 마지막 세 줄은 Crashlytics가 보내는 오류 기록, 기기 상태, 설치 식별자입니다.
 IP 주소는 위치를 추정하는 데 쓰지 않으므로 위치로 신고하지 않습니다. Supabase는 인증과 가입 횟수 제한에, Cloudflare는 자동 가입 방지와 자동 접속 탐지 개선에 씁니다. Play 표에는 IP 주소와 User-Agent만을 위한 줄을 두지 않습니다. 제출할 때 콘솔의 안내로 다시 확인합니다.
+
+## 다른 Android 스토어
+
+Play와 같은 앱을 냅니다. 패키지 이름, `versionCode`, 서명 키를 세 스토어에서 같게 둡니다. 그래야 어느 스토어에서 받아도 같은 앱이고, 다른 스토어의 판으로 올라갈 수 있습니다. 원스토어와 갤럭시 스토어는 스토어마다 이름을 나누기를 권하지만, 이 앱은 결제처럼 스토어마다 다른 기능이 없습니다.
+
+- 등록한 패키지 이름은 바꿀 수 없습니다.
+- 심사가 먼저 끝난 스토어의 판이 다른 스토어에서 받은 앱을 덮어쓸 수 있습니다. 같은 `versionCode`는 같은 빌드로 내고 출시일을 맞춥니다. Android 14부터는 다른 스토어로 업데이트할 때 확인 창이 뜹니다.
+- 서명 키와 업로드 키는 [Android 릴리스 AAB](DEVELOPMENT.md#android-릴리스-aab)의 순서대로 만들고 등록합니다. 스토어가 만드는 키를 고르면 다른 스토어의 앱과 서명이 달라집니다.
+- 글과 이미지, 앱에 다른 스토어의 이름과 링크를 넣지 않습니다.
+- 제출하기 전에 [처리방침](../infra/production/site/privacy/index.html)의 앱 배포 항목에 그 스토어를 더합니다. 지금 Android는 Google Play만 적혀 있습니다. 설치·충돌 정보를 처리하는 곳에도 그 스토어를 더합니다.
+- 개인정보 답은 [Play 데이터 보안](#play-데이터-보안)에서 시작하되 그대로 옮기지 않습니다. 목표와 입력은 원스토어에서 `앱 활동`의 `기타 기록`, 갤럭시 스토어에서 `App activity`의 `Other actions`에 가깝습니다. 공유 여부는 각 스토어의 정의로 다시 답합니다.
+
+### Android 개발자 인증
+
+2027년부터 인증된 Android 기기에는 인증한 개발자가 등록한 앱만 설치됩니다. Play 밖의 스토어도 해당합니다. 사용자가 고급 설정을 켠 기기는 예외입니다. Play와 갤럭시 스토어는 2027년 1월부터, 그 밖의 스토어는 2027년 3월까지 적용합니다. 갤럭시 스토어는 2027-01-27 11:00(한국 시각)부터 인증하지 않은 앱의 등록과 업데이트를 막습니다.
+Play Console에서 패키지 이름과 모든 서명 키를 등록합니다. 스토어가 다시 서명하면 그 키도 등록합니다.
+
+### 원스토어
+
+| 항목 | 한도 | 값 |
+| --- | --- | --- |
+| 제목 | 50자 | Play 앱 이름과 같음 |
+| 한 줄 설명 | 100자 | Play 간단한 설명과 같음 |
+| 상세 설명 | 1,300자 | 위의 자세한 설명과 같음 |
+| 키워드 | 10개 | `할일관리`, `목표관리`, `미루기`, `작은습관`, `집중력`, `시작하기`, `계획표`, `자기계발` |
+| 아이콘 | 512×512, 투명 없음 | Play와 같은 그림 |
+| 그래픽 이미지 | 1024×578 | 글자 없는 병 그림. 병은 가운데에 두고 아래쪽은 비움 |
+| 화면 | 2~8장, 장당 1MB 이내, 각 변 1300 이하 | 720×1280으로 다시 만듦 |
+
+- 파일: AAB를 올리고 직접 만든 서명 키를 등록합니다. AAB로 시작하면 APK로 돌아갈 수 없습니다.
+- 등급: Play에서 받은 IARC 인증 ID를 넣고 원스토어 등급을 더 고릅니다. Play 등급을 먼저 받습니다.
+- 개인정보: 수집한다고 답하고 처리방침 주소를 넣습니다.
+- 권한: 사용자에게 묻는 접근 권한은 없습니다. 인터넷과, 오류 기록 SDK가 더하는 네트워크 상태 확인을 씁니다. 제출할 AAB의 합쳐진 매니페스트로 다시 확인합니다.
+- 판매자 정보: 앱 상세 화면에 판매자 이름, 이메일, 전화번호가 보일 수 있습니다. 사람이 정합니다.
+- 심사: 영업일 5일까지 걸립니다. 검증 참고 사항에 [심사 메모](#심사-메모)를 한국어로 옮겨 넣습니다.
+
+### 갤럭시 스토어
+
+사람이 먼저 확인할 것: 판매자 안내는 Android 앱을 내려면 무료 앱이라도 기업 판매자 자격이 필요하다고 적습니다. 한국에서는 사업자등록과 통신판매업 신고 번호를 요구합니다. 개발자 사이트의 다른 안내는 개인 판매자의 이름과 계좌 확인을 설명해 서로 다릅니다. 셀러 포털에 물어 개인도 되는지 확인한 뒤 준비합니다. 기업 판매자라면 D-U-N-S 번호와 SmartBill 가입도 필요하고, 개인사업자는 기업 판매자 전환을 고객센터에 신청합니다.
+
+된다면 더 필요한 것입니다.
+
+- 화면 4~8장. 비율은 API 문서가 2:1, 셀러 포털이 2.3:1까지로 적어 2:1 안으로 맞춥니다
+- 40바이트까지의 짧은 설명. 한글은 약 13자: `지금 할 작은 행동 하나`
+- 16KB 페이지를 지원하고 API 36 이상을 대상으로 하는 빌드(2027-02-01부터 필수)
+- 데이터 안전 답과 2027-01-06부터 묻는 정책 준수 설문
+- 앱 상세 화면에 판매자 이름, 주소, 전화번호가 공개됩니다
 
 ## 연령 등급
 
@@ -161,4 +210,7 @@ There are no ads, purchases or subscriptions.
 
 - App Store: [버전 정보](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/), [앱 정보](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/), [화면 크기](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/), [연령 등급](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions/), [앱 개인정보](https://developer.apple.com/app-store/app-privacy-details/)
 - Play: [앱 만들기](https://support.google.com/googleplay/android-developer/answer/9859152?hl=en), [미리보기 이미지](https://support.google.com/googleplay/android-developer/answer/9866151?hl=en), [데이터 보안](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en)
+- 원스토어(2027-01-01에 읽음): [앱 정보](https://onestore-dev.gitbook.io/dev/docs/apps/product/android/app-info), [바이너리](https://onestore-dev.gitbook.io/dev/docs/apps/product/android/binary), [등급](https://onestore-dev.gitbook.io/dev/docs/apps/product/common-info/age-rating), [심사 요청](https://onestore-dev.gitbook.io/dev/docs/apps/request-for-review), [데이터 답](https://onestore-dev.gitbook.io/dev/docs/apps/product/common-info/main-info/data), [앱 등록](https://onestore-dev.gitbook.io/dev/docs/apps/register-app)
+- 갤럭시 스토어(2027-01-01에 읽음): [판매자 준비](https://developer.samsung.com/galaxy-store/prepare.html), [배포 정책](https://developer.samsung.com/galaxy-store/distribution-guide.html), [셀러 포털 안내](https://seller.samsungapps.com/getSellerGuide.as), [API의 등록 항목](https://developer.samsung.com/galaxy-store/galaxy-store-developer-api/content-publish-api/reference.html), 공지 [개발자 인증](https://seller.samsungapps.com/notice/getNoticeDetail.as?csNoticeID=0000011990&localeLanguage=ko)·[16KB와 API 36](https://seller.samsungapps.com/notice/getNoticeDetail.as?csNoticeID=0000013598&localeLanguage=ko)·[정책 설문](https://seller.samsungapps.com/notice/getNoticeDetail.as?csNoticeID=0000013565&localeLanguage=ko)
+- Android 개발자 인증(2027-01-01에 읽음): [배포 스토어 안내](https://developer.android.com/developer-verification/guides/distributor-resources)
 - Firebase: [Play 데이터 공개](https://firebase.google.com/docs/android/play-data-disclosure)
