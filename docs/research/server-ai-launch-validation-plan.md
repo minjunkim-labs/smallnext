@@ -16,7 +16,7 @@
 유료 API 검증은 사용자가 지정한 실제 별도 서버를 올리기 직전 단계에만 수행한다.
 계획 합의나 이 문서의 병합으로 키 생성·유료 요청·서버 배포를 시작하지 않는다.
 배포 후 유료 호출을 자동으로 추가하지 않는다.
-피처 플래그 기본 OFF와 [#61 실기기 보류](https://github.com/minjunkim-dev/smallnext/issues/61#issuecomment-6051192063)를 유지한다.
+[#61 실기기 보류](https://github.com/minjunkim-dev/smallnext/issues/61#issuecomment-6051192063)를 유지한다. 앱의 피처 플래그는 1.0.0부터 기본 ON이다.
 
 ## 개발 증거와 사용자용 API의 차이
 
