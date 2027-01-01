@@ -484,7 +484,7 @@ SSH로 배포하면 이 출력이 보이지 않는다. 까닭을 보려면 서�
 AI를 끄려던 `off` 배포가 실패하면 전에 켠 API가 그대로 남았을 수 있다. 이때도 아래 명령으로 끈다.
 스크립트를 직접 중단했거나 SSH 배포가 실패했으면 어느 단계였는지 알 수 없다. 서버에서 배포 스크립트가 아직 돌고 있지 않은지 먼저 보고, `docker ps`로 API 컨테이너를 언제 만들었는지 확인해 정한다.
 
-끄려면 환경 파일에 `USER_SERVER_AI=0`을 적고 서버의 `/opt/smallnext`에서 API만 다시 만든다. `env -i`는 셸에 남은 값이 환경 파일을 바꾸지 못하게 한다.
+끄려면 환경 파일에 `USER_SERVER_AI=0`을 적고 서버의 `/opt/smallnext`에서 API만 다시 만든다. `env -i`는 셸에 남은 값이 환경 파일을 바꾸지 못하게 한다. 셸의 `DOCKER_HOST`로 Docker에 연결하는 서버면 `HOME` 뒤에 `DOCKER_HOST="$DOCKER_HOST"`를 더한다.
 
 ```sh
 env -i PATH="$PATH" HOME="$HOME" USER_SERVER_AI=0 docker compose --env-file infra/production/.env.production --env-file infra/production/.env.image \
