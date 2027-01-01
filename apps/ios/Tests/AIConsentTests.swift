@@ -14,7 +14,9 @@ final class AIConsentTests: XCTestCase {
         let manifest = try XCTUnwrap(PropertyListSerialization.propertyList(from: Data(contentsOf: manifestURL), format: nil) as? [String: Any])
         XCTAssertEqual(manifest["NSPrivacyTracking"] as? Bool, false)
         let collected = try XCTUnwrap(manifest["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
-        XCTAssertTrue(collected.contains { $0["NSPrivacyCollectedDataType"] as? String == "NSPrivacyCollectedDataTypeOtherUserContent" })
+        for type in ["OtherUserContent", "OtherDataTypes"] {
+            XCTAssertTrue(collected.contains { $0["NSPrivacyCollectedDataType"] as? String == "NSPrivacyCollectedDataType\(type)" }, type)
+        }
     }
 
     func testPrivacyPolicyURLAcceptsOnlyHTTPSPages() {
