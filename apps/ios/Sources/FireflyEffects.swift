@@ -10,6 +10,8 @@ struct Completion: Equatable {
     let completedBefore: Int
     let reduced: Bool
     let jar: Bool
+    /// 완료하기 전 행동 글과 그 아래 내용의 높이다. 연출 동안 이 높이를 남겨 병이 움직이지 않는다.
+    let contentHeight: CGFloat
 }
 
 /// 더 작게 연출 하나다. 옛 행동 글 자리에서 불티가 흩어진다.

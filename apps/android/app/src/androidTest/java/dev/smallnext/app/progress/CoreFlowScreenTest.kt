@@ -948,6 +948,8 @@ class CoreFlowScreenTest {
         waitForText(short.task)
         val jarShown = { compose.onAllNodes(hasTestTag(FIREFLY_JAR), useUnmergedTree = true).fetchSemanticsNodes().any { it.size.height > 0 } }
         assertTrue(jarShown())
+        val jars = { compose.onAllNodes(hasTestTag(FIREFLY_JAR), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }.distinct() }
+        val jarBefore = jars()
         compose.mainClock.autoAdvance = false
         compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntil(5_000) { flow.state.value.screen is ProgressScreen.AwaitingNextAction }
@@ -958,6 +960,9 @@ class CoreFlowScreenTest {
             assertTrue(jarShown())
             embersShown
         }
+        // 짧은 문구로 바뀌어도 병은 그 자리에 있다.
+        compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS.toLong())
+        assertEquals(jarBefore, jars())
         provider.release()
         compose.mainClock.autoAdvance = true
         waitForText(second.task)
