@@ -131,7 +131,7 @@ Codex 로그인 파일을 복사하지 않습니다. 개발자 본인만 이 경
 
 ```sh
 xcrun simctl launch booted dev.smallnext.app \
-  -ios_core_flow YES -development_ai_url http://127.0.0.1:8080
+  -user_server_ai NO -development_ai_url http://127.0.0.1:8080
 ```
 
 `POST /development/suggestions`는 ON일 때만 등록됩니다. OFF면 404입니다.
@@ -219,15 +219,16 @@ xcodegen generate --spec apps/ios/project.yml
 앱 화면은 사용자 안내만 표시합니다.
 DB는 Application Support에 저장하며 시작 시 마이그레이션을 적용합니다.
 
-핵심 흐름은 `ios_core_flow` 플래그 뒤에 있습니다. 앱은 번들에 넣은 [등록 파일](../config/feature-flags.json)을 읽습니다.
-Debug 빌드에서만 실행 인자로 로컬 확인용 ON을 지정할 수 있습니다. Release 빌드는 실행 인자를 읽지 않습니다.
+핵심 흐름(`ios_core_flow`)과 서버 AI(`user_server_ai`)는 기본 ON입니다. 앱은 번들에 넣은 [등록 파일](../config/feature-flags.json)을 읽습니다.
+Debug 빌드에서만 실행 인자로 플래그를 바꿀 수 있습니다. Release 빌드는 실행 인자를 읽지 않습니다.
+인자 없이 실행한 Debug 앱은 서버 설정이 없으면 제안이 `사용 불가`입니다. 서버 없이 화면을 볼 때는 서버 AI를 끕니다.
 
 ```sh
-xcrun simctl launch booted dev.smallnext.app -ios_core_flow YES
+xcrun simctl launch booted dev.smallnext.app -user_server_ai NO
 ```
 
-Debug 빌드는 서버 주소가 없으면 고정 제안 공급자를 사용합니다. 서버 주소가 있으면 위 HTTP 공급자를 사용합니다.
-사용자용 서버 AI가 OFF인 Release 빌드는 `사용 불가`를 반환합니다.
+서버 AI를 끈 Debug 빌드는 개발 서버 주소가 없으면 고정 제안 공급자를 사용합니다. 주소가 있으면 위 HTTP 공급자를 사용합니다.
+운영 설정이 빠졌거나 서버 AI가 OFF인 Release 빌드는 `사용 불가`를 반환합니다.
 사용자용 서버 AI의 별도 플래그와 HTTPS·Supabase 설정은 [SERVER_AI](SERVER_AI.md)를 따릅니다.
 
 실행 화면에서 `설명·메모`를 누르거나 하단 막대 위 손잡이를 끌어올리면 시트가 열립니다.

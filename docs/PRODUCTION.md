@@ -344,10 +344,10 @@ iOS 설정과 빌드 명령은 [iOS 연결](SERVER_AI.md#ios-연결)과 [개발 
 #164의 Release 익명 로그인은 아래 인증 전용 테스트를 사용한다. [확정 범위](https://github.com/minjunkim-labs/smallnext/issues/164#issuecomment-6286553318)와 [준비 티켓 #191](https://github.com/minjunkim-labs/smallnext/issues/191)을 따른다.
 유료 API·사람 검토·실기기·공개 승인은 각각 별도 확인 범위다.
 
-### Release AI OFF 인증 전용 검증
+### Release 인증 전용 검증
 
 이 절차는 실제 실행 승인을 받은 뒤 사람이 수행한다. 준비 구현·기본 skip은 실제 인증 성공의 근거가 아니다.
-제품의 `user_server_ai`·`ios_core_flow`는 OFF로 유지한다. 테스트는 제품 AI 공급자가 비활성 상태인지 확인한다.
+테스트는 제품의 기능 플래그와 관계없이 돈다. 화면을 누르지 않으므로 제품의 AI 요청은 일어나지 않는다.
 기존 `SupabaseAnonymousIdentity`를 직접 사용한다. 제품의 Keychain session과 분리한 고유 service·key를 만들고 자기 key만 제거한다.
 검증 transport는 Release 번들의 프로젝트로 보내는 `POST /auth/v1/signup` 한 번만 허용한다. redirect·재시도·AI 요청을 거부한다.
 CAPTCHA 설정이 있으면 기존 앱 sheet에서 사람이 완료한다. 부분 설정은 실패한다. CAPTCHA를 임의로 끄지 않는다.
@@ -376,7 +376,7 @@ xcodebuild -project apps/ios/Smallnext.xcodeproj -scheme Smallnext \
 일반 로컬 검사·CI에는 opt-in을 설정하지 않는다. 이 경로는 앱 사용자에게 로그인 버튼을 추가하지 않는다.
 테스트에는 실제 토큰·UID·key·HTTP 본문·공급자 오류 원문을 출력하는 진단 코드를 추가하지 않는다.
 
-4. 성공하면 #164에 source SHA·Xcode 버전·Release·두 플래그 OFF·익명 인증 성공·Auth 요청 1회·로컬 session 정리 결과만 기록한다. 테스트 로그·xcresult 원문을 공개 첨부하지 않는다.
+4. 성공하면 #164에 source SHA·Xcode 버전·Release·익명 인증 성공·Auth 요청 1회·로컬 session 정리 결과만 기록한다. 테스트 로그·xcresult 원문을 공개 첨부하지 않는다.
 5. 실패·취소·timeout이면 성공으로 표시하지 않는다. 자기 session 정리 실패가 있으면 테스트가 기록한 고정 오류를 남긴다. 프로세스가 강제 종료되면 정리를 보장할 수 없으므로 해당 simulator를 본인 검증 절차로 정리한다.
 
 이 검증은 Supabase 인증만 확인한다. 실제 서버 배포·TLS·200/200/404·timer·AI 호출·실기기 완료는 각각 별도 근거가 필요하다.

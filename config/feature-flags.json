@@ -12,18 +12,20 @@
     },
     {
       "key": "user_server_ai",
-      "default": false,
-      "phase": "development",
+      "default": true,
+      "phase": "released",
       "owner": "minjunkim-dev",
       "issue": 75,
+      "release_issue": 242,
       "remove_by": "2027-03-31"
     },
     {
       "key": "ios_core_flow",
-      "default": false,
-      "phase": "development",
+      "default": true,
+      "phase": "released",
       "owner": "minjunkim-dev",
       "issue": 53,
+      "release_issue": 242,
       "remove_by": "2027-03-31"
     },
     {
