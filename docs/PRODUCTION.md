@@ -468,7 +468,7 @@ docker compose --env-file infra/production/.env.production --env-file infra/prod
 | `allowlist` | `USER_SERVER_AI=1` | `AI_ALLOWED_SUPABASE_UIDS`에 적은 익명 계정 |
 | `public` | `USER_SERVER_AI=1`, `AI_PUBLIC_ACCESS=1` | 모든 익명 계정 |
 
-줄이 없으면 이미지에 든 피처 플래그 `user_server_ai`의 기본값을 따른다. 배포 스크립트는 `off`일 때 이 기본값과 관계없이 끈다. 스크립트 없이 `docker compose`로 API를 다시 만들 때도 꺼져 있으려면 환경 파일에 `0`을 적는다.
+API는 `USER_SERVER_AI=1`이 있을 때만 켜진다. 줄이 없거나 다른 값이면 꺼져 있고, 앱의 피처 플래그 `user_server_ai`는 서버에 영향을 주지 않는다. 배포 스크립트는 `off`일 때 `0`을 직접 넘긴다.
 
 켜려면 [서버 환경 파일 예시](../infra/production/.env.production.example)에서 AI ON에 필요하다고 적은 값이 모두 맞아야 한다. 스크립트는 새 이미지의 API에 설정을 먼저 읽혀 본다. API가 거부하면 거부한 까닭과 빈 설정의 이름만 출력하고, 실행 중인 API를 그대로 둔 채 멈춘다.
 SSH로 배포하면 이 출력이 보이지 않는다. 까닭을 보려면 서버에서 `python3 /opt/smallnext/scripts/deploy_production.py`를 같은 인자로 실행하되 `--target local --bundle /opt/smallnext/bundle`로 바꾸고 `--ssh-host`를 뺀다. 설정이 맞으면 이 명령도 실제로 배포한다.
