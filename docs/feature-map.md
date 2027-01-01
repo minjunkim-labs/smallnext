@@ -11,7 +11,7 @@
 ```sh
 # Android: 에뮬레이터 하나를 켜 두고 앱을 설치한 뒤
 (cd apps/android && ./gradlew :app:installDebug)
-python3 scripts/app_drive.py android launch --flag android_core_flow
+python3 scripts/app_drive.py android launch --off android_server_ai   # 서버 없이 고정 공급자로
 python3 scripts/app_drive.py android tree            # 지금 화면의 글자와 버튼
 python3 scripts/app_drive.py android tap "첫 행동 받기"   # 글자나 설명이 같은 노드 하나를 누름
 python3 scripts/app_drive.py android type "write report"   # 먼저 입력란을 tap해 포커스를 준다
@@ -20,11 +20,11 @@ python3 scripts/app_drive.py android shot /tmp/now.png
 python3 scripts/app_drive.py android back
 
 # iOS: 시뮬레이터를 켜 두고 앱을 설치한 뒤 (simctl은 누르기를 못 한다)
-python3 scripts/app_drive.py ios launch --flag ios_core_flow
+python3 scripts/app_drive.py ios launch --off user_server_ai   # 서버 없이 고정 공급자로
 python3 scripts/app_drive.py ios shot /tmp/now.png
 ```
 
-- `--flag`는 `config/feature-flags.json`의 키만 받습니다. Debug 빌드에서만 켜집니다.
+- `--flag`(켜기)와 `--off`(끄기)는 `config/feature-flags.json`의 키만 받습니다. Debug 빌드에서만 바뀝니다.
 - `tap`은 글자가 정확히 같은 노드를 먼저 찾고, 없으면 글자가 들어 있는 노드를 찾습니다. 하나가 아니면 멈추고 후보를 알려 줍니다.
 - `type`은 포커스가 있는 입력란에 키를 보냅니다. 입력란을 먼저 `tap`하지 않으면 공백 키가 포커스된 버튼을 눌러 시트가 열릴 수 있습니다. 입력을 마치면 `back`으로 키보드를 닫아야 아래 버튼이 `tree`에 보입니다. 입력란의 이름은 입력한 글자로 바뀌므로(`목표 한 문장` → `write report`) 다시 고칠 때는 지금 글자로 `tap`합니다.
 - `tree`와 `tap`은 지금 화면에 보이는 노드만 봅니다. 화면 밖이면 `scroll down`/`scroll up`을 먼저 합니다. 하단의 `완료`·`더 작게`·`나중에` 막대는 고정이라 본문만 스크롤됩니다. 큰 글꼴이나 낮은 화면에서는 버튼도 본문과 함께 스크롤됩니다. 더 작게 질문에 답할 때도 마찬가지입니다.
@@ -37,12 +37,12 @@ python3 scripts/app_drive.py ios shot /tmp/now.png
 
 | 키 | 켜면 | 끄면 |
 | --- | --- | --- |
-| `android_core_flow` | 목표 입력 → 완료 조건 확인 → 현재 행동 → 완료 → 다음 행동 | 시작 화면(`welcome`)만 보임 |
-| `android_server_ai` | 동의 시트, `목표` 시트의 `AI와 내 정보`, `제안 신고`, 서버 제안 공급자 | Debug는 고정 공급자 |
+| `android_core_flow` (기본 ON) | 목표 입력 → 완료 조건 확인 → 현재 행동 → 완료 → 다음 행동 | 시작 화면(`welcome`)만 보임 |
+| `android_server_ai` (기본 ON) | 동의 시트, `목표` 시트의 `AI와 내 정보`, `제안 신고`, 서버 제안 공급자 | Debug는 고정 공급자 |
 | `android_crash_reporting` (기본 ON) | 앱이 꺼진 뒤 묻는 `오류 기록을 보낼까요?`, `AI와 내 정보`의 오류 기록 설정. `android_core_flow`·`android_server_ai`나 Firebase 설정(`SMALLNEXT_FIREBASE_*`)이 없으면 끈 것과 같음 | 묻지 않고 전송도 없음 |
-| `ios_core_flow`, `user_server_ai`, `ios_crash_reporting` | iOS의 같은 기능 | 같음 |
+| `ios_core_flow`, `user_server_ai`, `ios_crash_reporting` (모두 기본 ON) | iOS의 같은 기능 | 같음 |
 
-처음 확인할 때는 `android_core_flow`만 켭니다. 서버 설정이 없으면 `android_server_ai`를 켜도 제안이 `사용 불가`입니다.
+처음 확인할 때는 `android_server_ai`(iOS는 `user_server_ai`)를 끕니다. 서버 설정이 없으면 서버 AI를 켜도 제안이 `사용 불가`입니다.
 
 ## 화면과 결과
 

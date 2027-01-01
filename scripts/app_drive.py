@@ -31,14 +31,16 @@ def checked_flags(flags):
     return flags
 
 
-def android_launch_command(flags):
+def android_launch_command(flags, off=()):
     extras = [part for key in checked_flags(flags) for part in ("--ez", key, "true")]
+    extras += [part for key in checked_flags(off) for part in ("--ez", key, "false")]
     return ["adb", "shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity", *extras]
 
 
-def ios_launch_command(flags):
+def ios_launch_command(flags, off=()):
     return ["xcrun", "simctl", "launch", "--terminate-running-process", "booted", PACKAGE,
-            *[part for key in checked_flags(flags) for part in (f"-{key}", "YES")]]
+            *[part for key in checked_flags(flags) for part in (f"-{key}", "YES")],
+            *[part for key in checked_flags(off) for part in (f"-{key}", "NO")]]
 
 
 def nodes(dump):
@@ -89,8 +91,10 @@ def main(argv):
     sub = parser.add_subparsers(dest="platform", required=True)
     commands = {"android": sub.add_parser("android").add_subparsers(dest="command", required=True),
                 "ios": sub.add_parser("ios").add_subparsers(dest="command", required=True)}
-    for name, group in commands.items():
-        group.add_parser("launch").add_argument("--flag", action="append", default=[], help="feature flag key to turn on")
+    for group in commands.values():
+        launch = group.add_parser("launch")
+        launch.add_argument("--flag", action="append", default=[], help="feature flag key to turn on")
+        launch.add_argument("--off", action="append", default=[], help="feature flag key to turn off")
         group.add_parser("shot").add_argument("path")
     android = commands["android"]
     android.add_parser("tree")
@@ -102,9 +106,9 @@ def main(argv):
     try:
         if (args.platform, args.command) == ("android", "launch"):
             run(["adb", "shell", "am", "force-stop", PACKAGE])
-            print(run(android_launch_command(args.flag)).decode())
+            print(run(android_launch_command(args.flag, args.off)).decode())
         elif (args.platform, args.command) == ("ios", "launch"):
-            print(run(ios_launch_command(args.flag)).decode())
+            print(run(ios_launch_command(args.flag, args.off)).decode())
         elif (args.platform, args.command) == ("android", "shot"):
             Path(args.path).write_bytes(run(["adb", "exec-out", "screencap", "-p"]))
         elif (args.platform, args.command) == ("ios", "shot"):

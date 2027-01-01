@@ -89,9 +89,9 @@ final class UserServerAITests: XCTestCase {
         })
     }
 
-    func testBundledUserServerFlagIsOff() throws {
+    func testBundledUserServerFlagIsOn() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "feature-flags", withExtension: "json"))
-        XCTAssertFalse(FeatureFlags.isEnabled("user_server_ai", registry: try Data(contentsOf: url)))
+        XCTAssertTrue(FeatureFlags.isEnabled("user_server_ai", registry: try Data(contentsOf: url)))
     }
     #endif
 

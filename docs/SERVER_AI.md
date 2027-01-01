@@ -3,7 +3,7 @@
 인증·권한·철회·보관의 확정 답은 [#75](https://github.com/minjunkim-labs/smallnext/issues/75)에 있습니다.
 인증 공급자 변경은 [#168](https://github.com/minjunkim-labs/smallnext/issues/168)을 따릅니다.
 DB·인증의 선택 이유와 대안·제약은 [Supabase 선택 ADR](adr/0002-supabase-database-and-auth.md)에 기록합니다.
-코드는 기본 OFF입니다. Supabase Free 프로젝트의 DB·인증을 로컬에서 확인했습니다.
+서버는 기본 OFF이고 두 앱은 기본 ON입니다. Supabase Free 프로젝트의 DB·인증을 로컬에서 확인했습니다.
 실제 서버 배포와 앱에서 서버까지의 전체 인증 경로는 아직 검증하지 않았습니다.
 실제 API 품질·청구·지연은 [#47](https://github.com/minjunkim-labs/smallnext/issues/47)에서 검증합니다.
 사용자용 서버 모델 변경은 [#47의 Haiku 결정](https://github.com/minjunkim-labs/smallnext/issues/47#issuecomment-6074604866)을 따릅니다.
@@ -222,15 +222,15 @@ xcconfig는 `//` 뒤를 주석으로 처리합니다. `$()`는 빌드 때 빈 �
 `Config/Debug.xcconfig`와 `Config/Release.xcconfig`가 각각 해당 로컬 파일만 읽습니다.
 공통 `Local.xcconfig`는 더 이상 읽지 않습니다. 이전 값을 필요한 환경 파일로 직접 옮깁니다.
 로컬 파일이 없어도 Debug·Release·CI 빌드는 성공합니다.
-로컬 설정은 기능 플래그를 켜지 않습니다. 모든 기능 플래그 기본값은 OFF로 유지합니다.
+로컬 설정은 기능 플래그를 바꾸지 않습니다. iOS의 `user_server_ai`와 Android의 `android_server_ai`는 기본 ON입니다.
 Release는 기존 `Config/Release.plist`를 사용합니다. Debug의 평문 HTTP·로컬 네트워크 예외를 포함하지 않습니다.
 
-Debug에서만 `-user_server_ai YES`로 로컬 ON을 지정할 수 있습니다.
+Debug에서만 `-user_server_ai NO`로 끌 수 있습니다.
 서버 주소만 `-server_ai_url https://...`로 바꿀 수 있습니다. 평문 HTTP는 거부합니다.
 설정이 없거나 잘못되면 `사용 불가`를 반환합니다. 개발 CLI 공급자로 자동 전환하지 않습니다.
 OFF에서는 기존 Debug 개발 공급자·고정 공급자와 Release 사용 불가 경로를 유지합니다.
-`ios_core_flow`도 별도로 ON이어야 현재 행동 화면을 사용할 수 있습니다.
-홈에서 실행 인자 없이 재실행하면 Debug ON 인자가 유지되지 않을 수 있습니다. 검증 시 같은 실행 인자를 유지하십시오.
+`ios_core_flow`도 ON이어야 현재 행동 화면을 사용할 수 있습니다.
+홈에서 실행 인자 없이 재실행하면 Debug의 OFF 인자가 유지되지 않을 수 있습니다. 검증 시 같은 실행 인자를 유지하십시오.
 
 ## 검사
 

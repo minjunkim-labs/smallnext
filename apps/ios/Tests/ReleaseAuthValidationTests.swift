@@ -14,10 +14,6 @@ final class ReleaseAuthValidationTests: XCTestCase {
             XCTFail("Live authentication validation requires a Release test build.")
             return
         }
-        guard !FeatureFlags.userServerAI, !FeatureFlags.iosCoreFlow, UserServerAI.configured() == nil else {
-            XCTFail("Both product flags and the product AI provider must remain OFF.")
-            return
-        }
         let settings: ReleaseAuthSettings
         do { settings = try ReleaseAuthSettings(info: Bundle.main.infoDictionary ?? [:]) }
         catch { XCTFail("Release authentication settings are missing or invalid."); return }

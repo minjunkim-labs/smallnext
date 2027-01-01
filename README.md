@@ -6,7 +6,7 @@
 
 ## 현재 상태
 
-iOS와 Android에 같은 목표·행동 흐름과 로컬 저장을 구현했습니다. 화면은 반딧불이 병 판([DESIGN](docs/DESIGN.md))입니다. 기능 플래그(`ios_core_flow`, `android_core_flow`)의 기본값은 OFF입니다.
+iOS와 Android에 같은 목표·행동 흐름과 로컬 저장을 구현했습니다. 화면은 반딧불이 병 판([DESIGN](docs/DESIGN.md))입니다. 기능 플래그(`ios_core_flow`, `android_core_flow`)의 기본값은 ON입니다.
 
 - 목표 입력에서 `첫 행동 받기`를 누르고 `이러면 끝난 걸까요?`에서 완료 조건을 정한 뒤 `이대로 시작`합니다.
 - 실행 화면에는 머리줄의 `목표`와 `N개 완료`, 반딧불이 병, 행동 글 하나, `약 N분`·`끝나면 <완료 조건>`, 하단 막대의 `완료`·`더 작게`·`나중에`가 있습니다.
@@ -17,7 +17,7 @@ Rust API, 개발 DB와 CI 구성도 있습니다.
 공통 작업 지침과 에이전트 리뷰 워크플로도 저장소에서 관리합니다.
 개발 전용 AI 실행기는 기존 ChatGPT 구독으로 생성과 의미 검사를 수행합니다.
 실행 방법은 [개발 환경과 실행](docs/DEVELOPMENT.md#개발-전용-ai)에 있습니다.
-사용자용 서버 AI와 Supabase 익명 인증 경로를 추가했습니다. 기본값은 OFF입니다.
+사용자용 서버 AI와 Supabase 익명 인증 경로를 추가했습니다. 기본값은 두 앱이 ON, 서버가 OFF입니다.
 설정과 검증 범위는 [서버 AI](docs/SERVER_AI.md)에 있습니다.
 DB·인증의 선택 이유는 [Supabase 선택 ADR](docs/adr/0002-supabase-database-and-auth.md)에 있습니다.
 Supabase Free의 DB·인증 연결을 로컬에서 확인했습니다.

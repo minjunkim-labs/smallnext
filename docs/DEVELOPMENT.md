@@ -14,8 +14,7 @@
 
 첫 기능 검증 플랫폼은 iOS입니다.
 Android는 기본 실행과 저장 검증을 함께 수행합니다.
-현재 두 앱에는 시작 화면과 DB 초기화만 있습니다.
-iOS 핵심 흐름과 개발 AI 연결은 기본 OFF로 구현했습니다.
+두 앱에 같은 핵심 흐름이 있습니다. 기본값은 두 앱 모두 ON입니다. 개발 AI 연결은 기본 OFF입니다.
 사용자용 서버 AI와 Supabase 익명 인증의 설정·검증은 [SERVER_AI](SERVER_AI.md)를 따릅니다.
 iOS·Android Crashlytics의 로컬 실행과 iOS 심볼 업로드는 [CRASHLYTICS](CRASHLYTICS.md)를 따릅니다.
 Supabase DB·인증의 로컬 연결은 확인했습니다. 실제 앱·서버 전체 경로·API 평가·동기화·배포는 별도 작업입니다.
@@ -131,7 +130,7 @@ Codex 로그인 파일을 복사하지 않습니다. 개발자 본인만 이 경
 
 ```sh
 xcrun simctl launch booted dev.smallnext.app \
-  -ios_core_flow YES -development_ai_url http://127.0.0.1:8080
+  -user_server_ai NO -development_ai_url http://127.0.0.1:8080
 ```
 
 `POST /development/suggestions`는 ON일 때만 등록됩니다. OFF면 404입니다.
@@ -147,7 +146,7 @@ xcrun simctl launch booted dev.smallnext.app \
 실기기는 `.env`의 `API_BIND_ADDRESS`를 명시적 LAN 주소로 바꿉니다.
 `DEVELOPMENT_AI_TOKEN`이 없으면 LAN 개발 서버 시작을 거부합니다.
 로컬 토큰은 `openssl rand -hex 32`로 생성합니다. `.env`와 로컬 Xcode scheme의 실행 인자에만 보관합니다.
-Debug 앱의 Arguments에 `-development_ai_url http://Mac의LAN주소:8080`과 `-development_ai_token 로컬토큰`을 넣습니다.
+Debug 앱의 Arguments에 `-user_server_ai NO`, `-development_ai_url http://Mac의LAN주소:8080`과 `-development_ai_token 로컬토큰`을 넣습니다.
 앱은 `Authorization: Bearer`로 토큰을 전달합니다. localhost에도 토큰을 설정하면 인증을 요구합니다.
 LAN 평문 HTTP는 신뢰하는 개발 네트워크에서 본인 검증에만 사용합니다.
 Release는 HTTP 공급자와 설정 코드를 제외합니다. 평문 HTTP 허용 설정도 Debug에만 넣습니다.
@@ -219,15 +218,16 @@ xcodegen generate --spec apps/ios/project.yml
 앱 화면은 사용자 안내만 표시합니다.
 DB는 Application Support에 저장하며 시작 시 마이그레이션을 적용합니다.
 
-핵심 흐름은 `ios_core_flow` 플래그 뒤에 있습니다. 앱은 번들에 넣은 [등록 파일](../config/feature-flags.json)을 읽습니다.
-Debug 빌드에서만 실행 인자로 로컬 확인용 ON을 지정할 수 있습니다. Release 빌드는 실행 인자를 읽지 않습니다.
+핵심 흐름(`ios_core_flow`)과 서버 AI(`user_server_ai`)는 기본 ON입니다. 앱은 번들에 넣은 [등록 파일](../config/feature-flags.json)을 읽습니다.
+Debug 빌드에서만 실행 인자로 플래그를 바꿀 수 있습니다. Release 빌드는 실행 인자를 읽지 않습니다.
+인자 없이 실행한 Debug 앱은 서버 설정이 없으면 제안이 `사용 불가`입니다. 서버 없이 화면을 볼 때는 서버 AI를 끕니다.
 
 ```sh
-xcrun simctl launch booted dev.smallnext.app -ios_core_flow YES
+xcrun simctl launch booted dev.smallnext.app -user_server_ai NO
 ```
 
-Debug 빌드는 서버 주소가 없으면 고정 제안 공급자를 사용합니다. 서버 주소가 있으면 위 HTTP 공급자를 사용합니다.
-사용자용 서버 AI가 OFF인 Release 빌드는 `사용 불가`를 반환합니다.
+서버 AI를 끈 Debug 빌드는 개발 서버 주소가 없으면 고정 제안 공급자를 사용합니다. 주소가 있으면 위 HTTP 공급자를 사용합니다.
+운영 설정이 빠졌거나 서버 AI가 OFF인 Release 빌드는 `사용 불가`를 반환합니다.
 사용자용 서버 AI의 별도 플래그와 HTTPS·Supabase 설정은 [SERVER_AI](SERVER_AI.md)를 따릅니다.
 
 실행 화면에서 `설명·메모`를 누르거나 하단 막대 위 손잡이를 끌어올리면 시트가 열립니다.
@@ -288,10 +288,9 @@ Room 테스트는 별도 테스트 DB 파일을 생성하고 삭제합니다.
 앱의 실제 DB 파일을 삭제하지 않습니다.
 에뮬레이터에서 호스트 API에 접근할 주소는 `http://10.0.2.2:8080/`입니다.
 평문 HTTP는 Debug 빌드에서만 허용합니다.
-현재 앱 화면에서 API 요청을 실행하지는 않습니다.
 
 Android 플래그(`android_`)는 빌드 때 asset으로 넣은 같은 [등록 파일](../config/feature-flags.json)에서 `FeatureFlags`가 읽습니다. iOS 플래그는 읽지 않습니다.
-Debug 빌드에서만 실행 인텐트 extra로 로컬 확인용 ON을 지정할 수 있습니다. Release 빌드는 extra를 열지 않습니다.
+기본값은 모두 ON입니다. Debug 빌드에서만 실행 인텐트 extra로 로컬 확인용 값을 지정할 수 있습니다. Release 빌드는 extra를 열지 않습니다.
 `android_core_flow`를 켜면 목표 입력 → 완료 조건 확인 → 현재 행동 → 완료 → 다음 행동 경로가 보입니다. OFF는 기존 시작 화면 그대로입니다.
 목표 입력에서 선택 입력(기한·현재 상태·막힌 점·자료 링크·발췌·쓸 수 있는 시간)을 펼쳐 적을 수 있습니다. 목표가 모호하면 확인 질문 하나를 받습니다. 입력과 답은 제출 전에도 자동 저장됩니다.
 실행 화면의 `설명·메모` 시트에서 행동 결과를 남깁니다. 시트는 보이는 `설명·메모` 버튼이나 하단 막대 위 손잡이를 끌어올려 엽니다. 입력 초안은 자동 저장됩니다. 대상·설명과 자료·같은 대상의 앞선 결과도 시트에서 봅니다.
@@ -299,7 +298,6 @@ Debug 빌드에서만 실행 인텐트 extra로 로컬 확인용 ON을 지정할
 하단 막대의 '나중에'는 현재 행동을 `나중에 할 행동`으로 옮기고 다른 행동을 받습니다. 받을 행동이 없으면 제목 '미뤄 둔 행동만 남았어요' 아래에 그 목록이 보입니다. 다른 목표로 옮겨 가지 않습니다. 나중에 할 행동은 그 화면이나 `목표` 시트에서 '다시 시작'합니다.
 머리줄의 '목표'는 `목표` 시트 하나를 엽니다. 위에 선택한 목표의 문구·완료 조건·`나중에 할 행동`, 아래에 '다른 목표'가 있습니다. 여기서 다른 목표를 고르거나 '새 목표'를 시작합니다. 목표를 바꿔도 각 목표의 진행·초안과 작성 중인 새 목표 입력은 남고, 이전 목표의 대기 제안은 중단됩니다. 같은 시트에서 문구만 고치거나 '중단'(TalkBack은 '목표 중단')으로 목표를 중단하고(기록 보관, 더 진행 불가), '삭제'(TalkBack은 '목표 삭제')로 확인 대화상자를 거쳐 목표 하나를 삭제합니다. 시스템 뒤로 가기는 대화상자와 시트만 닫습니다.
 정보 부족 안내 화면의 입력란에 보충 내용을 적습니다. 입력은 이 목표의 초안으로 자동 저장하고 AI에 보내지 않습니다. '저장'을 눌러야 확인값이 됩니다. 확인값이 안내를 받은 입력과 달라질 때만 '저장' 자리에 '이 정보로 다시 제안'이 나타나며, 누르면 확인해 저장한 내용만 담아 원래 요청 종류를 한 번 이어갑니다. 초안·공백·같은 내용·다른 목표의 안내는 보내지 않습니다. 보충 내용은 UTF-8 32KiB까지이고, 더한 전체 요청 본문이 상한을 넘으면 보내지 않고 저장한 내용·초안·안내를 보존합니다. 문구와 규칙은 iOS와 같습니다. 다른 점은 자동 저장 실패를 알릴 때 초점을 입력란에 두는 것과, 요청이 이미 시작된 뒤 상태가 바뀌면 보내기 전에 막지 않고 취소한다는 것입니다. 확인값을 바꾸면 대기 요청과 답하지 않은 질문은 이전 입력에 대한 것이라 중단합니다. `android_core_flow` OFF에서는 이 화면이 없습니다.
-제안은 Debug 고정 공급자(`src/debug`)가 만듭니다. Release에는 이 공급자가 없고 제안은 `사용 불가`입니다.
 `android_server_ai`를 켜고 로컬 설정이 유효하면 사용자 서버 `POST /v1/suggestions` 공급자(`ServerSuggestionProvider`)를 씁니다. 토큰은 Supabase 익명 계정의 access token입니다.
 설정이 없거나 잘못되면 익명 계정을 만들지 않고 제안은 `사용 불가`입니다.
 CAPTCHA 설정(`SMALLNEXT_AUTH_CAPTCHA_URL`, `SMALLNEXT_TURNSTILE_SITE_KEY`)은 iOS와 같은 검사를 거칩니다. 둘 다 없으면 CAPTCHA 없이 가입하고, 하나만 있거나 형식이 틀리면 `사용 불가`입니다.
@@ -364,8 +362,8 @@ python3 scripts/check_android_release.py apps/android/app/build/outputs/bundle/r
 `release`는 R8로 코드와 리소스를 줄이고 이름을 바꿉니다. Gson이 필드 이름을 JSON 키로 쓰는 클래스에는 `@Keep`이나 `@SerializedName`을 붙입니다. 붙이지 않으면 저장한 입력을 다음 판이 읽지 못하거나 서버 요청의 키가 바뀝니다. CI는 Debug만 빌드하므로 이 문제를 잡지 못합니다.
 
 ```sh
-adb shell am start -n dev.smallnext.app/.MainActivity --ez android_core_flow true
-adb shell am start -n dev.smallnext.app/.MainActivity --ez android_core_flow true --ez android_server_ai true
+adb shell am start -S -n dev.smallnext.app/.MainActivity                               # 서버 AI까지 켠 상태
+adb shell am start -S -n dev.smallnext.app/.MainActivity --ez android_server_ai false  # 서버 없이 고정 공급자로
 ```
 
 ## 검사와 계약
