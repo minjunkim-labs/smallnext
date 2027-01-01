@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Send the urgent findings of `report-ai-metrics --recent 15` to the owner's Telegram chat.
 
-smallnext-ai-alert.service supplies TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from
+`--failed-job` instead says that one scheduled job failed (smallnext-job-alert@.service).
+Both services supply TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from
 /etc/smallnext/alert.env. The token is part of the request URL, so errors are fixed text only.
 """
 
@@ -31,6 +32,15 @@ REPORT = (
 REPORT_TIMEOUT = 120
 REPEAT_SECONDS = 6 * 60 * 60
 REPORT_FAILED = "report_failed"
+# The instance names of smallnext-job-alert@.service, with what the owner should do.
+JOBS = {
+    "backup": "[Smallnext] 예산 백업 실패\n"
+              "할 일: 서버에서 journalctl -u smallnext-backup-ai-budget.service를 보고, "
+              "고친 뒤 같은 서비스를 다시 실행하십시오.",
+    "purge": "[Smallnext] 보관 기간이 지난 기록의 월 삭제 실패\n"
+             "할 일: 서버에서 journalctl -u smallnext-purge-ai-budget.service를 보고, "
+             "고친 뒤 같은 서비스를 다시 실행하십시오.",
+}
 MAX_TEXT = 4000  # sendMessage accepts 4096 characters.
 
 
@@ -187,6 +197,7 @@ def main(arguments=None):
     mode.add_argument("--test", action="store_true", help="send one fixed test message")
     mode.add_argument("--chat-id", action="store_true",
                       help="print the ids of chats that messaged the bot")
+    mode.add_argument("--failed-job", choices=JOBS, help="say that this scheduled job failed")
     args = parser.parse_args(arguments)
     try:
         if args.chat_id:
@@ -198,6 +209,9 @@ def main(arguments=None):
         elif args.test:
             send("[Smallnext] 알림 시험입니다. 이 메시지가 보이면 설정이 맞습니다.")
             print("Test message sent")
+        elif args.failed_job:
+            send(JOBS[args.failed_job])
+            print("Alert sent")
         else:
             directory = os.environ.get("STATE_DIRECTORY")
             if not directory:
