@@ -189,9 +189,9 @@ class CoreFlowScreenTest {
      * 모든 글자가 줄 수 제한·말줄임 없이 제약 안에 배치됐는지 확인한다.
      * `hasVisualOverflow`는 문단 폭(실수)과 크기(정수)의 반올림 차이만으로도 참이 돼 쓰지 않는다.
      */
-    /** 같은 글자가 여러 곳에 있으면(예: 목표 시트의 목록 줄과 선택한 목표 문구) 모두 확인한다. */
+    /** 같은 글자가 여러 곳에 있으면(예: 목표 시트의 목록 줄과 선택한 목표 문구) 모두 확인한다. 보이지 않는 이름이 같은 입력란은 뺀다. */
     private fun assertFullyLaidOut(text: String, unmerged: Boolean = false, singleLine: Boolean = false) {
-        val nodes = compose.onAllNodes(hasText(text) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = unmerged)
+        val nodes = compose.onAllNodes(hasText(text) and !hasSetTextAction() and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = unmerged)
         val count = nodes.fetchSemanticsNodes().size
         assertTrue(text, count > 0)
         for (index in 0 until count) {
@@ -277,8 +277,11 @@ class CoreFlowScreenTest {
         show(flow, fontScale = 2f)
         assertEquals(1, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
         val toggle = compose.onNodeWithText("정보 더하기")
+        // 접혀 있어 보이지 않는 `선택`도 읽힌다. 펼치면 보이는 글자로 한 번만 읽힌다.
+        toggle.assert(hasContentDescription("정보 더하기, 선택"))
         toggle.assertHeightIsAtLeast(48.dp).assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Expand)).performScrollTo().performClick()
-        toggle.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
+        toggle.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse)).assert(hasText("선택"))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
         val labels = listOf(
             "기한", "쓸 수 있는 시간(분)", "현재 상태", "막힌 점", "링크 (한 줄에 하나)", "필요한 부분",
         )
@@ -2007,15 +2010,20 @@ class CoreFlowScreenTest {
         compose.onNodeWithText(InsufficientInfoFixture.REASON).assertIsDisplayed()
     }
 
+    /** 질문은 답 입력란의 이름이기도 하다. 제목만 찾으려면 heading으로 가른다. */
+    private val actionQuestionTitle = hasText(InsufficientInfoFixture.QUESTION) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+
+    private fun waitForActionQuestion() =
+        compose.waitUntil(5_000) { compose.onAllNodes(actionQuestionTitle).fetchSemanticsNodes().size == 1 }
+
     // 행동 확인 질문: 질문이 heading이고 초점을 받는다. 답은 초안으로 저장되고 원래 요청에 붙어 한 번 다시 간다. 돌아가기는 작성 중인 답을 보존한다.
     @Test
     fun actionQuestionTakesFocusSavesDraftAndSendsAnswerWithTheOriginalRequest() {
         val (flow, provider) = flowWithFirstResult(Question(InsufficientInfoFixture.QUESTION), InsufficientInfo(InsufficientInfoFixture.REASON))
         show(flow)
-        waitForText(InsufficientInfoFixture.QUESTION)
-        assertHeading(InsufficientInfoFixture.QUESTION)
-        compose.onNodeWithText(InsufficientInfoFixture.QUESTION).assertIsFocused()
-        compose.onNode(hasSetTextAction() and hasText("알고 있는 답")).performTextInput(InsufficientInfoFixture.ANSWER)
+        waitForActionQuestion()
+        compose.onNode(actionQuestionTitle).assertIsFocused()
+        compose.onNode(hasSetTextAction() and hasText(InsufficientInfoFixture.QUESTION)).performTextInput(InsufficientInfoFixture.ANSWER)
         compose.waitUntil(5_000) { flow.state.value.suggestionInput?.text == InsufficientInfoFixture.ANSWER }
         compose.onNodeWithText(goBack).performScrollTo().assertHeightIsAtLeast(48.dp)
             .assertClickLabel("목표로 돌아가요. 작성 중인 답은 보존해요.")
@@ -2043,7 +2051,7 @@ class CoreFlowScreenTest {
     fun largestFontKeepsActionQuestionInBody() {
         val (flow, _) = flowWithFirstResult(Question(InsufficientInfoFixture.QUESTION))
         show(flow, fontScale = 2f)
-        waitForText(InsufficientInfoFixture.QUESTION)
+        waitForActionQuestion()
         assertFullyLaidOut(InsufficientInfoFixture.QUESTION)
         compose.onNodeWithText("답하기").performScrollTo().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithText(goBack).performScrollTo().assertHeightIsAtLeast(48.dp)
@@ -2055,6 +2063,7 @@ class CoreFlowScreenTest {
     private val supplementalRequest = "이 정보로 다시 제안"
     private val supplementalSaved = "저장됨"
     private val supplementalTooLong = "내용이 너무 길어요. 조금 줄여 주세요. 적은 내용은 그대로 있어요."
+    private val supplementalHint = "작성 중인 초안은 이 목표에만 저장하며 AI에 보내지 않아요."
     private val supplementalField get() = compose.onNode(hasText("추가로 알려줄 내용") and hasSetTextAction())
 
     // 입력은 초안으로만 자동 저장된다. 저장 전에는 다시 제안 버튼도 요청도 없다. 고치지 않거나 공백만 적으면 저장할 것도 없다.
@@ -2065,12 +2074,16 @@ class CoreFlowScreenTest {
         waitForText(noticeTitle)
         compose.onAllNodes(hasText(supplementalRequest)).assertCountEquals(0)
         compose.onNodeWithText(supplementalConfirm).assertIsNotEnabled()
+        supplementalField.assertClickLabel(supplementalHint)
         supplementalField.performScrollTo().performTextInput(" \n ")
         compose.waitUntil(5_000) { flow.state.value.supplemental?.draftText == " \n " }
         compose.onNodeWithText(supplementalConfirm).assertIsNotEnabled()
         supplementalField.performTextReplacement("직접 고른 자료가 있어요.")
         compose.waitUntil(5_000) { flow.state.value.supplemental?.draftText == "직접 고른 자료가 있어요." }
         assertEquals("", flow.state.value.supplemental?.confirmedText)
+        // 힌트는 입력란의 이름과 입력한 글자를 가리지 않는다.
+        supplementalField.assertClickLabel(supplementalHint)
+        assertFieldText("추가로 알려줄 내용", "직접 고른 자료가 있어요.")
         compose.onNodeWithText(supplementalConfirm).assertIsEnabled()
         compose.onAllNodes(hasText(supplementalRequest)).assertCountEquals(0)
         assertEquals(1, provider.requests.size)
@@ -2291,15 +2304,15 @@ class CoreFlowScreenTest {
     fun actionQuestionAnswerIsSavedBeforeLeavingAndBlocksTheMoveWhenItCannotBeSaved() {
         val (flow, _) = flowWithFirstResult(Question(InsufficientInfoFixture.QUESTION))
         show(flow)
-        waitForText(InsufficientInfoFixture.QUESTION)
+        waitForActionQuestion()
         val before = flow.state.value.screen
         rejectInputWrites()
-        compose.onNode(hasSetTextAction() and hasText("알고 있는 답")).performScrollTo().performTextInput(InsufficientInfoFixture.ANSWER)
+        compose.onNode(hasSetTextAction() and hasText(InsufficientInfoFixture.QUESTION)).performScrollTo().performTextInput(InsufficientInfoFixture.ANSWER)
         settle(flow)
         pressNewGoal(flow)
         assertEquals(before, flow.state.value.screen)
         assertEquals(0L, count("SELECT COUNT(*) FROM app_metadata WHERE key LIKE 'suggestion_input:%' AND value = '${InsufficientInfoFixture.ANSWER}'"))
-        assertFieldText("알고 있는 답", "${InsufficientInfoFixture.ANSWER}")
+        assertFieldText(InsufficientInfoFixture.QUESTION, "${InsufficientInfoFixture.ANSWER}")
 
         allowInputWrites()
         pressNewGoalAgain(flow)

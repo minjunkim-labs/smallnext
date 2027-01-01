@@ -1114,23 +1114,22 @@ private fun ActionQuestionContent(
     openGoals: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
-        QuestionAnswer(screen.question, R.string.goal_question_prompt, R.string.goal_question_answer_example, input, flow, run, save, isTitle = true)
+        QuestionAnswer(screen.question, null, R.string.goal_question_answer_example, input, flow, run, save)
         CommandButton(R.string.go_back, prominent = false, clickLabel = stringResource(R.string.go_back_to_goals_answer_hint), onClick = openGoals)
         ReportSuggestion(ReportableSuggestion.Kind.QUESTION, screen.question)
     }
 }
 
-/** 행동 요청의 확인 질문 하나다. 나타나면 초점을 질문으로 옮긴다. 더 작게의 답은 막힘 원인으로 저장된다. [isTitle]이면 질문이 화면 제목이고 입력란 이름은 읽히기만 한다. */
+/** 행동 요청의 확인 질문 하나다. 나타나면 초점을 질문으로 옮긴다. 더 작게의 답은 막힘 원인으로 저장된다. [prompt]가 없으면 질문이 화면 제목이고, 질문이 입력란의 이름으로도 읽힌다. */
 @Composable
 internal fun QuestionAnswer(
     question: String,
-    @StringRes prompt: Int,
+    @StringRes prompt: Int?,
     @StringRes example: Int,
     input: SuggestionInput?,
     flow: ProgressFlow,
     run: (suspend () -> Unit) -> Unit,
     save: (suspend () -> Unit) -> Unit,
-    isTitle: Boolean = false,
 ) {
     val focus = remember { FocusRequester() }
     val visible = remember { BringIntoViewRequester() }
@@ -1138,7 +1137,7 @@ internal fun QuestionAnswer(
         Text(
             question,
             Modifier.focusRequester(focus).focusable().semantics { heading() },
-            style = if (isTitle) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+            style = if (prompt == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
         )
         LaunchedEffect(question) {
             // 고정 막대가 본문으로 옮겨져 배치된 다음에 스크롤한다. 질문과 답 입력란이 함께 보이게 한다.
@@ -1155,7 +1154,7 @@ internal fun QuestionAnswer(
             }
             // 이동·답 보내기 전에 이 답을 저장하도록 보고한다. 질문의 요청 ID를 함께 보고해 다른 질문의 답으로 저장하지 않는다.
             if (input != null) ReportDrafts { it.copy(answer = answer.text.toString(), requestId = input.requestId) }
-            LabeledField(stringResource(prompt), answer, placeholder = stringResource(example), labelShown = !isTitle)
+            LabeledField(if (prompt == null) question else stringResource(prompt), answer, placeholder = stringResource(example), labelShown = prompt != null)
             SuggestionButton(R.string.answer, enabled = answer.text.isNotBlank()) {
                 val text = answer.text.toString()
                 // 누른 순간 보던 질문의 요청 ID를 넘긴다. 그사이 다음 질문이 적용됐으면 이 답은 저장하지 않는다(#424).
@@ -1349,7 +1348,10 @@ private fun GoalInputContent(saved: GoalInput, problems: GoalFieldProblems, save
             contentPadding = PaddingValues(0.dp),
         ) {
             if (!expanded) DecorativeIcon(R.drawable.ic_plus, Modifier.padding(end = FireflySpacing.compact), tint = FireflyColors.firefly)
-            Text(stringResource(R.string.goal_context_toggle), color = FireflyColors.ink)
+            val name = stringResource(R.string.goal_context_toggle)
+            // 접히면 `선택`이 보이지 않아 이름에 이어 읽힌다. 펼침·접힘은 위의 동작으로 시스템이 읽는다.
+            val collapsedName = "$name, ${stringResource(R.string.goal_context_optional)}"
+            Text(name, if (expanded) Modifier else Modifier.semantics { contentDescription = collapsedName }, color = FireflyColors.ink)
             if (expanded) {
                 Text(
                     stringResource(R.string.goal_context_optional),

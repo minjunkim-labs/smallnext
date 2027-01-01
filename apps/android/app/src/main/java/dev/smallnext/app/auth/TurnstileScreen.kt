@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -65,7 +66,11 @@ fun TurnstileHost(
                             Modifier.weight(1f).semantics { heading() },
                             style = MaterialTheme.typography.titleMedium,
                         )
-                        TextButton({ finish(null) }, Modifier.heightIn(min = FireflySpacing.touchMin)) { Text(stringResource(R.string.cancel)) }
+                        val cancelHint = stringResource(R.string.captcha_cancel_hint)
+                        TextButton(
+                            { finish(null) },
+                            Modifier.heightIn(min = FireflySpacing.touchMin).semantics { onClick(label = cancelHint, action = null) },
+                        ) { Text(stringResource(R.string.cancel)) }
                     }
                     page(open, finish)
                 }

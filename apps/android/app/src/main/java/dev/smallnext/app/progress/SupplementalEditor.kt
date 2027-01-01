@@ -10,6 +10,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import dev.smallnext.app.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -68,10 +70,12 @@ internal fun SupplementalEditor(
         saving(false) { flow.updateSupplementalDraft(value, goalId) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.commandGap)) {
+        val hint = stringResource(R.string.supplemental_input_hint)
         LabeledField(
             stringResource(R.string.supplemental_input_label),
             text,
-            Modifier.focusRequester(focus),
+            // 버튼의 힌트처럼 동작 레이블로 읽힌다. hintText는 입력란의 이름이라 쓰지 않는다.
+            Modifier.focusRequester(focus).semantics { onClick(label = hint, action = null) },
             placeholder = stringResource(R.string.supplemental_input_example),
             labelShown = false,
             minLines = 3,
