@@ -89,7 +89,13 @@ def deploy_fixture(image, project, temporary, override, empty_env, address, env,
               "--deploy-dir", str(deployed), "--project-name", project,
               "--migration-env-file", env["MIGRATION_ENV_FILE"],
               "--compose-override", str(override), "--url", "http://" + address.replace("127.0.0.1", "localhost")]
-    result = run(deploy + ["--env-file", str(empty_env)], env)
+    # Every deployment below must use the environment file, not these values of the shell.
+    required = {name: env[name] for name in ("DATABASE_URL", "API_DOMAIN")}
+    shell = dict(env, DATABASE_URL="postgres://shell.invalid/shell", API_DOMAIN="shell.invalid", USER_SERVER_AI="1",
+                 AI_USAGE_HASH_KEY="shell")
+    off_env = temporary / "ai-off.env"
+    off_env.write_text("".join(f"{key}={value}\n" for key, value in required.items()))
+    result = run(deploy + ["--env-file", str(off_env)], shell)
     print(result.stdout.strip())
     pointer = deployed / "infra/production/.env.image"
     selected = dict(line.split("=", 1) for line in pointer.read_text().splitlines())["SMALLNEXT_API_IMAGE"]
@@ -109,24 +115,24 @@ def deploy_fixture(image, project, temporary, override, empty_env, address, env,
     print("PASS actual local load/up/status and scheduler image pointer (synthetic draft-format bundle; not CI provenance)")
     ai_env = temporary / "ai-on.env"
     ai_env.write_text("".join(f"{key}={value}\n" for key, value in {
-        **SYNTHETIC_AI, "USER_SERVER_AI": "1", "AI_MODEL_CONTEXT_TOKENS": "100000", "AI_MAX_OUTPUT_TOKENS": "8192",
+        **required, **SYNTHETIC_AI, "USER_SERVER_AI": "1", "AI_MODEL_CONTEXT_TOKENS": "100000", "AI_MAX_OUTPUT_TOKENS": "8192",
         "AI_INPUT_MICRO_USD_PER_MILLION": "100000", "AI_OUTPUT_MICRO_USD_PER_MILLION": "500000",
         "AI_BUDGET_MICRO_USD": "3000000", "AI_DAILY_BUDGET_MICRO_USD": "3000000", "AI_USER_DAILY_REQUESTS": "50",
     }.items()))
     deploy += ["--env-file", str(ai_env)]
-    result = run(deploy, env, check=False)
+    result = run(deploy, shell, check=False)
     if not result.returncode or "does not match --server-ai off" not in result.stderr:
         raise RuntimeError("deployment turned server AI ON without an explicit mode")
     refused = temporary / "ai-refused.env"
     refused.write_text(ai_env.read_text().replace(SYNTHETIC_AI["AI_USAGE_HASH_KEY"], "short"))
     running = run(["docker", "ps", "--quiet", "--filter", f"label=com.docker.compose.project={project}"], env).stdout
-    result = run(deploy[:-1] + [str(refused), "--server-ai", "allowlist"], env, check=False)
+    result = run(deploy[:-1] + [str(refused), "--server-ai", "allowlist"], shell, check=False)
     if not result.returncode or "AI_USAGE_HASH_KEY must be" not in result.stderr:
         raise RuntimeError("deployment did not report the setting that the API refuses")
     if run(["docker", "ps", "--quiet", "--filter", f"label=com.docker.compose.project={project}"], env).stdout != running:
         raise RuntimeError("a refused setting replaced the running API")
     # The status check sends no identity, so the synthetic provider key is never used.
-    print(run(deploy + ["--server-ai", "allowlist"], env).stdout.strip())
+    print(run(deploy + ["--server-ai", "allowlist"], shell).stdout.strip())
     print("PASS server AI ON needs an explicit mode and settings the API accepts, and refuses anonymous requests")
 
 

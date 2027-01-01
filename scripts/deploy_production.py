@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -131,6 +132,12 @@ def response_status(url, method):
         return error.code
 
 
+def compose_environment(**settings):
+    """What docker needs from the shell, and nothing else: compose prefers shell variables to the environment file."""
+    return {name: value for name, value in os.environ.items()
+            if name in ("PATH", "HOME", "XDG_RUNTIME_DIR") or name.startswith("DOCKER_")} | settings
+
+
 def check_ai_mode(mode, environment):
     """The environment file and the command must name the same mode; one alone never turns server AI ON."""
     enabled = environment.get("USER_SERVER_AI") == "1"
@@ -164,18 +171,13 @@ def check_ai_settings(compose, env, environment):
 
 
 def apply(args, directory, metadata, tags):
-    # Compose prefers shell variables, so these would silently replace the environment file.
-    for name in ("USER_SERVER_AI", "AI_PUBLIC_ACCESS"):
-        if name in os.environ:
-            print(f"Unset the shell variable {name}; set it in the environment file only", file=sys.stderr)
-            raise ValueError("a shell variable overrides the server AI mode")
     image = "smallnext-api:release-" + metadata["image_id"].removeprefix("sha256:")
     migration_file = Path(args.migration_env_file)
     if (migration_file.is_symlink() or not migration_file.is_file()
             or migration_file.stat().st_mode & 0o077):
         raise ValueError("use a private migration environment file with mode 0600")
-    env = dict(os.environ, SMALLNEXT_API_IMAGE=image, SENTRY_RELEASE=args.source_sha,
-               MIGRATION_ENV_FILE=str(migration_file))
+    env = compose_environment(SMALLNEXT_API_IMAGE=image, SENTRY_RELEASE=args.source_sha,
+                              MIGRATION_ENV_FILE=str(migration_file))
     compose = ["docker", "compose", "--project-name", args.project_name, "--env-file", args.env_file,
                "-f", str(directory / "infra/production/compose.yaml")]
     pointer = directory / "infra/production/.env.image"
@@ -228,7 +230,7 @@ def apply(args, directory, metadata, tags):
         try:
             if response_status(args.url + "/ready", "GET") == 200:
                 break
-        except (OSError, urllib.error.URLError):
+        except (OSError, http.client.HTTPException):
             pass
         if time.monotonic() >= deadline:
             raise RuntimeError("deployed API readiness check failed")
@@ -314,7 +316,7 @@ def main():
     try:
         deploy(args)
     except (AssertionError, KeyError, OSError, RuntimeError, ValueError, TypeError,
-            tarfile.TarError, subprocess.TimeoutExpired):
+            tarfile.TarError, subprocess.TimeoutExpired, http.client.HTTPException):
         # Paths, command output, URLs and exceptions can contain private settings.
         print("Deployment failed; inspect settings locally. No automatic rollback was performed.", file=sys.stderr)
         if args.server_ai != "off" and args.new_api_may_run:

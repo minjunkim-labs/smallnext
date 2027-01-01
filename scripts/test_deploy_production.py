@@ -1,5 +1,6 @@
 import argparse
 import hashlib
+import http.client
 import io
 import json
 from pathlib import Path
@@ -41,14 +42,6 @@ def bundle(directory):
 
 
 class DeployTests(unittest.TestCase):
-    def setUp(self):
-        # The script refuses these shell variables, so a developer's shell must not decide the results.
-        clean = {name: value for name, value in deploy.os.environ.items()
-                 if name not in ("USER_SERVER_AI", "AI_PUBLIC_ACCESS")}
-        environment = patch.dict(deploy.os.environ, clean, clear=True)
-        environment.start()
-        self.addCleanup(environment.stop)
-
     def test_staged_backup_tool_has_its_imports_and_restore_schema(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
@@ -193,13 +186,26 @@ class DeployTests(unittest.TestCase):
                 self.assertFalse(any("load" in command for command in commands))
                 self.assert_running_api_untouched(commands)
 
-    def test_shell_variables_cannot_replace_the_mode_of_the_environment_file(self):
-        for name in ("USER_SERVER_AI", "AI_PUBLIC_ACCESS"):
-            with self.subTest(name=name), patch.dict(deploy.os.environ, {name: "0"}):
-                error, commands, output = self.ai_deploy("allowlist", self.ON)
-                self.assertIsInstance(error, ValueError)
-                self.assertIn(name, output)
-                self.assertEqual(commands, [])
+    def test_compose_never_receives_the_settings_of_the_shell(self):
+        shell = {"DATABASE_URL": "shell", "USER_SERVER_AI": "1", "AI_BUDGET_MICRO_USD": "1", "SMALLNEXT_API_IMAGE": "shell",
+                 "COMPOSE_FILE": "shell", "PART_OF_A_PASSWORD": "shell", "DOCKER_HOST": "unix:///docker.sock",
+                 "PATH": "/bin", "HOME": "/home/operator"}
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            metadata = self.prepared(directory)
+            with patch.dict(deploy.os.environ, shell, clear=True), \
+                 patch.object(deploy, "command", side_effect=self.runner(metadata)) as run, \
+                 patch.object(deploy, "response_status", side_effect=[200, 200, 200, 404, 404, 404]), \
+                 patch("sys.stdout", new_callable=io.StringIO):
+                deploy.apply(self.args(directory), directory, metadata, ["smallnext-api:fixture"])
+        compose = [call for call in run.call_args_list if call.args[0][:2] == ["docker", "compose"]]
+        self.assertTrue(compose)
+        for call in compose:
+            environment = call.kwargs["env"]
+            self.assertEqual(environment.keys() - {"USER_SERVER_AI"},
+                             {"PATH", "HOME", "DOCKER_HOST", "SMALLNEXT_API_IMAGE", "SENTRY_RELEASE", "MIGRATION_ENV_FILE"})
+            self.assertNotIn("shell", environment.values())
+            self.assertIn(environment.get("USER_SERVER_AI"), (None, "0"))
 
     def test_a_failure_after_the_start_says_that_server_ai_can_be_on(self):
         def fail(started):
@@ -218,6 +224,23 @@ class DeployTests(unittest.TestCase):
                  patch("sys.stderr", new_callable=io.StringIO) as stderr:
                 self.assertEqual(deploy.main(), 1)
                 self.assertEqual("server AI ON" in stderr.getvalue(), warned)
+
+    def test_an_invalid_http_answer_is_retried_and_never_printed(self):
+        answers = [http.client.BadStatusLine("synthetic-secret"), 200, 200, 200, 404, 404, 404]
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            metadata = self.prepared(directory)
+            with patch.object(deploy, "command", side_effect=self.runner(metadata)), \
+                 patch.object(deploy, "response_status", side_effect=answers), \
+                 patch.object(deploy.time, "sleep"), patch("sys.stdout", new_callable=io.StringIO):
+                deploy.apply(self.args(directory), directory, metadata, ["smallnext-api:fixture"])
+        argv = ["deploy_production.py", "--target", "local", "--bundle", "b", "--version", VERSION,
+                "--source-sha", SOURCE, "--deploy-dir", "/d", "--env-file", "/e", "--migration-env-file", "/m",
+                "--url", "http://127.0.0.1:8080"]
+        with patch.object(sys, "argv", argv), patch.object(deploy, "deploy", side_effect=answers[0]), \
+             patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            self.assertEqual(deploy.main(), 1)
+            self.assertNotIn("synthetic-secret", stderr.getvalue())
 
     def test_settings_the_api_refuses_stop_before_the_running_api_is_replaced(self):
         environment = {**self.ON, "AI_USAGE_HASH_KEY": "", "AI_BUDGET_MICRO_USD": None}
