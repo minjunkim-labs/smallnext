@@ -21,7 +21,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Crashlytics와 서버 AI의 공개 클라이언트 설정. Git 밖(~/.gradle/gradle.properties 또는 -P)에서만 받는다. 없으면 빈 값이다.
         // 서버 AI 값의 검증은 앱의 `ServerAI`가 한다. CAPTCHA 두 값은 둘 다 있어야 하고, 하나만 있으면 서버 AI를 `사용 불가`로 둔다.

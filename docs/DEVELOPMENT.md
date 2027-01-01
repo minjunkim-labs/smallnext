@@ -269,7 +269,7 @@ Room 테스트는 별도 테스트 DB 파일을 생성하고 삭제합니다.
 현재 앱 화면에서 API 요청을 실행하지는 않습니다.
 
 Android 플래그(`android_`)는 빌드 때 asset으로 넣은 같은 [등록 파일](../config/feature-flags.json)에서 `FeatureFlags`가 읽습니다. iOS 플래그는 읽지 않습니다.
-Debug 빌드에서만 실행 인텐트 extra로 로컬 확인용 ON을 지정할 수 있습니다. Release 빌드는 extra를 열지 않습니다.
+기본값은 모두 ON입니다. Debug 빌드에서만 실행 인텐트 extra로 로컬 확인용 값을 지정할 수 있습니다. Release 빌드는 extra를 열지 않습니다.
 `android_core_flow`를 켜면 목표 입력 → 완료 조건 확인 → 현재 행동 → 완료 → 다음 행동 경로가 보입니다. OFF는 기존 시작 화면 그대로입니다.
 목표 입력에서 선택 입력(기한·현재 상태·막힌 점·자료 링크·발췌·쓸 수 있는 시간)을 펼쳐 적을 수 있습니다. 목표가 모호하면 확인 질문 하나를 받습니다. 입력과 답은 제출 전에도 자동 저장됩니다.
 실행 화면의 `설명·메모` 시트에서 행동 결과를 남깁니다. 시트는 보이는 `설명·메모` 버튼이나 하단 막대 위 손잡이를 끌어올려 엽니다. 입력 초안은 자동 저장됩니다. 대상·설명과 자료·같은 대상의 앞선 결과도 시트에서 봅니다.
@@ -324,8 +324,8 @@ cd apps/android
 `release`는 R8로 코드와 리소스를 줄이고 이름을 바꿉니다. Gson이 필드 이름을 JSON 키로 쓰는 클래스에는 `@Keep`이나 `@SerializedName`을 붙입니다. 붙이지 않으면 저장한 입력을 다음 판이 읽지 못하거나 서버 요청의 키가 바뀝니다. CI는 Debug만 빌드하므로 이 문제를 잡지 못합니다.
 
 ```sh
-adb shell am start -n dev.smallnext.app/.MainActivity --ez android_core_flow true
-adb shell am start -n dev.smallnext.app/.MainActivity --ez android_core_flow true --ez android_server_ai true
+adb shell am start -n dev.smallnext.app/.MainActivity                               # 서버 AI까지 켠 상태
+adb shell am start -n dev.smallnext.app/.MainActivity --ez android_server_ai false  # 서버 없이 고정 공급자로
 ```
 
 ## 검사와 계약

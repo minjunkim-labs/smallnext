@@ -16,7 +16,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** 실제 MainActivity에서 플래그 OFF 기존 화면과 Debug 인텐트 extra로 켠 ON 핵심 경로를 확인한다. */
+/** 실제 MainActivity에서 Debug 인텐트 extra로 끈 기존 화면과 켠 핵심 경로를 확인한다. */
 @RunWith(AndroidJUnit4::class)
 class CoreFlowActivityTest {
     // v2 규칙은 컴포지션 코루틴을 StandardTestDispatcher로 돌려 메인 스레드에서만 잇는다. v1의 UnconfinedTestDispatcher는 진행 흐름이
@@ -26,8 +26,9 @@ class CoreFlowActivityTest {
 
     private val app = ApplicationProvider.getApplicationContext<SmallnextApplication>()
 
-    private fun launch(coreFlow: Boolean? = null) = ActivityScenario.launch<MainActivity>(
-        Intent(app, MainActivity::class.java).apply { coreFlow?.let { putExtra(FeatureFlags.CORE_FLOW, it) } },
+    // 서버 AI는 늘 꺼서 Debug 고정 공급자로 실행한다.
+    private fun launch(coreFlow: Boolean) = ActivityScenario.launch<MainActivity>(
+        Intent(app, MainActivity::class.java).putExtra(FeatureFlags.CORE_FLOW, coreFlow).putExtra(FeatureFlags.SERVER_AI, false),
     )
 
     // CI 에뮬레이터(320x640dp)는 입력 뒤 소프트 키보드가 남아 본문 버튼을 가린다. 본문 버튼은 화면 안으로 스크롤한 뒤 누른다.
@@ -35,14 +36,14 @@ class CoreFlowActivityTest {
 
     @Test
     fun flagOffKeepsExistingStartScreen() {
-        launch().use {
+        launch(coreFlow = false).use {
             compose.onNodeWithText("작은 다음 행동을 준비하고 있어요.").assertIsDisplayed()
             compose.onNodeWithText("무엇을 이루고 싶나요?").assertDoesNotExist()
         }
     }
 
     @Test
-    fun debugLaunchExtraRunsCorePathWithDebugProviderAndSurvivesRecreation() {
+    fun corePathRunsWithDebugProviderAndSurvivesRecreation() {
         // 앞선 실행이 남긴 진행 기록을 비운다. 진행 흐름은 이 테스트에서 처음 연다.
         app.database.openHelper.writableDatabase.apply {
             execSQL("DELETE FROM goal")

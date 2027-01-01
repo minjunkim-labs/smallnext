@@ -127,7 +127,7 @@ SDK 전송 로그, 심볼 업로드, 콘솔 수신, 앱 프레임 심볼화는 �
 
 `android_crash_reporting`의 기본값은 ON입니다. Debug 빌드에서만 실행 인텐트 extra로 끄거나 켭니다.
 Release는 extra를 열지 않으므로 플래그를 바꾸거나 합성 크래시를 발생시킬 수 없습니다.
-진행 흐름(`android_core_flow`)과 서버 AI(`android_server_ai`)도 켜야 동작합니다.
+진행 흐름(`android_core_flow`)과 서버 AI(`android_server_ai`)도 켜져 있어야 동작합니다. 둘 다 기본값은 ON입니다.
 
 매니페스트에서 `FirebaseInitProvider`를 제거합니다. 앱 시작 때 Firebase가 자동으로 초기화되지 않습니다.
 `firebase_crashlytics_collection_enabled`와 `firebase_data_collection_default_enabled`는 false입니다.
@@ -169,10 +169,9 @@ adb shell setprop log.tag.FirebaseCrashlytics DEBUG
 adb shell am start -S -n dev.smallnext.app/.MainActivity --ez android_crash_reporting false
 # 2. 합성 크래시. 3초 뒤 고정 메시지로 종료합니다.
 adb shell am start -S -n dev.smallnext.app/.MainActivity \
-  --ez android_core_flow true --ez android_server_ai true --ez android_crash_reporting true --ez crashlytics_test_crash true
+  --ez crashlytics_test_crash true
 # 3. 크래시 extra 없이 재실행해 「오류 기록을 보낼까요?」에서 「보내기」를 고릅니다.
-adb shell am start -S -n dev.smallnext.app/.MainActivity \
-  --ez android_core_flow true --ez android_server_ai true --ez android_crash_reporting true
+adb shell am start -S -n dev.smallnext.app/.MainActivity
 # 4. OFF 실행
 adb shell am start -S -n dev.smallnext.app/.MainActivity --ez android_crash_reporting false
 adb logcat -s FirebaseCrashlytics AndroidRuntime
