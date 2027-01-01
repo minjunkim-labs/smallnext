@@ -129,8 +129,7 @@ struct CoreFlowView: View {
                 ? FireflyMotion.reducedCompletion
                 : FireflyMotion.complete * (1 - FireflyMotion.completeArrive)))
             guard completion?.id == running.id else { return }
-            leavingCompletion = true
-            completion = nil
+            endCompletion()
             // 연출 중에 바뀐 화면(다음 행동·보류·오류)은 지금 보이고, 그 안내도 지금 읽는다.
             if case .currentAction = flow.screen { Haptics.light() }
             if let heldAnnouncement { AccessibilityNotification.Announcement(heldAnnouncement).post() }
@@ -180,7 +179,7 @@ struct CoreFlowView: View {
             // 이전 목표의 문구 수정이 다른 목표에 남지 않는다.
             editingGoal = false
             // 다른 목표로 옮기거나 목표를 중단·삭제하면 이전 목표의 연출을 끝낸다.
-            completion = nil
+            endCompletion()
             heldAnnouncement = nil
             scatter = nil
             shownCompleted = completedCount ?? 0
@@ -202,7 +201,7 @@ struct CoreFlowView: View {
             switch newScreen {
             case .currentAction, .awaitingNextAction, .onHold: break
             default:
-                completion = nil
+                endCompletion()
                 heldAnnouncement = nil
             }
             // 답 입력은 지금 보이는 질문에만 쓴다.
@@ -407,8 +406,6 @@ struct CoreFlowView: View {
             suggestionStatus(problem)
         case .currentAction(let card, let smaller):
             actionScreen(card, smaller: smaller)
-                .id(card.id)
-                .transition(.opacity)
         case .awaitingNextAction(let problem):
             suggestionStatus(problem)
         case .onHold(let deferred, let status):
@@ -1590,6 +1587,13 @@ struct CoreFlowView: View {
     }
 
     private var effectRunning: Bool { completion != nil || scatter != nil }
+
+    /// 완료 화면을 끝낸다. 도는 연출이 없으면 아무것도 바꾸지 않는다.
+    private func endCompletion() {
+        guard completion != nil else { return }
+        leavingCompletion = true
+        completion = nil
+    }
 
     private func reportJar(_ frame: CGRect) {
         // 큰 글꼴 등으로 숨긴 병(크기 0)은 자리가 없다. 불티는 글 가운데에서 사라진다.
