@@ -89,6 +89,45 @@ final class UserServerAITests: XCTestCase {
         })
     }
 
+    /// 토큰을 받는 동안 철회하면 서버로 아무것도 보내지 않는다. 동의가 남아 있으면 한 번 보낸다.
+    func testConsentWithdrawnWhileObtainingTheTokenSendsNothing() async throws {
+        let keys = ["user_server_ai", AIConsent.key]
+        let previous = keys.map { UserDefaults.standard.object(forKey: $0) }
+        defer {
+            for (key, value) in zip(keys, previous) {
+                if let value { UserDefaults.standard.set(value, forKey: key) }
+                else { UserDefaults.standard.removeObject(forKey: key) }
+            }
+        }
+        UserDefaults.standard.set(true, forKey: "user_server_ai")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let bundle = try settingsBundle(["SmallnextAPIBaseURL": "https://api.example.invalid",
+                                         "SmallnextSupabaseURL": "https://project.example.invalid",
+                                         "SmallnextSupabasePublishableKey": "sb_publishable_synthetic",
+                                         "SmallnextPrivacyPolicyURL": "https://example.invalid/privacy"])
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OfflineTransport.self]
+        let urlSession = URLSession(configuration: configuration)
+        defer { urlSession.invalidateAndCancel() }
+        for withdraws in [false, true] {
+            let expected: SuggestionFailure = withdraws ? .unavailable : .connectionLost
+            OfflineTransport.log.reset()
+            UserDefaults.standard.set(true, forKey: AIConsent.key)
+            let f = fixture(captchaToken: {
+                if withdraws { UserDefaults.standard.set(false, forKey: AIConsent.key) }
+                return "synthetic-captcha"
+            })
+            let setup = try XCTUnwrap(UserServerAI.configured(bundle: bundle, defaults: defaults, session: urlSession) { _, _, _ in f.identity })
+            do {
+                _ = try await setup.provider.suggest(SuggestionRequest(kind: .firstAction, goal: "정리", currentAction: nil, completedTasks: []))
+                XCTFail("must fail")
+            } catch { XCTAssertEqual(error as? SuggestionFailure, expected) }
+            let authPaths = await f.transport.paths
+            XCTAssertEqual(authPaths, ["/auth/v1/signup"])
+            XCTAssertEqual(OfflineTransport.log.paths, withdraws ? [] : ["/v1/suggestions"])
+        }
+    }
+
     func testBundledUserServerFlagIsOff() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "feature-flags", withExtension: "json"))
         XCTAssertFalse(FeatureFlags.isEnabled("user_server_ai", registry: try Data(contentsOf: url)))
@@ -418,6 +457,28 @@ final class UserServerAITests: XCTestCase {
         return (SupabaseAnonymousIdentity(auth: client, storage: storage, storageKey: "test-session", captchaToken: captchaToken), transport, storage)
     }
 }
+
+#if DEBUG
+/// 앱 서버로 나가는 요청을 기록하고 연결 실패로 끝낸다.
+private final class OfflineTransport: URLProtocol, @unchecked Sendable {
+    static let log = Log()
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.log.record(request.url?.path ?? "")
+        client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+    }
+    override func stopLoading() { }
+
+    final class Log: @unchecked Sendable {
+        private let lock = NSLock()
+        private var values: [String] = []
+        var paths: [String] { lock.withLock { values } }
+        func record(_ path: String) { lock.withLock { values.append(path) } }
+        func reset() { lock.withLock { values = [] } }
+    }
+}
+#endif
 
 private actor AuthTransport {
     let status: Int
