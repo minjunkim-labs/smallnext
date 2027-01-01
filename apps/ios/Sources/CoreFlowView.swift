@@ -55,6 +55,7 @@ struct CoreFlowView: View {
     /// 불티가 출발하는 행동 글 자리와 도착하는 병 자리다(`effectSpace` 기준).
     @State private var textFrame: CGRect?
     @State private var jarFrame: CGRect?
+    @State private var actionHeight: CGFloat = 0
     /// 실행 화면과 완료 연출의 병이 함께 쓰는 움직임 시계다.
     @State private var jarMotion = JarMotion()
     /// 되돌린 원래 행동이다. 이 행동이 현재 행동인 동안 작은 행동이 보류로 간 것을 알린다.
@@ -975,6 +976,7 @@ struct CoreFlowView: View {
                     .fireflyPaused(effectRunning)
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { actionHeight = $0 }
         }
     }
 
@@ -1582,7 +1584,11 @@ struct CoreFlowView: View {
         let completedNow = completedCount ?? 0
         defer { shownCompleted = completedNow }
         var oldCard: ActionCard?
-        if case .currentAction(let card, _) = oldScreen { oldCard = card }
+        var asked = false
+        if case .currentAction(let card, let smaller) = oldScreen {
+            oldCard = card
+            if case .question = smaller { asked = true }
+        }
         var newCard: ActionCard?
         if case .currentAction(let card, _) = newScreen { newCard = card }
         // 보이던 행동이 사라지며 완료 수가 하나 늘었으면 그 행동을 완료한 것이다.
@@ -1591,7 +1597,9 @@ struct CoreFlowView: View {
             // 완료를 누른 직후 햅틱과 `하나 끝났어요.`를 바로 낸다. 병에 닿는 순간은 병의 새 점만 켠다.
             Haptics.complete()
             // 병이 숨은 동안(큰 글꼴)에는 연출 중에도 병을 숨기고, 모션 줄이기처럼 불티 없이 문구와 햅틱만 남긴다(DESIGN 큰 글꼴).
-            completion = Completion(text: textFrame, completedBefore: shownCompleted, reduced: reduceMotion || jarFrame == nil, jar: jarFrame != nil)
+            // 질문이 본문에 있었으면 연출과 함께 막대가 다시 나와 남는 공간이 달라진다. 이때는 높이를 남기지 않는다.
+            completion = Completion(text: textFrame, completedBefore: shownCompleted, reduced: reduceMotion || jarFrame == nil,
+                                    jar: jarFrame != nil, contentHeight: asked ? 0 : actionHeight)
             return true
         }
         if let oldCard, let newCard, newCard.origin?.id == oldCard.id {
@@ -1619,6 +1627,7 @@ struct CoreFlowView: View {
                        sparkle: completionArrived && completion.completedBefore >= FireflyMotion.jarCap)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { reportJar($0) }
             CompletionText(reduced: completion.reduced)
+                .frame(minHeight: completion.contentHeight, alignment: .top)
         }
     }
 

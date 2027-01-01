@@ -305,7 +305,12 @@ internal fun CoreFlowScreen(
                 // 완료를 누른 직후 햅틱과 `하나 끝났어요.`를 바로 낸다. 병에 닿는 순간은 병의 새 점만 켠다.
                 Haptics.complete(view)
                 // 병이 숨은 동안(큰 글꼴)에는 연출 중에도 병을 숨기고, 모션 줄이기처럼 불티 없이 문구와 햅틱만 남긴다(DESIGN 큰 글꼴).
-                completion = Completion(old.id, anchors.text, shownCompleted, reduced() || anchors.jar == null, jar = anchors.jar != null)
+                // 질문이 본문에 있었으면 연출과 함께 막대가 다시 나와 남는 공간이 달라진다. 이때는 높이를 남기지 않는다.
+                val asked = (shown as? ProgressScreen.CurrentAction)?.smaller is SmallerStatus.Question
+                completion = Completion(
+                    old.id, anchors.text, shownCompleted, reduced() || anchors.jar == null,
+                    jar = anchors.jar != null, contentHeight = if (asked) 0 else anchors.contentHeight,
+                )
             } else {
                 if (old != null && new != null && old.id != new.id) {
                     if (new.origin?.id == old.id) {

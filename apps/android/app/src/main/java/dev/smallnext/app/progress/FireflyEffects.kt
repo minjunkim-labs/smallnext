@@ -36,6 +36,8 @@ internal const val EMBERS = "embers"
 internal class EffectAnchors {
     var text by mutableStateOf<Rect?>(null)
     var jar by mutableStateOf<Rect?>(null)
+    /** 행동 글과 그 아래 내용의 높이(px)다. */
+    var contentHeight = 0
     val jarMotion = JarMotion()
 }
 
@@ -43,8 +45,18 @@ internal class EffectAnchors {
  * 완료 연출 하나다. [completedBefore]는 누르기 전의 완료 수로, 병에 닿기 전까지 병은 이 수를 보인다.
  * [reduced]는 연출을 시작할 때 읽은 모션 줄이기다.
  */
-/** [jar]는 완료를 누른 순간 병이 보였는지다. 숨어 있었으면(큰 글꼴) 연출 중에도 병을 그리지 않는다. */
-internal data class Completion(val actionId: Long, val text: Rect?, val completedBefore: Int, val reduced: Boolean, val jar: Boolean = true)
+/**
+ * [jar]는 완료를 누른 순간 병이 보였는지다. 숨어 있었으면(큰 글꼴) 연출 중에도 병을 그리지 않는다.
+ * [contentHeight]는 완료하기 전 행동 글과 그 아래 내용의 높이(px)다. 연출 동안 이 높이를 남겨 병이 움직이지 않는다.
+ */
+internal data class Completion(
+    val actionId: Long,
+    val text: Rect?,
+    val completedBefore: Int,
+    val reduced: Boolean,
+    val jar: Boolean = true,
+    val contentHeight: Int = 0,
+)
 
 /** 더 작게 연출 하나다. 옛 행동 글 자리에서 불티가 흩어진다. */
 internal data class Scatter(val actionId: Long, val text: Rect?)
