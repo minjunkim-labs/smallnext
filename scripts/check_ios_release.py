@@ -11,6 +11,7 @@ import plistlib
 import re
 import sys
 from urllib.parse import urlsplit
+from xml.parsers.expat import ExpatError
 import zipfile
 
 BUNDLE_ID = "dev.smallnext.app"
@@ -24,6 +25,8 @@ PATTERNS = {
     "SmallnextFirebaseProjectID": ("SMALLNEXT_FIREBASE_PROJECT_ID", r"[a-z][a-z0-9-]{4,28}[a-z0-9]"),
     "SmallnextFirebaseAPIKey": ("SMALLNEXT_FIREBASE_API_KEY", r"AIza[A-Za-z0-9_-]{35}"),
 }
+# Narrower than a URL allows, so a placeholder such as <project-ref> fails here as it does in the app.
+HOST = r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+"
 SITE_KEY = r"[A-Za-z0-9_-]{1,256}"
 
 
@@ -52,7 +55,7 @@ def https(value, origin):
         url.port
     except ValueError:
         return False
-    if url.scheme.lower() != "https" or not url.hostname or "@" in url.netloc or re.search(r"\s", value):
+    if url.scheme.lower() != "https" or not re.fullmatch(HOST, url.hostname or "") or "@" in url.netloc or re.search(r"\s", value):
         return False
     return not origin or (url.path in ("", "/") and "?" not in value and "#" not in value)
 
@@ -93,7 +96,8 @@ def main(argv=None):
     try:
         info, flags = read_app(args.app)
         found = problems(info, flags)
-    except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, plistlib.InvalidFileException) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ExpatError, zipfile.BadZipFile,
+            plistlib.InvalidFileException) as error:
         print(f"Could not read the app: {error}", file=sys.stderr)
         return 1
     print(f"Version {info.get('CFBundleShortVersionString')} ({info.get('CFBundleVersion')})")

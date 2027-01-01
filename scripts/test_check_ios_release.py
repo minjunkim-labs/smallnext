@@ -47,9 +47,11 @@ class ReleaseAppTests(unittest.TestCase):
             "SmallnextAPIBaseURL": "http://api.example.com", "SmallnextSupabaseURL": "https://project.example.com/rest",
             "SmallnextPrivacyPolicyURL": "https:/", "SmallnextSupabasePublishableKey": "sb_secret_value",
             "SmallnextFirebaseSenderID": "456", "SmallnextTurnstileSiteKey": "has space",
+            "SmallnextAuthCaptchaURL": "https://<domain>",
         }.items():
             with self.subTest(key=key):
                 self.assertEqual(len(self.problems(**{key: value})), 1)
+        self.assertEqual(len(self.problems(SmallnextSupabaseURL="https://<project-ref>.supabase.co")), 1)
 
     def test_rejects_debug_simulator_and_switched_off_apps(self):
         self.assertEqual(len(self.problems(CFBundleIdentifier="dev.smallnext.app.devicecheck")), 1)
@@ -76,8 +78,14 @@ class ReleaseAppTests(unittest.TestCase):
                         self.assertEqual(release.main([str(path)]), 0)
                     self.assertIn("Version 1.0.0 (1)", output.getvalue())
                     self.assertNotIn("example.com", output.getvalue())
-            with contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(release.main([str(Path(folder) / "missing.app")]), 1)
+            for plist in (b"<?xml version='1.0'?><plist><dict>", plistlib.dumps([]), None):
+                if plist is None:
+                    (app / "Info.plist").unlink()
+                else:
+                    (app / "Info.plist").write_bytes(plist)
+                with self.subTest(plist=plist), contextlib.redirect_stderr(io.StringIO()) as error:
+                    self.assertEqual(release.main([str(app)]), 1)
+                    self.assertIn("Could not read the app", error.getvalue())
 
     def test_covers_every_setting_in_the_release_plist(self):
         plist = plistlib.loads((ROOT / "apps/ios/Config/Release.plist").read_bytes())
