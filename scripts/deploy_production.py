@@ -190,7 +190,7 @@ def apply(args, directory, metadata, tags):
     environment = configured["services"]["api"]["environment"]
     check_ai_mode(args.server_ai, environment)
     if args.server_ai == "off":
-        # Without this line the image follows its own flag default, which can be ON.
+        # State OFF explicitly, so a deployment never depends on the image's own default.
         env["USER_SERVER_AI"] = "0"
     for tag in tags:
         existing = command(["docker", "image", "inspect", tag], check=False)

@@ -1,4 +1,4 @@
-//! User API. The registered flag is OFF until a separate release decision.
+//! User API. OFF unless the server's environment has USER_SERVER_AI=1.
 mod admission;
 mod auth;
 pub mod budget;
@@ -79,13 +79,8 @@ pub(crate) struct Server {
 
 impl Config {
     pub fn from_environment() -> Result<Option<Self>, &'static str> {
-        let enabled = crate::transport::flag_default("user_server_ai");
-        let enabled = match std::env::var("USER_SERVER_AI") {
-            Ok(value) => value == "1",
-            Err(std::env::VarError::NotPresent) => enabled,
-            Err(_) => false,
-        };
-        if !enabled {
+        // Only the environment turns paid AI on; the app's feature flags do not.
+        if std::env::var("USER_SERVER_AI").as_deref() != Ok("1") {
             return Ok(None);
         }
         let url = required("SUPABASE_URL")?;

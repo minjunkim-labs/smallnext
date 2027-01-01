@@ -16,19 +16,19 @@ DB·인증의 선택 이유와 대안·제약은 [Supabase 선택 ADR](adr/0002-
 ## 서버 계약
 
 공개 계약은 Rust에서 생성한 [OpenAPI](../contracts/openapi.json)가 기준입니다.
-`POST /v1/suggestions`는 `user_server_ai`가 ON일 때만 등록됩니다. OFF에서는 404입니다.
+`POST /v1/suggestions`는 서버의 `USER_SERVER_AI`가 `1`일 때만 등록됩니다. OFF에서는 404입니다.
 요청은 `state_key`와 기존 `AiInput`을 포함합니다. 본문 전체의 한도는 32 KiB입니다.
 앱은 HTTPS의 `Authorization: Bearer`로 Supabase access token을 보냅니다.
 서버는 프로젝트 JWKS의 ES256 또는 RS256 서명과 `iss`, `aud`, `exp`, `iat`, `sub`를 확인합니다.
 `role=authenticated`, `is_anonymous=true`와 유효한 `session_id`를 요구합니다. HS256 토큰은 허용하지 않습니다.
 서버는 UID 허용 목록을 확인합니다. `AI_PUBLIC_ACCESS=1`일 때만 허용 목록 없이 인증된 익명 사용자를 받습니다([#237](https://github.com/minjunkim-labs/smallnext/issues/237) 공개 베타). 각 요청에서 Auth의 `/auth/v1/user`와 DB의 `smallnext_session_active`를 함께 조회합니다.
 계정 삭제·차단, 세션 로그아웃·만료 또는 조회 실패에서는 AI를 호출하지 않습니다.
-`DELETE /v1/account`도 같은 플래그와 인증 검사를 따릅니다. 허용 UID 목록만 적용하지 않아 모든 익명 사용자가 자기 계정을 지울 수 있습니다(App Review 5.1.1(v)).
+`DELETE /v1/account`도 같은 설정과 인증 검사를 따릅니다. 허용 UID 목록만 적용하지 않아 모든 익명 사용자가 자기 계정을 지울 수 있습니다(App Review 5.1.1(v)).
 그 계정의 일일 사용 횟수와 Supabase 익명 계정을 한 transaction에서 지우고 204로 답합니다. 계정을 지우지 못하면 사용 횟수도 남기고 503으로 답합니다.
 DB 함수 `smallnext_delete_anonymous_user`는 익명 계정만 지우고 `smallnext_api`만 실행합니다. 세션은 Supabase Auth의 외래 키로 함께 지워집니다.
 이 함수는 migrate용 schema owner(`postgres`)의 권한으로 `auth.users`의 행을 지웁니다. 권한이 없으면 삭제가 모두 503이 되고 사용 횟수도 남습니다. 실제 프로젝트의 확인 결과는 [Supabase Free 연결 확인](#supabase-free-연결-확인과-남은-조건)에 있습니다.
 삭제 직전에 인증을 통과한 AI 요청이 진행 중이면 그 요청이 그날의 사용 횟수 행을 다시 만들 수 있습니다. 이 행은 다른 사용 횟수처럼 30일 기한에 삭제됩니다. `AI_USAGE_HASH_KEY`를 바꾸면 이전 키의 행은 계정 삭제로 찾지 못하고 30일 기한에 삭제됩니다.
-`POST /v1/suggestion-reports`는 앱의 `제안 신고`를 받습니다. 플래그·인증·허용 UID·32 KiB 한도는 `/v1/suggestions`와 같습니다. 본문은 `kind`·`reason`·`text`(1~2,000자)뿐이고 다른 필드가 있으면 400입니다. 저장하면 204로 답합니다.
+`POST /v1/suggestion-reports`는 앱의 `제안 신고`를 받습니다. 서버 AI 설정·인증·허용 UID·32 KiB 한도는 `/v1/suggestions`와 같습니다. 본문은 `kind`·`reason`·`text`(1~2,000자)뿐이고 다른 필드가 있으면 400입니다. 저장하면 204로 답합니다.
 신고는 계정마다 UTC 하루 10건, 서버 전체 하루 200건까지 받고 넘으면 429입니다. AI 예산·일일 제안 횟수·처리 자리를 쓰지 않고, 예산을 다 써도 받습니다.
 계정별 신고 수는 프로세스 메모리에만 둡니다. DB에 계정과 이어지는 값을 남기지 않기 위해서입니다. 서버를 다시 시작하면 0부터 셉니다. 전체 한도는 DB의 행 수로 셉니다. 잠그지 않으므로 동시에 온 신고는 전체 한도를 DB 연결 수만큼 넘을 수 있습니다.
 공개 JWKS만 응답의 유효기간 내 최대 10분 동안 메모리에 캐시합니다. 계정·세션 판정은 캐시하지 않습니다.
@@ -168,7 +168,7 @@ iOS는 SDK가 세션을 지우므로 그 요청은 `사용 불가`로 끝나고,
 예제 설정의 두 호출 예약은 0.028192 USD입니다. 이는 API 청구 예상액이 아닙니다.
 구성 단가가 이 최소값보다 낮으면 시작을 거부합니다. 가격이 바뀌면 최소값과 확인 기록을 함께 갱신합니다.
 필수 값이 없거나 두 호출 예약이 평가 예산보다 크면 서버 시작을 거부합니다.
-`USER_SERVER_AI=0`은 정적 기본값보다 우선합니다. 잘못된 명시 값도 OFF입니다.
+서버 AI는 `USER_SERVER_AI=1`일 때만 켜집니다. 값이 없거나 다르면 OFF이고, 앱의 피처 플래그는 서버에 영향을 주지 않습니다.
 `AI_MODEL_CONFIRMED=1`은 확인 기록을 대신하지 않습니다. 모의 응답으로 API 가용성을 확인했다고 보고하지 마십시오.
 TLS·서버 주소·허용 사용자·DB 최소 권한·삭제 스케줄러를 준비하기 전에는 사용자용 서버를 공개하지 마십시오.
 제공사 요청은 Anthropic Messages의 단일 user message와 JSON schema 출력입니다.
