@@ -110,6 +110,8 @@ struct FireflyJar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
     @State private var flash = 0.0
+    /// 병의 옆면, 바닥, 뚜껑 선은 상자의 가장자리를 지난다. Canvas를 이만큼 넓혀 선의 바깥쪽 절반이 잘리지 않게 한다.
+    private static let lineRoom: CGFloat = 1
 
     var body: some View {
         let visible = min(max(completed, 0), FireflyMotion.jarCap)
@@ -118,7 +120,10 @@ struct FireflyJar: View {
         TimelineView(.animation(paused: movingCount == nil || motion.startedAt == nil)) { timeline in
             let seconds = reduceMotion ? 0 : motion.seconds(at: timeline.date)
             Canvas { context, size in
-                let jar = CGRect(x: 0, y: 2, width: size.width, height: size.height - 2)
+                // `JarAboveLayout`은 병을 숨길 때 크기 0을 준다. 그때도 Canvas는 넓힌 만큼 남으므로 그리지 않는다.
+                guard size.width > 2 * Self.lineRoom, size.height > 2 * Self.lineRoom else { return }
+                context.translateBy(x: Self.lineRoom, y: Self.lineRoom)
+                let jar = CGRect(x: 0, y: 2, width: size.width - 2 * Self.lineRoom, height: size.height - 2 * Self.lineRoom - 2)
                 // 빛 번짐이 Canvas 밖으로 나가면 잘려서 네모 경계가 보인다.
                 context.fireflyGlow(at: CGPoint(x: jar.midX, y: jar.minY + jar.height * 0.6), radius: min(jar.width / 2, jar.height * 0.4), alpha: 0.12)
                 context.stroke(FireflyMath.jarPath(jar), with: .color(FireflyColor.jarLine), lineWidth: 1.5)
@@ -130,6 +135,7 @@ struct FireflyJar: View {
                     context.firefly(at: FireflyMath.roam(jar: jar, k: k, seconds: seconds, amount: amount), alpha: 1, flicker: flicker + 0.6 * flash)
                 }
             }
+            .padding(-Self.lineRoom)
         }
         // 빈 병은 입자·햅틱 없이 떠오르기만 한다. 모션 줄이기면 바로 보인다.
         .opacity(hidden ? 0 : 1)
