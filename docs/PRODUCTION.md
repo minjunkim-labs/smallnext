@@ -288,17 +288,16 @@ sudo systemctl enable --now smallnext-ai-health.timer
 ### 예약 작업의 실패를 알린다
 
 월 삭제와 예산 백업이 실패하면 `smallnext-job-alert@.service`가 위와 같은 텔레그램 설정으로 어느 작업이 실패했는지와 볼 로그를 보낸다. 오류 원문과 값은 보내지 않는다.
-실패할 때마다 한 번 보내고, 보내지 못하면 1분 뒤 한 번 더 시도한다. 서버 전체가 멈추면 이 알림도 오지 않는다.
-위의 1~5번으로 텔레그램 설정을 마친 뒤 설치한다. 서버 AI가 OFF여도 설치할 수 있다. 마지막 두 줄은 실제로 실패한 것처럼 알림을 하나씩 보내므로, 둘 다 도착하는지 확인한다.
+실패할 때마다 한 번 보낸다. 보내지 못하면 보낼 때까지 15분마다 다시 시도하므로, 인터넷이 끊겨서 난 실패도 연결이 돌아온 뒤에 온다. 서버 전체가 멈추면 이 알림도 오지 않는다.
+위의 1~5번으로 텔레그램 설정을 마친 뒤 설치한다. 서버 AI가 OFF여도 설치할 수 있다. 월 삭제 서비스도 다시 설치해 알림과 이어지게 한다. 마지막 두 줄은 실제로 실패한 것처럼 알림을 하나씩 보내므로, 둘 다 도착하는지 확인한다. 도착하지 않으면 설정을 고치고 같은 줄을 다시 실행한다.
 
 ```sh
 sudo install -m 0644 infra/production/systemd/smallnext-job-alert@.service /etc/systemd/system/
+sudo install -m 0644 infra/production/systemd/smallnext-purge-ai-budget.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl start smallnext-job-alert@purge.service
-sudo systemctl start smallnext-job-alert@backup.service
+sudo systemctl restart smallnext-job-alert@purge.service
+sudo systemctl restart smallnext-job-alert@backup.service
 ```
-
-월 삭제 서비스를 이 알림이 생기기 전에 설치했다면 [5단계](#5-월-삭제-일정을-등록한다)의 첫 `install`도 다시 실행한다.
 
 ## 서버 오류를 Sentry로 받는다
 

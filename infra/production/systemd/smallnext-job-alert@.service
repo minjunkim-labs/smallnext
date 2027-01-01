@@ -2,9 +2,9 @@
 Description=Tell the owner over Telegram that the Smallnext %i job failed
 Wants=network-online.target
 After=network-online.target
-# One retry; the next failed run starts this service again.
-StartLimitIntervalSec=600
-StartLimitBurst=2
+# Keep trying until it is sent: the monthly job does not fail again for weeks, and
+# the network that broke the job is often the network this message needs.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
@@ -12,7 +12,7 @@ WorkingDirectory=/opt/smallnext
 EnvironmentFile=/etc/smallnext/alert.env
 ExecStart=/usr/bin/python3 scripts/send_ai_alert.py --failed-job %i
 Restart=on-failure
-RestartSec=60
+RestartSec=15min
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=smallnext-job-alert
