@@ -260,6 +260,9 @@ internal fun CoreFlowScreen(
     // 효과를 시작할 때 읽는 모션 줄이기다. 세션 중 바꾼 설정도 다음 효과부터 따른다.
     val reduced = { reduceMotion ?: animationsRemoved() }
     val anchors = remember { EffectAnchors() }
+    val density = LocalDensity.current
+    val largeText = isLargeText()
+    val compactHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } < COMPACT_HEIGHT.dp
     // 완료 연출 동안에는 다음 화면 대신 `하나 끝났어요.`를 보인다. 진행 모델은 기다리지 않는다.
     var completion by remember { mutableStateOf<Completion?>(null) }
     var arrived by remember { mutableStateOf(false) }
@@ -306,10 +309,10 @@ internal fun CoreFlowScreen(
                 Haptics.complete(view)
                 // 병이 숨은 동안(큰 글꼴)에는 연출 중에도 병을 숨기고, 모션 줄이기처럼 불티 없이 문구와 햅틱만 남긴다(DESIGN 큰 글꼴).
                 // 질문이 본문에 있었으면 연출과 함께 막대가 다시 나와 남는 공간이 달라진다. 이때는 높이를 남기지 않는다.
-                val asked = (shown as? ProgressScreen.CurrentAction)?.smaller is SmallerStatus.Question
+                val barReturns = !largeText && !compactHeight && (shown as? ProgressScreen.CurrentAction)?.smaller is SmallerStatus.Question
                 completion = Completion(
                     old.id, anchors.text, shownCompleted, reduced() || anchors.jar == null,
-                    jar = anchors.jar != null, contentHeight = if (asked) 0 else anchors.contentHeight,
+                    jar = anchors.jar != null, contentHeight = if (barReturns) 0 else anchors.contentHeights[old.id] ?: 0,
                 )
             } else {
                 if (old != null && new != null && old.id != new.id) {
@@ -456,9 +459,6 @@ internal fun CoreFlowScreen(
         }
     }
     val completeCard = { actionId: Long -> barCommand(actionId) { flow.complete(actionId) } }
-    val density = LocalDensity.current
-    val largeText = isLargeText()
-    val compactHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } < COMPACT_HEIGHT.dp
     // 답 입력은 높아서 본문에 둔다. 질문이 나타나면 고정을 풀고 질문으로 스크롤한다.
     val asking = (screen as? ProgressScreen.CurrentAction)?.smaller is SmallerStatus.Question
     // 완료 연출 동안에는 다음 화면이 오기 전이라도 막대를 그 자리에 둔다(누를 수 없음).

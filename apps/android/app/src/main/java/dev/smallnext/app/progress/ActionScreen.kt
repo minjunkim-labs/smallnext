@@ -125,7 +125,7 @@ internal fun ActionContent(
         if (draftText != card.draft) lastSave[0] = saveDraft(draftText, card.id)
     }
     JarAbove(availableHeight, jar = { FireflyJar(completed, reduceMotion, anchors.jarMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }) }) {
-        Column(Modifier.onSizeChanged { anchors.contentHeight = it.height }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.onSizeChanged { anchors.contentHeights[card.id] = it.height }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val quiet = card.origin != null
             Text(
                 card.task,

@@ -55,7 +55,8 @@ struct CoreFlowView: View {
     /// 불티가 출발하는 행동 글 자리와 도착하는 병 자리다(`effectSpace` 기준).
     @State private var textFrame: CGRect?
     @State private var jarFrame: CGRect?
-    @State private var actionHeight: CGFloat = 0
+    /// 행동마다 잰 행동 글과 그 아래 내용의 높이다. 화면이 바뀌는 동안 사라지는 행동도 다시 재므로 행동 ID로 나눈다.
+    @State private var contentHeights: [Int64: CGFloat] = [:]
     /// 실행 화면과 완료 연출의 병이 함께 쓰는 움직임 시계다.
     @State private var jarMotion = JarMotion()
     /// 되돌린 원래 행동이다. 이 행동이 현재 행동인 동안 작은 행동이 보류로 간 것을 알린다.
@@ -976,7 +977,7 @@ struct CoreFlowView: View {
                     .fireflyPaused(effectRunning)
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { actionHeight = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeights[card.id] = $0 }
         }
     }
 
@@ -1584,10 +1585,10 @@ struct CoreFlowView: View {
         let completedNow = completedCount ?? 0
         defer { shownCompleted = completedNow }
         var oldCard: ActionCard?
-        var asked = false
+        var barReturns = false
         if case .currentAction(let card, let smaller) = oldScreen {
             oldCard = card
-            if case .question = smaller { asked = true }
+            barReturns = pinsCommands(nil) && !pinsCommands(smaller)
         }
         var newCard: ActionCard?
         if case .currentAction(let card, _) = newScreen { newCard = card }
@@ -1599,7 +1600,7 @@ struct CoreFlowView: View {
             // 병이 숨은 동안(큰 글꼴)에는 연출 중에도 병을 숨기고, 모션 줄이기처럼 불티 없이 문구와 햅틱만 남긴다(DESIGN 큰 글꼴).
             // 질문이 본문에 있었으면 연출과 함께 막대가 다시 나와 남는 공간이 달라진다. 이때는 높이를 남기지 않는다.
             completion = Completion(text: textFrame, completedBefore: shownCompleted, reduced: reduceMotion || jarFrame == nil,
-                                    jar: jarFrame != nil, contentHeight: asked ? 0 : actionHeight)
+                                    jar: jarFrame != nil, contentHeight: barReturns ? 0 : contentHeights[oldCard.id] ?? 0)
             return true
         }
         if let oldCard, let newCard, newCard.origin?.id == oldCard.id {

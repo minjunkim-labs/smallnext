@@ -36,8 +36,8 @@ internal const val EMBERS = "embers"
 internal class EffectAnchors {
     var text by mutableStateOf<Rect?>(null)
     var jar by mutableStateOf<Rect?>(null)
-    /** 행동 글과 그 아래 내용의 높이(px)다. */
-    var contentHeight = 0
+    /** 행동마다 잰 행동 글과 그 아래 내용의 높이(px)다. 화면이 바뀌는 동안 사라지는 행동도 다시 재므로 행동 ID로 나눈다. */
+    val contentHeights = mutableMapOf<Long, Int>()
     val jarMotion = JarMotion()
 }
 
