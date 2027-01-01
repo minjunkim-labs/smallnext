@@ -1,6 +1,7 @@
 import Foundation
 import SmallnextCore
 import Auth
+import Security
 
 /// 사용자 서버의 주소와 Supabase 익명 신원을 연결한다.
 enum UserServerAI {
@@ -74,7 +75,7 @@ final class SupabaseAnonymousIdentity {
     private var awaitingCaptcha = false
 
     convenience init(projectURL: URL, publishableKey: String, captcha: TurnstileConfiguration? = nil) {
-        let storage = KeychainLocalStorage(service: "dev.smallnext.app.supabase")
+        let storage = SessionKeychain(service: "dev.smallnext.app.supabase")
         let key = "session.\(projectURL.host ?? "")"
         let auth = AuthClient(
             url: projectURL.appendingPathComponent("auth/v1"),
@@ -196,4 +197,27 @@ final class SupabaseAnonymousIdentity {
             throw SuggestionFailure.unavailable
         }
     }
+}
+
+/// 익명 세션을 두는 Keychain이다. SDK의 저장소는 항목이 없을 때도 오류를 던져 잠긴 Keychain과 구분되지 않는다.
+/// 항목이 없으면 `nil`을 주고, 읽지 못할 때만 오류를 던진다. 저장 형식과 자리는 SDK 저장소 그대로다.
+struct SessionKeychain: AuthLocalStorage {
+    private let service: String
+    private let keychain: KeychainLocalStorage
+
+    init(service: String) {
+        self.service = service
+        keychain = KeychainLocalStorage(service: service)
+    }
+
+    func store(key: String, value: Data) throws { try keychain.store(key: key, value: value) }
+
+    func retrieve(key: String) throws -> Data? {
+        let status = SecItemCopyMatching([
+            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: key
+        ] as CFDictionary, nil)
+        return status == errSecItemNotFound ? nil : try keychain.retrieve(key: key)
+    }
+
+    func remove(key: String) throws { try keychain.remove(key: key) }
 }
