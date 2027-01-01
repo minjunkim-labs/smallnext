@@ -328,26 +328,29 @@ SMALLNEXT_TURNSTILE_SITE_KEY=
 `release` 빌드 타입은 Git 밖 Gradle 속성 넷이 모두 있을 때만 서명합니다. 넷 다 없으면 지금처럼 서명 없이 빌드합니다. 일부만 있으면 빌드가 멈춥니다.
 스토어의 앱 등록과 서명 키 생성은 사람이 합니다. 키스토어 파일과 비밀번호는 저장소 밖에 두고 커밋하지 않습니다.
 
-서명 키는 한 번만 만들고 모든 스토어에서 같은 키를 씁니다. 그래야 어느 스토어에서 받은 앱이든 서로 이어서 업데이트할 수 있습니다.
+키는 둘을 만듭니다. 서명 키는 사용자에게 가는 앱에 서명하고, 모든 스토어에서 같은 키를 씁니다. 그래야 어느 스토어에서 받은 앱이든 서로 이어서 업데이트할 수 있습니다. 업로드 키는 Play에 올리는 파일에만 서명하고, 잃어버리면 새로 바꿀 수 있습니다.
 
 ```sh
-keytool -genkeypair -v -keystore "$HOME/smallnext-release.jks" -alias smallnext \
-  -keyalg RSA -keysize 4096 -validity 10000
+keytool -genkeypair -v -keystore "$HOME/smallnext-release.jks" -alias smallnext -keyalg RSA -keysize 4096 -validity 10000
+keytool -genkeypair -v -keystore "$HOME/smallnext-upload.jks" -alias upload -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-- 비밀번호는 명령이 묻는 자리에 직접 적습니다. 명령줄에 넣지 않습니다. 이름과 조직은 인증서에 남아 누구나 볼 수 있습니다.
-- 키 파일과 비밀번호를 서로 다른 안전한 곳에 백업합니다. 잃어버리면 Play 밖의 스토어에서는 같은 앱으로 업데이트할 수 없습니다.
-- Play는 기본으로 Google이 만든 키로 서명합니다. 공개 테스트나 프로덕션에 처음 내기 전에 Play 앱 서명 화면의 `키 변경`에서 이 키를 등록합니다. 그 뒤에는 바꿀 수 없습니다([Play 안내](https://support.google.com/googleplay/android-developer/answer/9842756)). 등록 방법은 그 화면의 안내를 따릅니다.
-- Play에 서명 키를 등록한 뒤에는 업로드 키를 따로 만들어 등록하고, Play에 올릴 빌드에는 업로드 키를 씁니다. 업로드 키는 새로 바꿀 수 있지만 서명 키는 바꾸기 어렵습니다.
-- 아래 파일에는 비밀번호가 그대로 남습니다. `chmod 600 ~/.gradle/gradle.properties`로 본인만 읽게 합니다. `KEY_ALIAS`는 `smallnext`이고, `KEY_PASSWORD`는 `STORE_PASSWORD`와 같습니다.
+비밀번호는 명령이 묻는 자리에 직접 적고 명령줄에 넣지 않습니다. 이름과 조직은 인증서에 남아 누구나 볼 수 있습니다. 서명 키 파일과 비밀번호는 서로 다른 안전한 곳에 백업합니다. 잃어버리면 Play 밖의 스토어에서는 같은 앱으로 업데이트할 수 없습니다.
+
+1. 아래 파일에 업로드 키의 네 값을 적고 AAB를 만들어 Play에 올립니다.
+2. 공개 테스트나 프로덕션에 처음 내기 전에 Play 앱 서명 화면의 `키 변경`에서 서명 키를 등록합니다. Play는 기본으로 Google이 만든 키를 쓰고, 낸 뒤에는 바꿀 수 없습니다([Play 안내](https://support.google.com/googleplay/android-developer/answer/9842756)).
+3. 다른 스토어도 AAB는 스토어가 서명합니다. 처음 올릴 때 스토어가 만드는 키를 고르지 않고 서명 키를 등록합니다. 원스토어는 AAB로 시작하면 APK로 돌아갈 수 없습니다([원스토어 안내](https://onestore-dev.gitbook.io/dev/docs/apps/product/android/app-signing)).
 
 ```properties
 # ~/.gradle/gradle.properties
-SMALLNEXT_RELEASE_STORE_FILE=/절대/경로/smallnext-release.jks
+SMALLNEXT_RELEASE_STORE_FILE=/절대/경로/smallnext-upload.jks
 SMALLNEXT_RELEASE_STORE_PASSWORD=
-SMALLNEXT_RELEASE_KEY_ALIAS=
+SMALLNEXT_RELEASE_KEY_ALIAS=upload
 SMALLNEXT_RELEASE_KEY_PASSWORD=
 ```
+
+`KEY_PASSWORD`는 `STORE_PASSWORD`와 같습니다. 비밀번호가 그대로 남으므로 `chmod 600 ~/.gradle/gradle.properties`로 본인만 읽게 합니다.
+스토어가 서명 키로 서명한 파일을 요구하면 네 값을 함께 바꿔 다시 빌드합니다. 올리기 전에 `keytool -printcert -jarfile <AAB>`로 어느 키인지 봅니다.
 
 ```sh
 (cd apps/android && ./gradlew bundleRelease) &&

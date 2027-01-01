@@ -105,7 +105,7 @@ def main(argv=None):
         print(f"Could not check the app: {error}", file=sys.stderr)
         return 1
     if not settings.get(CAPTCHA[0]):
-        print("CAPTCHA is not set; sign-up works only while the Supabase CAPTCHA setting is OFF")
+        print("CAPTCHA is not set in the settings file; sign-up works only while the Supabase CAPTCHA setting is OFF")
     for problem in found:
         print(f"FAIL {problem}", file=sys.stderr)
     if not found:
