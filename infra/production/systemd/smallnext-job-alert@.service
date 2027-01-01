@@ -12,6 +12,8 @@ WorkingDirectory=/opt/smallnext
 EnvironmentFile=/etc/smallnext/alert.env
 ExecStart=/usr/bin/python3 scripts/send_ai_alert.py --failed-job %i
 Restart=on-failure
+# Wrong arguments, such as from a rolled-back script, never fix themselves.
+RestartPreventExitStatus=2
 RestartSec=15min
 StandardOutput=journal
 StandardError=journal
