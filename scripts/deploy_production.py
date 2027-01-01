@@ -39,7 +39,8 @@ SNAPSHOT = (
     "infra/production/systemd/smallnext-purge-ai-budget.timer",
     "infra/production/systemd/smallnext-ai-health.service",
     "infra/production/systemd/smallnext-ai-health.timer",
-    "infra/production/systemd/smallnext-ai-alert.service", "scripts/send_ai_alert.py",
+    "infra/production/systemd/smallnext-ai-alert.service",
+    "infra/production/systemd/smallnext-job-alert@.service", "scripts/send_ai_alert.py",
     "scripts/deploy_production.py", "scripts/draft_release.py", "scripts/trusted_ci.py",
     "scripts/ci_scope.py", "scripts/review_context.py",
 )
