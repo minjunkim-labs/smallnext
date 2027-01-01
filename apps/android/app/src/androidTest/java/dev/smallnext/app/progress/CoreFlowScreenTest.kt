@@ -986,7 +986,8 @@ class CoreFlowScreenTest {
         val done = box("하나 끝났어요.")!!
         compose.waitUntil(10_000) {
             compose.mainClock.advanceTimeByFrame()
-            box(second.task) != null
+            // 연출이 시작되기 전 한 프레임 동안 다음 행동이 먼저 나올 수 있다. 연출이 끝난 뒤의 것만 본다.
+            box(second.task) != null && !embersShown
         }
         val next = box(second.task)!!
         assertTrue("$next $done", next.top < done.top)
