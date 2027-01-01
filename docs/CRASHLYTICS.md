@@ -26,7 +26,7 @@
 사람이 확인합니다. 하나라도 빠지면 오류가 나도 알 수 없거나 읽을 수 없습니다.
 
 1. 이 변경을 담은 처리방침을 먼저 공개합니다. 앱보다 늦으면 안내와 실제 전송이 어긋납니다.
-2. 출시 빌드에 핵심 흐름과 서버 AI 플래그가 기본 ON인지 보고, Firebase 공개 설정 네 항목을 넣습니다. 하나라도 빠지면 수집이 조용히 꺼집니다. 합성 크래시는 Debug에서만 되므로 이 누락을 잡지 못합니다. iOS는 [`check_ios_release.py`](DEVELOPMENT.md#app-store에-올릴-빌드)로 누락을 확인합니다. 출시 빌드의 `AI와 내 정보`에 `오류 기록 보내기 켜기`가 보이는지 확인합니다.
+2. 출시 빌드에 핵심 흐름과 서버 AI 플래그가 기본 ON인지 보고, Firebase 공개 설정 네 항목을 넣습니다. 하나라도 빠지면 수집이 조용히 꺼집니다. 합성 크래시는 Debug에서만 되므로 이 누락을 잡지 못합니다. iOS는 [`check_ios_release.py`](DEVELOPMENT.md#app-store에-올릴-빌드)로, Android는 [`check_android_release.py`](DEVELOPMENT.md#android-릴리스-aab)로 누락을 확인합니다. 출시 빌드의 `AI와 내 정보`에 `오류 기록 보내기 켜기`가 보이는지 확인합니다.
 3. iOS는 `SMALLNEXT_UPLOAD_CRASHLYTICS_SYMBOLS=YES`로 Archive해 dSYM을 올립니다. Android는 그 빌드의 `mapping.txt`를 보관합니다([설정과 빌드](#설정과-빌드)).
 4. Firebase 콘솔의 알림 설정에서 새 치명적 문제와 ANR의 이메일 알림을 켭니다. 기본값은 꺼짐입니다.
 5. 두 플랫폼에서 아래 합성 크래시를 보내 콘솔 수신과 이메일을 확인합니다. Android 수신 확인은 [#362](https://github.com/minjunkim-labs/smallnext/issues/362)에 기록합니다.

@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
@@ -124,7 +125,7 @@ internal fun ActionContent(
         if (draftText != card.draft) lastSave[0] = saveDraft(draftText, card.id)
     }
     JarAbove(availableHeight, jar = { FireflyJar(completed, reduceMotion, anchors.jarMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }) }) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.onSizeChanged { anchors.contentHeights[card.id] = it.height }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val quiet = card.origin != null
             Text(
                 card.task,
@@ -448,5 +449,7 @@ internal fun CompletionStage(completion: Completion, arrived: Boolean, available
         )
     }
     if (!completion.jar) return text()
-    JarAbove(availableHeight, jar = { FireflyJar(count, reduceMotion, anchors.jarMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }, rise = false, sparkle = sparkle) }, text)
+    JarAbove(availableHeight, jar = { FireflyJar(count, reduceMotion, anchors.jarMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }, rise = false, sparkle = sparkle) }) {
+        Box(Modifier.heightIn(min = with(LocalDensity.current) { completion.contentHeight.toDp() })) { text() }
+    }
 }
