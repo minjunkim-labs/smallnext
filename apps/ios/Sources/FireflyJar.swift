@@ -120,6 +120,8 @@ struct FireflyJar: View {
         TimelineView(.animation(paused: movingCount == nil || motion.startedAt == nil)) { timeline in
             let seconds = reduceMotion ? 0 : motion.seconds(at: timeline.date)
             Canvas { context, size in
+                // `JarAboveLayout`은 병을 숨길 때 크기 0을 준다. 그때도 Canvas는 넓힌 만큼 남으므로 그리지 않는다.
+                guard size.width > 2 * Self.lineRoom, size.height > 2 * Self.lineRoom else { return }
                 context.translateBy(x: Self.lineRoom, y: Self.lineRoom)
                 let jar = CGRect(x: 0, y: 2, width: size.width - 2 * Self.lineRoom, height: size.height - 2 * Self.lineRoom - 2)
                 // 빛 번짐이 Canvas 밖으로 나가면 잘려서 네모 경계가 보인다.
