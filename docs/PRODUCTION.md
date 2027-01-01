@@ -341,13 +341,13 @@ docker compose --env-file infra/production/.env.production --env-file infra/prod
 실제 도메인의 공인 TLS 인증서 유효성도 확인한다. 로컬 HTTP smoke로 공인 TLS를 확인했다고 보고하지 않는다.
 
 iOS 설정과 빌드 명령은 [iOS 연결](SERVER_AI.md#ios-연결)과 [개발 환경](DEVELOPMENT.md#ios)을 따른다.
-#164의 Release 익명 로그인은 아래 인증 전용 테스트를 사용한다. [확정 범위](https://github.com/minjunkim-labs/smallnext/issues/164#issuecomment-6286553318)와 [준비 티켓 #191](https://github.com/minjunkim-labs/smallnext/issues/191)을 따른다.
+#164의 Release 익명 로그인은 아래 인증 전용 테스트를 사용한다. [확정 범위](https://github.com/minjunkim-labs/smallnext/issues/164#issuecomment-6286553318)와 [준비 티켓 #191](https://github.com/minjunkim-labs/smallnext/issues/191)을 따른다. 그 범위의 플래그 OFF 조건은 iOS 플래그를 켠 1.0.0부터 적용하지 않는다.
 유료 API·사람 검토·실기기·공개 승인은 각각 별도 확인 범위다.
 
 ### Release 인증 전용 검증
 
 이 절차는 실제 실행 승인을 받은 뒤 사람이 수행한다. 준비 구현·기본 skip은 실제 인증 성공의 근거가 아니다.
-테스트는 제품의 기능 플래그와 관계없이 돈다. 화면을 누르지 않으므로 제품의 AI 요청은 일어나지 않는다.
+테스트는 제품의 기능 플래그와 관계없이 돈다. 화면을 누르지 않으므로 제품의 AI 요청은 일어나지 않는다. 테스트가 여는 앱이 Crashlytics를 시작하지 않도록 `SMALLNEXT_FIREBASE_*` 값을 비운 빌드로 돌린다.
 기존 `SupabaseAnonymousIdentity`를 직접 사용한다. 제품의 Keychain session과 분리한 고유 service·key를 만들고 자기 key만 제거한다.
 검증 transport는 Release 번들의 프로젝트로 보내는 `POST /auth/v1/signup` 한 번만 허용한다. redirect·재시도·AI 요청을 거부한다.
 CAPTCHA 설정이 있으면 기존 앱 sheet에서 사람이 완료한다. 부분 설정은 실패한다. CAPTCHA를 임의로 끄지 않는다.
