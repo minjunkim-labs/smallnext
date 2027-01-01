@@ -1398,6 +1398,8 @@ struct CoreFlowView: View {
         let requestID = flow.suggestionInput?.requestID
         return Binding(get: { local.wrappedValue }, set: { text in
             guard let requestID, flow.suggestionInput?.requestID == requestID else { return }
+            // 초점만 옮겨도 같은 글자로 불릴 수 있다. 고쳤을 때만 길이 안내를 지운다.
+            if local.wrappedValue != text { goalInputProblem = nil }
             local.wrappedValue = text
             consent.clearNotice()
             do {
@@ -1449,6 +1451,10 @@ struct CoreFlowView: View {
             return true
         } catch ProgressFlowError.answerExceedsRequestLimit {
             let message = "답이 너무 길어요. 조금 줄여 주세요. 적은 내용은 그대로 있어요."
+            goalInputProblem = message
+            AccessibilityNotification.Announcement(message).post()
+        } catch ProgressFlowError.completionCriteriaTooLong {
+            let message = "완료 조건이 너무 길어요. 조금 줄여 주세요. 적은 내용은 그대로 있어요."
             goalInputProblem = message
             AccessibilityNotification.Announcement(message).post()
         } catch ProgressFlowError.supplementalRequestTooLarge {

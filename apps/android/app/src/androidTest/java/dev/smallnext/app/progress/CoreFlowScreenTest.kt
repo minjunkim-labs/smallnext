@@ -359,6 +359,38 @@ class CoreFlowScreenTest {
         assertEquals(listOf(SuggestionKind.GOAL_PREPARATION), provider.requests.map { it.kind })
     }
 
+    // 너무 긴 완료 조건(최대 글꼴): 확정하거나 요청하지 않고 안내를 보이고 읽어 준다. 고치면 안내가 사라지고 첫 행동을 요청한다.
+    @Test
+    fun tooLongCompletionCriteriaShowsGuidanceAndKeepsTheReview() {
+        val provider = ScriptedProvider(GoalSummary("화분이 새 자리에 있다"), Action(first))
+        val flow = flow(provider)
+        runBlocking {
+            flow.prepareGoal(GoalInput("화분 옮기기"))
+            flow.awaitSuggestion()
+        }
+        // 긴 글을 입력란에 직접 넣지 않고 저장한 초안으로 연다.
+        val long = "가".repeat(6_000)
+        runBlocking { flow.updateSuggestionInput(long, flow.state.value.suggestionInput!!.requestId) }
+        val review = flow.state.value.screen
+        show(flow, fontScale = 2f)
+        waitForText("이대로 시작")
+        compose.onNodeWithText("이대로 시작").performScrollTo().clickAfterTyping()
+        val message = "완료 조건이 너무 길어요. 조금 줄여 주세요. 적은 내용은 그대로 있어요."
+        assertAnnounced(message)
+        compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+        assertFullyLaidOut(message)
+        assertEquals(review, flow.state.value.screen)
+        assertEquals(long, flow.state.value.suggestionInput?.text)
+        assertFieldText("목표 완료 조건", long)
+        assertEquals(listOf(SuggestionKind.GOAL_PREPARATION), provider.requests.map { it.kind })
+
+        compose.onNode(hasSetTextAction() and hasText("목표 완료 조건")).performScrollTo().performTextReplacement("화분이 창가에 있다")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(message)).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("이대로 시작").performScrollTo().clickAfterTyping()
+        waitForText(first.task)
+        assertEquals("화분이 창가에 있다", provider.requests.last().completionCriteria)
+    }
+
     // 목표 예시: 누르면 직접 입력한 것처럼 입력란을 채우고 초안으로 저장한다. 입력란이 비어 있을 때만 보인다.
     @Test
     fun goalExampleFillsTheFieldAndIsSavedAsADraft() {

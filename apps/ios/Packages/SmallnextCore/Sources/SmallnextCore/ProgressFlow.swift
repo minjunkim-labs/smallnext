@@ -200,6 +200,8 @@ public enum ProgressFlowError: Error, Equatable {
     case goalBlockerTooLong
     /// 목표 입력 전체가 `goalInputBodyLimit`를 넘는다. 목표를 만들지 않고 입력 초안은 그대로다.
     case goalInputTooLong
+    /// 완료 조건을 담은 첫 행동 요청이 본문 상한을 넘는다. 확정하지 않고 입력 초안은 그대로다.
+    case completionCriteriaTooLong
 }
 
 /// 화면이 호출하는 진행 흐름의 유일한 진입점이다.
@@ -528,7 +530,11 @@ public final class ProgressFlow {
             guard db.changesCount == 1 else { throw ProgressFlowError.goalNotReady }
             try db.execute(sql: "DELETE FROM app_metadata WHERE key = ?", arguments: ["goal_input:\(goalID)"])
             try Self.bumpRevision(db, goalID: goalID)
-            return try Self.insertRequest(db, goalID: goalID, kind: .firstAction)
+            let pending = try Self.insertRequest(db, goalID: goalID, kind: .firstAction)
+            // 확정한 완료 조건은 고칠 수 없다. 보낼 수 없으면 예외로 트랜잭션을 되돌려 확인 화면에 남긴다.
+            do { _ = try HTTPActionSuggestionProvider.requestBody(pending.request) }
+            catch SuggestionFailure.rejected { throw ProgressFlowError.completionCriteriaTooLong }
+            return pending
         }
     }
 
