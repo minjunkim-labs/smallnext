@@ -347,7 +347,7 @@ iOS 설정과 빌드 명령은 [iOS 연결](SERVER_AI.md#ios-연결)과 [개발 
 ### Release 인증 전용 검증
 
 이 절차는 실제 실행 승인을 받은 뒤 사람이 수행한다. 준비 구현·기본 skip은 실제 인증 성공의 근거가 아니다.
-테스트는 제품의 기능 플래그와 관계없이 돈다. 화면을 누르지 않으므로 제품의 AI 요청은 일어나지 않는다. 테스트가 여는 앱이 Crashlytics를 시작하지 않도록 `SMALLNEXT_FIREBASE_*` 값을 비운 빌드로 돌린다.
+테스트는 제품의 기능 플래그와 관계없이 돈다. 화면을 누르지 않으므로 제품의 AI 요청은 일어나지 않는다. 테스트가 여는 앱이 Crashlytics를 시작하지 않도록 아래 명령은 `SMALLNEXT_FIREBASE_*` 값을 비운다.
 기존 `SupabaseAnonymousIdentity`를 직접 사용한다. 제품의 Keychain session과 분리한 고유 service·key를 만들고 자기 key만 제거한다.
 검증 transport는 Release 번들의 프로젝트로 보내는 `POST /auth/v1/signup` 한 번만 허용한다. redirect·재시도·AI 요청을 거부한다.
 CAPTCHA 설정이 있으면 기존 앱 sheet에서 사람이 완료한다. 부분 설정은 실패한다. CAPTCHA를 임의로 끄지 않는다.
@@ -363,6 +363,8 @@ TEST_RUNNER_SMALLNEXT_LIVE_AUTH_CHECK=1 \
 python3 ~/.agents/tools/agent_workflow.py check -- \
 xcodebuild -project apps/ios/Smallnext.xcodeproj -scheme Smallnext \
   -configuration Release ENABLE_TESTABILITY=YES \
+  SMALLNEXT_FIREBASE_APP_ID= SMALLNEXT_FIREBASE_SENDER_ID= \
+  SMALLNEXT_FIREBASE_PROJECT_ID= SMALLNEXT_FIREBASE_API_KEY= \
   -destination 'platform=iOS Simulator,id=SIMULATOR_UDID' \
   -onlyUsePackageVersionsFromResolvedFile -skipPackageUpdates \
   -only-testing:SmallnextTests/ReleaseAuthValidationTests/testOptInReleaseAnonymousAuthentication \
