@@ -5,24 +5,12 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use http_body::Frame;
-use serde_json::Value;
 use std::{
     convert::Infallible,
     future::Future,
     pin::Pin,
     task::{Context, Poll},
 };
-
-/// Registered default of one flag. A malformed registry or a duplicate key is OFF.
-pub(crate) fn flag_default(key: &str) -> bool {
-    let registry: Value = serde_json::from_str(include_str!("../../../config/feature-flags.json"))
-        .unwrap_or(Value::Null);
-    registry["version"] == 1
-        && registry["flags"].as_array().is_some_and(|flags| {
-            let matching: Vec<_> = flags.iter().filter(|f| f["key"] == key).collect();
-            matching.len() == 1 && matching[0]["default"] == true
-        })
-}
 
 /// A web page must not spend model allowance through a simple cross-site POST.
 pub(crate) fn json_request(headers: &HeaderMap) -> Result<(), StatusCode> {

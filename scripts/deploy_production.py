@@ -39,7 +39,8 @@ SNAPSHOT = (
     "infra/production/systemd/smallnext-purge-ai-budget.timer",
     "infra/production/systemd/smallnext-ai-health.service",
     "infra/production/systemd/smallnext-ai-health.timer",
-    "infra/production/systemd/smallnext-ai-alert.service", "scripts/send_ai_alert.py",
+    "infra/production/systemd/smallnext-ai-alert.service",
+    "infra/production/systemd/smallnext-job-alert@.service", "scripts/send_ai_alert.py",
     "scripts/deploy_production.py", "scripts/draft_release.py", "scripts/trusted_ci.py",
     "scripts/ci_scope.py", "scripts/review_context.py",
 )
@@ -190,7 +191,7 @@ def apply(args, directory, metadata, tags):
     environment = configured["services"]["api"]["environment"]
     check_ai_mode(args.server_ai, environment)
     if args.server_ai == "off":
-        # Without this line the image follows its own flag default, which can be ON.
+        # State OFF explicitly, so a deployment never depends on the image's own default.
         env["USER_SERVER_AI"] = "0"
     for tag in tags:
         existing = command(["docker", "image", "inspect", tag], check=False)

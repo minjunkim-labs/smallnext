@@ -3,6 +3,8 @@ Description=Delete Smallnext AI budget rows from earlier UTC months
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
+# Needs /etc/smallnext/alert.env; without it the failure stays in the journal only.
+OnFailure=smallnext-job-alert@purge.service
 
 [Service]
 Type=oneshot
