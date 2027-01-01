@@ -156,6 +156,7 @@ sudo journalctl -u smallnext-purge-ai-budget.service --no-pager -n 20
 timer는 매월 1일 `00:01 UTC`에 실행한다. `Persistent=true`가 중단 중 놓친 실행을 다음 활성화 때 처리한다.
 서비스는 기존 Compose `api`를 일회 실행한다. API 프로세스가 정지해 있어도 DB에 연결해 지난 UTC 월의 합계, 기한이 지난 운영 기록, 180일 동안 쓰지 않은 익명 계정을 삭제한다.
 성공·실패는 호스트 journal의 고정 문구로 확인한다. 인증·제공사 호출은 없다.
+실패를 텔레그램으로 받으려면 [예약 작업의 실패 알림](#예약-작업의-실패를-알린다)을 설치한다. 그 전의 실패는 journal에만 남는다.
 API의 시작·매분 삭제와 익명 계정의 1시간 간격 삭제도 유지한다. 일정 등록만으로 실제 삭제 성공을 판정하지 않는다.
 
 ## 운영 지표를 조회한다
@@ -284,6 +285,21 @@ sudo systemctl enable --now smallnext-ai-health.timer
 서버 AI가 OFF이거나 이미지에 `--recent`가 없으면 timer를 켜지 않는다. 이전 이미지로 되돌리면 이 확인은 종료 코드 1로 실패하므로 timer를 멈춘다.
 이 확인은 AI 요청 기록만 본다. 서버 프로세스가 멈췄는지는 `/health`와 `/ready`로 따로 확인한다.
 
+### 예약 작업의 실패를 알린다
+
+월 삭제와 예산 백업이 실패하면 `smallnext-job-alert@.service`가 위와 같은 텔레그램 설정으로 어느 작업이 실패했는지와 볼 로그를 보낸다. 오류 원문과 값은 보내지 않는다.
+실패할 때마다 한 번 보내고, 보내지 못하면 1분 뒤 한 번 더 시도한다. 서버 전체가 멈추면 이 알림도 오지 않는다.
+위의 1~5번으로 텔레그램 설정을 마친 뒤 설치한다. 서버 AI가 OFF여도 설치할 수 있다. 마지막 두 줄은 실제로 실패한 것처럼 알림을 하나씩 보내므로, 둘 다 도착하는지 확인한다.
+
+```sh
+sudo install -m 0644 infra/production/systemd/smallnext-job-alert@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start smallnext-job-alert@purge.service
+sudo systemctl start smallnext-job-alert@backup.service
+```
+
+월 삭제 서비스를 이 알림이 생기기 전에 설치했다면 [5단계](#5-월-삭제-일정을-등록한다)의 첫 `install`도 다시 실행한다.
+
 ## 서버 오류를 Sentry로 받는다
 
 `SENTRY_DSN`이 있으면 API가 서버 오류를 Sentry로 보낸다. 없거나 비어 있으면 아무것도 보내지 않는다.
@@ -406,9 +422,9 @@ python3 scripts/backup_ai_budget.py expire --directory /PRIVATE/BACKUP_DIRECTORY
 복원 검사 성공은 AI 재개 승인이나 최신 실제 비용 확인을 대신하지 않는다.
 파일명과 암호문 내부의 최초 생성 시각을 검증한다. 복사나 mtime 변경으로 7일 기한을 연장하지 않는다.
 
-timer 정의는 00:00/12:00 UTC에 백업한다. `age`·Docker·보호한 설정·승인한 실패 알림 handler가 필요하다.
+timer 정의는 00:00/12:00 UTC에 백업한다. `age`·Docker·보호한 설정·[실패 알림](#예약-작업의-실패를-알린다)이 필요하다.
 실제 서버의 `/etc/smallnext/backup.env`와 외부 백업 경로를 준비한다.
-`smallnext-backup-alert.service`가 실패를 전달하는지 검증하기 전에는 timer를 활성화하지 않는다.
+`smallnext-job-alert@backup.service`의 메시지가 도착하기 전에는 timer를 활성화하지 않는다.
 실제 timer 설치·자동 만료·실패 알림·정기 복원·RPO/RTO 달성 검증은 #164에서 수행한다.
 
 ## CAPTCHA와 접근 제한의 배포 전 조건

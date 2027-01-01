@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import threading
@@ -191,6 +192,23 @@ class SendAiAlertTests(unittest.TestCase):
         health = (root / "smallnext-ai-health.service").read_text()
         self.assertIn("ExecStart=" + " ".join(alert.REPORT) + "\n", health)
         self.assertIn("OnFailure=smallnext-ai-alert.service\n", health)
+
+    def test_every_failure_handler_exists_and_names_its_own_job(self):
+        root = Path(alert.__file__).resolve().parents[1] / "infra/production/systemd"
+        handler = "smallnext-job-alert@"
+        self.assertIn("--failed-job %i\n", (root / f"{handler}.service").read_text())
+        jobs = {}
+        for path in root.glob("*.service"):
+            for name in re.findall(r"^OnFailure=(.+)$", path.read_text(), re.MULTILINE):
+                if name.startswith(handler):
+                    jobs[name.removeprefix(handler).removesuffix(".service")] = path.name
+                else:
+                    self.assertTrue((root / name).is_file(), name)
+        self.assertEqual(jobs.keys(), alert.JOBS.keys())
+        for job, unit in jobs.items():
+            self.assertEqual(self.run_main("--failed-job", job), (0, "Alert sent\n"))
+            self.assertIn(unit, self.texts()[-1])
+        self.assertFalse(self.state.exists())
 
 
 if __name__ == "__main__":
