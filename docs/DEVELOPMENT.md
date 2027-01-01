@@ -239,6 +239,7 @@ Debug 빌드는 서버 주소가 없으면 고정 제안 공급자를 사용합�
 Apple Developer Program에 가입한 팀과 App Store Connect의 앱이 있어야 합니다. 팀에 등록한 기기가 없으면 자동 서명이 막힐 수 있으므로 iPhone을 먼저 등록합니다. Archive와 업로드는 사람이 합니다.
 `Config/Local.Release.xcconfig`에 [운영 설정](SERVER_AI.md#ios-연결)을 넣고, [테스터에게 배포하기 전](CRASHLYTICS.md#테스터에게-배포하기-전)의 순서를 먼저 봅니다.
 `<팀 ID>`는 Apple Developer의 Membership에 있습니다. `<빌드 번호>`는 같은 버전으로 전에 올린 번호보다 커야 합니다.
+이 명령은 팀에 App ID와 인증서를 만들고 dSYM을 Firebase에 올립니다. 팀 ID와 Firebase 앱 ID를 먼저 확인합니다. 무료 개인 팀의 ID를 넣으면 `dev.smallnext.app`이 그 팀에 등록돼 유료 팀에서 쓰지 못할 수 있습니다.
 
 ```sh
 ARCHIVE="$HOME/Library/Developer/Xcode/Archives/Smallnext-<빌드 번호>.xcarchive"
@@ -250,7 +251,7 @@ xcodebuild -project apps/ios/Smallnext.xcodeproj -scheme Smallnext \
 python3 scripts/check_ios_release.py "$ARCHIVE"
 ```
 
-설정이 빠지거나 형식이 틀리면 앱은 오류 없이 서버 AI나 오류 기록을 끕니다. Firebase 앱 ID가 틀리면 위 명령의 Archive가 멈추지만 나머지는 빌드가 성공하므로 `check_ios_release.py`로 확인합니다.
+설정이 빠지거나 형식이 틀리면 앱은 오류 없이 서버 AI나 오류 기록을 끕니다. Firebase 앱 ID가 없거나 형식이 틀리면 위 명령의 Archive가 멈추지만 나머지는 빌드가 성공하므로 `check_ios_release.py`로 확인합니다.
 이 검사는 bundle ID, 기기용 Release 빌드인지, 켜져야 하는 플래그, 공개 설정의 형식을 봅니다. 값은 출력하지 않습니다. 주소가 실제로 열리는지와 키가 맞는 프로젝트의 것인지는 보지 않습니다.
 `PASS`가 나오면 `open "$ARCHIVE"`로 Xcode Organizer를 열어 `Distribute App`으로 올립니다. `FAIL`이 나오면 설정을 고쳐 다시 Archive합니다.
 Archive에는 오류 위치를 읽는 데 필요한 dSYM이 들어 있으므로 올린 빌드의 Archive는 지우지 않습니다.

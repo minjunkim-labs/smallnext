@@ -13,6 +13,7 @@ import sys
 from urllib.parse import urlsplit
 from xml.parsers.expat import ExpatError
 import zipfile
+import zlib
 
 BUNDLE_ID = "dev.smallnext.app"
 REQUIRED_FLAGS = ("ios_core_flow", "user_server_ai", "ios_crash_reporting")
@@ -25,7 +26,7 @@ PATTERNS = {
     "SmallnextFirebaseProjectID": ("SMALLNEXT_FIREBASE_PROJECT_ID", r"[a-z][a-z0-9-]{4,28}[a-z0-9]"),
     "SmallnextFirebaseAPIKey": ("SMALLNEXT_FIREBASE_API_KEY", r"AIza[A-Za-z0-9_-]{35}"),
 }
-# Narrower than a URL allows, so a placeholder such as <project-ref> fails here as it does in the app.
+# Narrower than a URL allows, so a leftover placeholder such as <project-ref> fails.
 HOST = r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+"
 SITE_KEY = r"[A-Za-z0-9_-]{1,256}"
 
@@ -96,8 +97,8 @@ def main(argv=None):
     try:
         info, flags = read_app(args.app)
         found = problems(info, flags)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, ExpatError, zipfile.BadZipFile,
-            plistlib.InvalidFileException) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError, ExpatError, zipfile.BadZipFile,
+            zlib.error, plistlib.InvalidFileException) as error:
         print(f"Could not read the app: {error}", file=sys.stderr)
         return 1
     print(f"Version {info.get('CFBundleShortVersionString')} ({info.get('CFBundleVersion')})")
