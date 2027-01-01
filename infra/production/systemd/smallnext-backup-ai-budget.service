@@ -3,8 +3,8 @@ Description=Encrypt Smallnext budget-only backup
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
-# Install an approved notification handler before enabling this service.
-OnFailure=smallnext-backup-alert.service
+# Set up /etc/smallnext/alert.env and this handler before enabling the timer.
+OnFailure=smallnext-job-alert@backup.service
 
 [Service]
 Type=oneshot

@@ -104,7 +104,7 @@ class DeployTests(unittest.TestCase):
             self.assertIn(f"SENTRY_RELEASE={SOURCE}\n", pointer.read_text())
             self.assertEqual(up.kwargs["env"]["SENTRY_RELEASE"], SOURCE)
             self.assertEqual(up.args[0].count("--env-file"), 2)
-            # An environment file without USER_SERVER_AI must not follow the image's flag default.
+            # An environment file without USER_SERVER_AI still states OFF.
             self.assertEqual(up.kwargs["env"]["USER_SERVER_AI"], "0")
             migrate = next(call for call in run.call_args_list if "migrate" in call.args[0])
             self.assertLess(run.call_args_list.index(migrate), run.call_args_list.index(up))
