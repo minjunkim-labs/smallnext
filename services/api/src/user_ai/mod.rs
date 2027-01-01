@@ -1,4 +1,4 @@
-//! User API. The registered flag is OFF until a separate release decision.
+//! User API. OFF unless the server's environment has USER_SERVER_AI=1.
 mod admission;
 mod auth;
 pub mod budget;

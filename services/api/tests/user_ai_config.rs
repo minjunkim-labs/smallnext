@@ -56,7 +56,10 @@ fn only_an_explicit_one_turns_server_ai_on() {
     let missing = ("SUPABASE_URL", "");
     // ON reads the AI settings and refuses the missing one.
     let error = start(&[missing]);
-    assert!(error.contains("SUPABASE_URL"), "{error}");
+    assert!(
+        error.contains("missing or invalid user AI configuration"),
+        "{error}"
+    );
     // OFF never reads them, so only the database URL is left to reject.
     for value in ["0", "", "true", " 1"] {
         let error = start(&[missing, ("USER_SERVER_AI", value)]);
