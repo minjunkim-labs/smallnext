@@ -853,9 +853,13 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertFalse(app.buttons["더 보기"].exists)
         XCTAssertFalse(app.staticTexts["지금 할 행동"].exists)
         XCTAssertNotNil(attach(app, name: "action-empty-jar"))
+        let actionTop = app.staticTexts[first].frame.minY
         app.buttons["완료"].tap()
         // 완료 직후에만 `하나 끝났어요.`가 나오고, 연출 동안 막대는 누를 수 없다.
-        XCTAssertTrue(app.staticTexts["하나 끝났어요."].waitForExistence(timeout: 5))
+        let done = app.staticTexts["하나 끝났어요."]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        // 문구가 행동 글 자리에 나온다. 병은 글 위에 놓이므로 병도 움직이지 않는다. 문구는 잠깐만 보이므로 자리를 먼저 본다.
+        XCTAssertEqual(done.frame.minY, actionTop, accuracy: 4)
         XCTAssertFalse(app.buttons["완료"].isEnabled)
         XCTAssertNotNil(attach(app, name: "action-completion"))
         XCTAssertTrue(app.staticTexts[next].waitForExistence(timeout: 10))
