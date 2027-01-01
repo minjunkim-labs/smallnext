@@ -32,6 +32,35 @@ final class FireflyMathTests: XCTestCase {
         }
     }
 
+    /// 옆면, 바닥, 뚜껑 선은 병 상자의 가장자리를 지난다. 바깥쪽 절반이 잘리면 이 선들만 얇게 보인다.
+    @MainActor
+    func testJarOutlineKeepsItsFullWidthAtTheEdges() throws {
+        let side = 200, jar = CGSize(width: 120, height: 160), scale = 4
+        let view = FireflyJar(completed: 0, motion: .constant(JarMotion()), rise: false)
+            .frame(width: jar.width, height: jar.height)
+            .frame(width: CGFloat(side), height: CGFloat(side))
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = CGFloat(scale)
+        let image = try XCTUnwrap(renderer.cgImage)
+        let pixels = side * scale
+        XCTAssertEqual(image.width, pixels)
+        var alpha = [UInt8](repeating: 0, count: pixels * pixels)
+        try alpha.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: pixels,
+                                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: pixels, height: pixels))
+        }
+        // 선의 불투명도는 50%이고 병 안의 빛은 12% 이하다. 선 두께 1.5는 4배에서 6픽셀이다.
+        func line(_ near: Int, _ pixel: (Int) -> Int) -> Int {
+            ((near - 3) * scale..<(near + 3) * scale).filter { alpha[pixel($0)] > 90 }.count
+        }
+        let left = (side - Int(jar.width)) / 2, top = (side - Int(jar.height)) / 2, middle = pixels / 2
+        XCTAssertGreaterThanOrEqual(line(left) { middle * pixels + $0 }, 5, "왼쪽")
+        XCTAssertGreaterThanOrEqual(line(left + Int(jar.width)) { middle * pixels + $0 }, 5, "오른쪽")
+        XCTAssertGreaterThanOrEqual(line(top) { $0 * pixels + middle }, 5, "뚜껑")
+        XCTAssertGreaterThanOrEqual(line(top + Int(jar.height)) { $0 * pixels + middle }, 5, "바닥")
+    }
+
     /// 병 안 움직임은 5초 뒤 멈추고, 다시 시작하면 멈춘 자리에서 이어진다(WCAG 2.2.2).
     func testJarMotionStopsAfterFiveSecondsAndResumesWhereItFroze() {
         let start = Date(timeIntervalSinceReferenceDate: 1_000)
