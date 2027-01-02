@@ -6,6 +6,8 @@ import UIKit
 /// `jar`는 완료를 누른 순간 병이 보였는지다. 숨어 있었으면(큰 글꼴) 연출 중에도 병을 그리지 않는다.
 struct Completion: Equatable {
     let id = UUID()
+    /// 완료한 행동이다. 화면 값의 변화가 이 완료에서 온 것인지 가린다.
+    let actionID: Int64
     let text: CGRect?
     let completedBefore: Int
     let reduced: Bool

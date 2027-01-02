@@ -38,7 +38,7 @@ class DebugActionSuggestionProviderTest {
             provider.suggest(SuggestionRequest(SuggestionKind.GOAL_PREPARATION, "정리하기")),
         )
         assertEquals(
-            SuggestionCandidate.GoalSummary("‘이력서 정리하기’을 마쳤다고 확인한다."),
+            SuggestionCandidate.GoalSummary("‘이력서 정리하기’ 목표를 마쳤다고 확인한다."),
             provider.suggest(SuggestionRequest(SuggestionKind.GOAL_PREPARATION, "이력서 정리하기")),
         )
     }

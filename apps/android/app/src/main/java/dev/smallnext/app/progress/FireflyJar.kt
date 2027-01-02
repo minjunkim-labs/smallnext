@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -61,11 +62,23 @@ internal object FireflyMath {
     }
 }
 
+/**
+ * 병의 크기다. 높이는 `min(190, 공간 × 0.92)`, 너비는 `min(150, 폭 × 0.45, 높이)`다.
+ * 공간이 모자라 낮아진 병은 너비도 줄어 납작해지지 않는다. [unit]은 1dp의 픽셀 수다.
+ */
+internal fun jarSize(width: Float, space: Float, unit: Float): Size {
+    val height = minOf(190 * unit, space * .92f).coerceAtLeast(0f)
+    return Size(minOf(150 * unit, width * .45f, height), height)
+}
+
+/** 병 목의 높이다. 낮은 병에서도 어깨 끝(2.6배)이 가장 높은 입자(몸통 시작점에서 7dp 위)를 넘지 않는다. */
+internal fun jarNeck(jar: Rect, unit: Float) = minOf(jar.width * .15f, (jar.height * .36f - 7 * unit).coerceAtLeast(0f) / 2.6f)
+
 /** 넓은 어깨와 목, 둥근 바닥을 가진 병 윤곽 한 줄이다. */
 internal fun jarPath(jar: Rect, unit: Float) = Path().apply {
     val r = 18 * unit
     val neck = jar.width * .28f
-    val n = jar.width * .15f
+    val n = jarNeck(jar, unit)
     val cx = jar.center.x
     moveTo(cx - neck, jar.top)
     lineTo(cx - neck, jar.top + n)

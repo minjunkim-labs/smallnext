@@ -552,7 +552,7 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[goal].exists)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", goal + ",")).count, 0)
         let resume = scrollTo(app, app.buttons["다시 시작: \(first)"])
-        XCTAssertTrue(app.staticTexts["끝나면 ‘\(goal)’을 마쳤다고 확인한다."].exists)
+        XCTAssertTrue(app.staticTexts["끝나면 ‘\(goal)’ 목표를 마쳤다고 확인한다."].exists)
         XCTAssertTrue(app.staticTexts["나중에 할 행동"].exists)
         XCTAssertFalse(app.staticTexts["다시 시작하면 하던 행동은 나중에 할 행동으로 옮겨요."].exists)
         XCTAssertTrue(app.staticTexts["끝나면 자료가 화면에 열린다"].exists)

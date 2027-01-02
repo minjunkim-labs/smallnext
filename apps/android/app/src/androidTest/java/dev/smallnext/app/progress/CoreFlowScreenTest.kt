@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
@@ -966,6 +968,44 @@ class CoreFlowScreenTest {
         provider.release()
         compose.mainClock.autoAdvance = true
         waitForText(second.task)
+    }
+
+    // 다음 행동은 글 줄 수가 많으면 완료 화면의 문구보다 위에서 시작한다. 완료 화면이 사라지기 전에는 그 자리에 글자를 그리지 않는다.
+    @Test
+    fun nextActionIsDrawnOnlyAfterTheCompletionScreenIsGone() {
+        val flow = flowWithCard(ProposedAction("보고서 파일 열기", "파일이 열린다", 1), second)
+        show(flow, fontScale = 1f)
+        waitForText("보고서 파일 열기")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("완료").performSemanticsAction(SemanticsActions.OnClick)
+        val box = { text: String -> compose.onAllNodes(hasText(text)).fetchSemanticsNodes().firstOrNull()?.boundsInRoot }
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            box("하나 끝났어요.") != null
+        }
+        val done = box("하나 끝났어요.")!!
+        compose.waitUntil(10_000) {
+            compose.mainClock.advanceTimeByFrame()
+            // 연출이 시작되기 전 한 프레임 동안 다음 행동이 먼저 나올 수 있다. 연출이 끝난 뒤의 것만 본다.
+            box(second.task) != null && !embersShown
+        }
+        val next = box(second.task)!!
+        assertTrue("$next $done", next.top < done.top)
+        // 병과 머리줄이 없는 왼쪽에서 다음 행동의 첫 줄을 본다.
+        val firstLine = Rect(next.left, next.top, next.left + next.width / 5, minOf(done.top, next.bottom))
+        compose.mainClock.advanceTimeBy(Motion.NEXT_CARD_MILLIS / 2 - 10L)
+        assertTrue(brightest(firstLine) < .05f)
+        compose.mainClock.autoAdvance = true
+        waitForText(second.task)
+        compose.waitUntil(5_000) { box("하나 끝났어요.") == null }
+        compose.waitForIdle()
+        assertTrue(brightest(firstLine) > .5f)
+    }
+
+    /** 화면의 [area]에서 가장 밝은 픽셀의 휘도다. */
+    private fun brightest(area: Rect): Float {
+        val pixels = compose.onRoot().captureToImage().toPixelMap(area.left.toInt(), area.top.toInt(), area.width.toInt(), area.height.toInt())
+        return (0 until pixels.height).maxOf { y -> (0 until pixels.width).maxOf { x -> pixels[x, y].luminance() } }
     }
 
     // 완료 연출 중에 다른 목표로 옮기면 연출을 끝내고 그 목표의 화면을 바로 보인다.

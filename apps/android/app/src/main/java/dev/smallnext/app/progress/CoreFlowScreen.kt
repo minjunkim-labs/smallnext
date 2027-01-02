@@ -530,7 +530,15 @@ internal fun CoreFlowScreen(
                 AnimatedContent(
                     completion ?: screen,
                     contentAlignment = Alignment.TopStart,
-                    transitionSpec = { fadeIn(tween(Motion.NEXT_CARD_MILLIS)) togetherWith fadeOut(tween(Motion.NEXT_CARD_MILLIS)) },
+                    transitionSpec = {
+                        // 다음 행동은 글 줄 수가 달라 완료 화면의 문구나 병과 겹칠 수 있다. 완료 화면이 먼저 사라진 뒤 나온다.
+                        if (initialState is Completion) {
+                            val half = Motion.NEXT_CARD_MILLIS / 2
+                            fadeIn(tween(half, delayMillis = half)) togetherWith fadeOut(tween(half))
+                        } else {
+                            fadeIn(tween(Motion.NEXT_CARD_MILLIS)) togetherWith fadeOut(tween(Motion.NEXT_CARD_MILLIS))
+                        }
+                    },
                     label = "screen",
                     contentKey = { if (it is Completion) "completion-${it.actionId}" else (it as ProgressScreen).key },
                 ) { shownTarget ->
