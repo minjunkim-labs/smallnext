@@ -1,7 +1,13 @@
 package dev.smallnext.app
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -61,6 +67,44 @@ class CoreFlowActivityTest {
 
             scenario.recreate()
             waitFor("최근 경력 한 항목의 기간 확인하기")
+        }
+    }
+
+    // 목표 시트를 연 채 회전해 창 높이가 480dp를 넘나들어도 시트는 열린 채로 남는다. CI 화면(320x640dp)은 가로에서 높이가 320dp다.
+    // 낮은 창의 시트에는 반만 펼친 상태가 없어, 넘나들 때마다 시트 상태를 새로 만든다.
+    @Test
+    fun goalSheetStaysOpenWhenRotationCrossesTheShortWindowHeight() {
+        app.database.openHelper.writableDatabase.apply {
+            execSQL("DELETE FROM goal")
+            execSQL("DELETE FROM app_metadata WHERE `key` = 'selected_goal_id' OR `key` LIKE 'goal_input%'")
+        }
+        val heading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+        fun waitForGoalSheet() = compose.waitUntil(10_000) {
+            compose.onAllNodes(hasText("목표") and heading).fetchSemanticsNodes().size == 1 &&
+                compose.onAllNodes(hasContentDescription("목표 중단")).fetchSemanticsNodes().size == 1
+        }
+        launch(coreFlow = true).use { scenario ->
+            waitFor("무엇을 이루고 싶나요?")
+            compose.onNode(hasSetTextAction()).performTextInput("이력서 정리하기")
+            compose.onNodeWithText("첫 행동 받기").performScrollTo().performClick()
+            waitFor("이대로 시작")
+            compose.onNodeWithText("이대로 시작").performScrollTo().performClick()
+            waitFor("이력서 파일 하나 열기")
+            compose.onNode(hasText("목표") and hasClickAction() and !heading).performScrollTo().performClick()
+            waitForGoalSheet()
+            val turns = listOf(
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE to Configuration.ORIENTATION_LANDSCAPE,
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT to Configuration.ORIENTATION_PORTRAIT,
+            )
+            for ((requested, expected) in turns) {
+                scenario.onActivity { it.requestedOrientation = requested }
+                compose.waitUntil(10_000) {
+                    var now = Configuration.ORIENTATION_UNDEFINED
+                    scenario.onActivity { now = it.resources.configuration.orientation }
+                    now == expected
+                }
+                waitForGoalSheet()
+            }
         }
     }
 }
