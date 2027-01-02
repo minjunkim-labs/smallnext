@@ -91,6 +91,23 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertNotNil(attach(app, name: "local-core-preparation-first-action"))
     }
 
+    /// 힌트가 있을 때와 없을 때 행동 글의 자리가 같다. 힌트를 본 기록은 실행 인자로 고정한다.
+    func testSmallerHintDoesNotMoveTheAction() {
+        continueAfterFailure = false
+        let action = "목표와 관련된 첫 자료 하나 열기"
+        let app = localApp()
+        startLocalGoal(app, goal: "보고서 쓰기", firstAction: action)
+        func actionFrame(hintSeen: Bool) -> CGRect {
+            app.terminate()
+            app.launchArguments += ["-smaller_hint_seen", hintSeen ? "YES" : "NO"]
+            app.launch()
+            XCTAssertTrue(app.staticTexts[action].waitForExistence(timeout: 10))
+            XCTAssertEqual(app.buttons["힌트 닫기"].exists, !hintSeen)
+            return app.staticTexts[action].frame
+        }
+        XCTAssertEqual(actionFrame(hintSeen: false), actionFrame(hintSeen: true))
+    }
+
     func testLocalCoreFlowPreservesProgressDuringGoalManagement() throws {
         continueAfterFailure = false
         let app = localApp()
