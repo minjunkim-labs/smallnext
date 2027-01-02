@@ -183,7 +183,7 @@ OpenAI 전용 `store`·`background` 필드는 보내지 않습니다. 제공사�
 Supabase Swift SDK 2.55.4의 Auth product를 사용합니다.
 SDK가 익명 계정·요청 시 토큰 갱신·Keychain 보관을 관리합니다. 앱의 진행 상태는 GRDB에 유지합니다.
 설정 오류와 OFF 경로에서는 Auth client를 만들지 않습니다. 동시 익명 로그인은 한 번으로 합칩니다.
-취소 뒤 토큰을 반환하지 않습니다. Keychain 읽기·쓰기 오류에서는 인증을 차단합니다.
+취소 뒤 토큰을 반환하지 않습니다. Keychain 읽기·쓰기 오류에서는 인증을 차단합니다. 저장한 세션이 없는 것은 오류가 아니라서 새로 가입합니다.
 익명 계정을 유실하면 새 계정을 만들고 허용 UID를 다시 등록할 수 있습니다. 기기의 목표·진행 상태는 유지합니다.
 FirebaseCore와 FirebaseCrashlytics는 Crashlytics에만 유지합니다. Analytics와 FirebaseAuth는 앱에 연결하지 않습니다.
 서버 401 뒤에는 같은 AI 요청을 자동 재전송하지 않습니다.

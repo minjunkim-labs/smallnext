@@ -204,7 +204,7 @@ final class UserServerAITests: XCTestCase {
 
     func testSDKSessionStorageUsesProtectedNonSynchronizingKeychain() throws {
         let service = "dev.smallnext.app.auth-test.\(UUID().uuidString)"
-        let storage = KeychainLocalStorage(service: service)
+        let storage = SessionKeychain(service: service)
         defer { try? storage.remove(key: "session") }
         let bytes = Data("synthetic-session".utf8)
         try storage.store(key: "session", value: bytes)
@@ -218,6 +218,29 @@ final class UserServerAITests: XCTestCase {
         let attributes = try XCTUnwrap(result as? [String: Any])
         XCTAssertEqual(attributes[kSecAttrAccessible as String] as? String, kSecAttrAccessibleAfterFirstUnlock as String)
         XCTAssertNotEqual(attributes[kSecAttrSynchronizable as String] as? Bool, true)
+    }
+
+    /// 처음 쓰는 기기의 Keychain에는 세션이 없다. 이때 가입하고, 삭제는 계정을 만들지 않고 끝나야 한다.
+    func testFirstUseWithAnEmptyKeychainSignsUpAndHasNoAccountToDelete() async throws {
+        let service = "dev.smallnext.app.auth-test.\(UUID().uuidString)"
+        XCTAssertThrowsError(try KeychainLocalStorage(service: service).retrieve(key: "test-session"),
+                             "the SDK storage now returns nil for a missing item; SessionKeychain can go")
+        let storage = SessionKeychain(service: service)
+        defer { try? storage.remove(key: "test-session") }
+        XCTAssertNil(try storage.retrieve(key: "test-session"))
+        let transport = AuthTransport(status: 200, delay: false)
+        let identity = SupabaseAnonymousIdentity(auth: authClient(storage: storage, transport: transport),
+                                                 storage: storage, storageKey: "test-session")
+        XCTAssertFalse(identity.hasSession)
+        try await identity.deleteAccount { _ in XCTFail("no session means no account to delete") }
+        let before = await transport.paths
+        XCTAssertEqual(before, [])
+
+        let token = try await identity.idToken()
+        XCTAssertEqual(token, "synthetic-access")
+        XCTAssertTrue(identity.hasSession)
+        let paths = await transport.paths
+        XCTAssertEqual(paths, ["/auth/v1/signup"])
     }
 
     func testNewAnonymousSignInSharesCaptchaAndSendsItsTokenOnce() async throws {
@@ -411,11 +434,15 @@ final class UserServerAITests: XCTestCase {
                          captchaToken: (@MainActor @Sendable () async throws -> String)? = nil) -> (identity: SupabaseAnonymousIdentity, transport: AuthTransport, storage: MemoryAuthStorage) {
         let storage = MemoryAuthStorage()
         let transport = AuthTransport(status: status, delay: delay)
-        let client = AuthClient(url: URL(string: "https://auth.example.invalid/auth/v1")!,
-                                headers: ["apikey": "sb_publishable_synthetic"], storageKey: "test-session", localStorage: storage,
-                                fetch: { try await transport.fetch($0) }, autoRefreshToken: false,
-                                emitLocalSessionAsInitialSession: true)
-        return (SupabaseAnonymousIdentity(auth: client, storage: storage, storageKey: "test-session", captchaToken: captchaToken), transport, storage)
+        return (SupabaseAnonymousIdentity(auth: authClient(storage: storage, transport: transport), storage: storage,
+                                          storageKey: "test-session", captchaToken: captchaToken), transport, storage)
+    }
+
+    private func authClient(storage: any AuthLocalStorage, transport: AuthTransport) -> AuthClient {
+        AuthClient(url: URL(string: "https://auth.example.invalid/auth/v1")!,
+                   headers: ["apikey": "sb_publishable_synthetic"], storageKey: "test-session", localStorage: storage,
+                   fetch: { try await transport.fetch($0) }, autoRefreshToken: false,
+                   emitLocalSessionAsInitialSession: true)
     }
 }
 

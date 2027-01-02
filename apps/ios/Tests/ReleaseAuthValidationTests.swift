@@ -23,7 +23,7 @@ final class ReleaseAuthValidationTests: XCTestCase {
         catch { XCTFail("Release authentication settings are missing or invalid."); return }
 
         let identifier = UUID().uuidString
-        let storage = KeychainLocalStorage(service: "dev.smallnext.app.auth-validation.\(identifier)")
+        let storage = SessionKeychain(service: "dev.smallnext.app.auth-validation.\(identifier)")
         let key = "session.\(identifier)"
         defer {
             do { try storage.remove(key: key) }
