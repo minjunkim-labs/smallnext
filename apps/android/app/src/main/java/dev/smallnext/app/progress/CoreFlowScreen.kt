@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
@@ -494,7 +495,7 @@ internal fun CoreFlowScreen(
         containerColor = Color.Transparent,
         bottomBar = {
             if (pinned) {
-                Box(Modifier.testTag(PINNED_COMMANDS).navigationBarsPadding()) {
+                Box(Modifier.testTag(PINNED_COMMANDS).navigationBarsPadding().centeredContent()) {
                     val current = (screen as? ProgressScreen.CurrentAction)?.takeIf { completion == null }
                     val id = current?.card?.id
                     CompositionLocalProvider(LocalConsentGate provides consentGate) {
@@ -521,7 +522,7 @@ internal fun CoreFlowScreen(
         // 머리줄 아래 보이는 높이다. 실행 화면의 병은 이 안에서 행동 글과 겹치지 않게 자리를 잡는다.
         val bodyHeight = maxHeight - FireflySpacing.screenX * 2 - FireflySpacing.sectionGap - with(density) { headerHeight.toDp() }
         Column(
-            Modifier.fillMaxSize().verticalScroll(scroll).padding(FireflySpacing.screenX),
+            Modifier.fillMaxSize().verticalScroll(scroll).centeredContent().padding(FireflySpacing.screenX),
             Arrangement.spacedBy(FireflySpacing.sectionGap),
         ) {
             Box(Modifier.onSizeChanged { headerHeight = it.height }) { Header(completed, { showingGoals = true }) }
@@ -1173,6 +1174,10 @@ internal fun QuestionAnswer(
         }
     }
 }
+
+/** 폭을 모두 차지하고, 그 안의 내용은 [FireflySpacing.contentMaxWidth]까지만 넓혀 가운데에 둔다. 좁은 창에서는 아무것도 바꾸지 않는다. */
+private fun Modifier.centeredContent() =
+    fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = FireflySpacing.contentMaxWidth).fillMaxWidth()
 
 private val ProgressScreen.key: String
     get() = when (this) {

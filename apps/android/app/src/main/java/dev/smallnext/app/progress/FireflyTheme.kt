@@ -63,6 +63,8 @@ object FireflySpacing {
     val touchMin = 48.dp
     /** 하단 고정 막대 버튼 높이다. */
     val barButton = 52.dp
+    /** 본문과 하단 고정 막대의 최대 폭이다. 좌우 여백을 포함한다. */
+    val contentMaxWidth = 560.dp
 }
 
 /** 반딧불이 모션 값이다(#530의 '기본'). 시간은 밀리초, 비율은 0~1이다. */
