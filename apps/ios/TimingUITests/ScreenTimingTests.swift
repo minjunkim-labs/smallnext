@@ -916,7 +916,7 @@ final class ScreenTimingTests: XCTestCase {
         app.buttons["완료"].tap()
         // 완료 직후에만 `하나 끝났어요.`가 나오고, 연출 동안 막대는 누를 수 없다.
         let done = app.staticTexts["하나 끝났어요."]
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertTrue(appearsDuringCompletion(done))
         // 문구가 행동 글 자리에 나온다. 병은 글 위에 놓이므로 병도 움직이지 않는다. 문구는 잠깐만 보이므로 자리를 먼저 본다.
         XCTAssertEqual(done.frame.minY, actionTop, accuracy: 4)
         XCTAssertFalse(app.buttons["완료"].isEnabled)
@@ -986,12 +986,12 @@ final class ScreenTimingTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts[replacement].waitForExistence(timeout: 10))
         app.buttons["완료"].tap()
-        // 문구는 불티가 옅어진 뒤(0.65초) 나온다. 그 전에는 투명해서 접근성 트리에 없을 수 있다.
         let done = app.staticTexts["하나 끝났어요."]
-        XCTAssertTrue(done.waitForExistence(timeout: 2))
         let problem = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "인터넷 연결이 끊겼어요")).firstMatch
-        // 연결 문제는 바로 오지만 연출이 끝날 때까지 완료 문구가 남고 보류 화면은 나오지 않는다.
-        XCTAssertFalse(problem.waitForExistence(timeout: 0.3))
+        // 연결 문제는 바로 오지만 연출이 끝날 때까지 보류 화면은 나오지 않는다.
+        // 문구가 나온 뒤(0.65초)까지 지켜보고, 연출이 끝나기 전(약 1.3초)에 문구가 남아 있는지 본다.
+        let watched = Date(timeIntervalSinceNow: 0.8)
+        while Date() < watched { XCTAssertFalse(problem.exists) }
         XCTAssertTrue(done.exists)
         XCTAssertNotNil(attach(app, name: "completion-before-hold"))
         XCTAssertTrue(problem.waitForExistence(timeout: 10))
@@ -1099,6 +1099,15 @@ final class ScreenTimingTests: XCTestCase {
     private func scrollTo(_ app: XCUIApplication, _ element: XCUIElement) -> XCUIElement {
         for _ in 0..<20 where !(element.exists && element.isHittable) { app.swipeUp() }
         return element
+    }
+
+    /// 완료 연출(약 1.3초) 안에 나오는 글을 기다린다. `waitForExistence`는 처음 확인하기까지 약 1초가 걸릴 수 있어 연출을 넘긴다. 그래서 바로바로 본다.
+    private func appearsDuringCompletion(_ element: XCUIElement) -> Bool {
+        let deadline = Date(timeIntervalSinceNow: 1.2)
+        repeat {
+            if element.exists { return true }
+        } while Date() < deadline
+        return false
     }
 
     /// 프레임은 화면 배율로 반올림되어 48pt가 47.99…로 올 수 있다.
