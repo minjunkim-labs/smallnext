@@ -55,7 +55,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.width
 import android.os.Build
 import android.view.KeyEvent
 import android.view.View
@@ -549,6 +548,23 @@ class CoreFlowScreenTest {
         // 이 제공자에는 다음 행동이 없어 대기 화면은 원인이 제목인 오류 화면이 된다.
         waitForText("행동을 준비하지 못했어요")
         waitForText("다시 시도")
+    }
+
+    // 최대 글꼴: 아이콘만 있는 버튼의 아이콘도 글자처럼 커진다.
+    @Test
+    fun largestFontScalesIconOnlyButtons() {
+        val flow = flowWithCard(first)
+        compose.activity.setFontScale(2f)
+        show(flow, smallerHint = SmallerHint(hintPreferences))
+        waitForText(hintText)
+        // 합치지 않은 트리에서는 48dp 버튼이 아니라 그 안의 아이콘이 잡힌다.
+        // Android는 큰 글꼴을 비례로 키우지 않으므로 정확한 배수 대신 기본 크기 20dp보다 뚜렷이 큰지 본다.
+        fun assertIconGrew(name: String) =
+            assertTrue(name, compose.onNodeWithContentDescription(name, useUnmergedTree = true).getUnclippedBoundsInRoot().run { right - left } > 28.dp)
+        assertIconGrew("힌트 닫기")
+        openGoalView()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("문구 수정")).fetchSemanticsNodes().size == 1 }
+        assertIconGrew("문구 수정")
     }
 
     // 머리줄은 한 줄에 들어가면 한 줄로 두고, 모자라면 위에서 아래로 쌓는다('목표', 'N개 완료' 순서).
@@ -1844,23 +1860,6 @@ class CoreFlowScreenTest {
         compose.onNodeWithText(message).assertExists()
         assertFullyLaidOut(message, unmerged = true)
         compose.onNodeWithText("삭제").assertHeightIsAtLeast(48.dp)
-    }
-
-    // 최대 글꼴: 아이콘만 있는 버튼의 아이콘도 글자처럼 커진다.
-    @Test
-    fun largestFontScalesIconOnlyButtons() {
-        val flow = flowWithCard(first)
-        compose.activity.setFontScale(2f)
-        show(flow, smallerHint = SmallerHint(hintPreferences))
-        waitForText(hintText)
-        // 합치지 않은 트리에서는 48dp 버튼이 아니라 그 안의 아이콘이 잡힌다.
-        // Android는 큰 글꼴을 비례로 키우지 않으므로 정확한 배수 대신 기본 크기 20dp보다 뚜렷이 큰지 본다.
-        fun assertIconGrew(name: String) =
-            assertTrue(name, compose.onNodeWithContentDescription(name, useUnmergedTree = true).getUnclippedBoundsInRoot().width > 28.dp)
-        assertIconGrew("힌트 닫기")
-        openGoalView()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("문구 수정")).fetchSemanticsNodes().size == 1 }
-        assertIconGrew("문구 수정")
     }
 
     // 목표 시트의 '닫기'는 iOS 시트와 같다. 48dp 이상이고 누르면 시트만 닫으며 진행 상태를 바꾸지 않는다.
