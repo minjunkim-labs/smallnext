@@ -72,6 +72,9 @@ https://github.com/androidx/androidx
 cryptography-kotlin
 https://github.com/whyoleg/cryptography-kotlin
 
+Dagger
+https://github.com/google/dagger
+
 Dependency Injection for Java (javax.inject)
 https://github.com/javax-inject/javax-inject
 
