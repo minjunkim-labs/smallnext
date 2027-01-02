@@ -41,6 +41,7 @@ class KoreanLineBreakTest {
                     "sheetTitle" to FireflyType.sheetTitle,
                     "question" to FireflyType.question,
                     "fieldLabel" to FireflyType.fieldLabel,
+                    "itemValue" to FireflyType.itemValue,
                     "titleLarge" to type.titleLarge,
                     "titleMedium" to type.titleMedium,
                     "bodyLarge" to type.bodyLarge,

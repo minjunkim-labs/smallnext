@@ -75,6 +75,8 @@ enum FireflyType {
     case fieldLabel
     /// 설명·힌트·메타 줄의 이름과 값이다. 값(`metaValue`)만 굵다.
     case secondary, metaValue
+    /// 동의 시트에서 보내는 것의 첫 줄과 `AI와 내 정보`의 상태 문장이다.
+    case itemValue
 
     fileprivate var base: (size: CGFloat, style: Font.TextStyle)? {
         switch self {
@@ -85,6 +87,7 @@ enum FireflyType {
         case .sheetTitle: (24, .title2)
         case .question: (18, .headline)
         case .fieldLabel: (14, .subheadline)
+        case .itemValue: (16, .callout)
         case .secondary, .metaValue: nil
         }
     }
@@ -104,6 +107,7 @@ private struct FireflyFont: ViewModifier {
         switch type {
         case .secondary: content.font(.subheadline)
         case .metaValue: content.font(.subheadline.weight(.semibold))
+        case .itemValue: content.font(.system(size: size, weight: .semibold))
         case .fieldLabel: content.font(.system(size: size, weight: .semibold)).foregroundStyle(FireflyColor.inkSecondary)
         default: content.font(.system(size: size, weight: .bold))
         }

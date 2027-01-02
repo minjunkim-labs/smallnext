@@ -1827,13 +1827,17 @@ internal fun CommandButton(
     label: String? = null,
     clickLabel: String? = null,
     paused: Boolean = false,
+    fontSize: TextUnit = TextUnit.Unspecified,
+    fontWeight: FontWeight? = null,
     onClick: () -> Unit,
 ) {
     val modifier = Modifier.fillMaxWidth().heightIn(min = minHeight)
         .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
         // iOS 접근성 힌트에 대응한다. TalkBack이 누르면 일어날 일을 읽는다. 동작은 버튼의 것을 그대로 쓴다.
         .then(if (clickLabel != null) Modifier.semantics { this.onClick(label = clickLabel, action = null) } else Modifier)
-    val text = @Composable { Text(stringResource(title), if (label != null) Modifier.clearAndSetSemantics {} else Modifier, textAlign = TextAlign.Center) }
+    val text = @Composable {
+        Text(stringResource(title), if (label != null) Modifier.clearAndSetSemantics {} else Modifier, fontSize = fontSize, fontWeight = fontWeight, textAlign = TextAlign.Center)
+    }
     if (prominent) {
         Button(onClick, modifier, enabled && !paused, shape = FireflyShapes.button, colors = primaryButtonColors(paused)) { text() }
     } else {
