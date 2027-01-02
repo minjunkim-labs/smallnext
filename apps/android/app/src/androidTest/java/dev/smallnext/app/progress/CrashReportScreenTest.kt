@@ -128,7 +128,7 @@ class CrashReportScreenTest {
                 CompositionLocalProvider(LocalCrashReports provides reports) {
                     AIInfoSection(
                         granted = true, hasLocalData = true, privacyPolicyUrl = null, uriHandler = LocalUriHandler.current,
-                        withdraw = {}, deleteLocalData = {}, model = model,
+                        withdraw = {}, openLicenses = {}, deleteLocalData = {}, model = model,
                     )
                 }
             }
