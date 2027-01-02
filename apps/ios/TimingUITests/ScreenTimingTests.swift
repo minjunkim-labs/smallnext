@@ -94,6 +94,8 @@ final class ScreenTimingTests: XCTestCase {
     /// 힌트가 있을 때와 없을 때 행동 글의 자리가 같다. 힌트를 본 기록은 실행 인자로 고정한다.
     func testSmallerHintDoesNotMoveTheAction() {
         continueAfterFailure = false
+        // 완료하거나 미룬 행동이 남아 있으면 힌트가 나오지 않는다.
+        deleteLocalData()
         let action = "목표와 관련된 첫 자료 하나 열기"
         let app = localApp()
         startLocalGoal(app, goal: "보고서 쓰기", firstAction: action)
