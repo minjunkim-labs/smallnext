@@ -121,16 +121,15 @@ extension GraphicsContext {
     }
 }
 
-/// 다음 행동을 기다리는 동안 헤매는 반딧불이 한 마리다. 장식이라 스크린리더가 건너뛴다.
-/// 5초를 넘게 움직이지 않도록 5초 뒤에는 그 자리에 멈춘 점이 된다(WCAG 2.2.2, Android와 같음). 모션 줄이기에서는 처음부터 멈춘 점이다.
+/// AI를 기다리는 동안 헤매는 반딧불이 한 마리다. 장식이라 스크린리더가 건너뛴다.
+/// 기다리는 화면의 진행 표시라 결과가 올 때까지 계속 움직인다. 모션 줄이기에서는 처음부터 멈춘 점이고 시스템 진행 표시가 대신한다.
 struct WaitingFirefly: View {
-    static let limitSeconds = 5.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var start = Date()
 
     var body: some View {
         TimelineView(.animation(paused: reduceMotion)) { timeline in
-            let seconds = reduceMotion ? 0 : min(Self.limitSeconds, timeline.date.timeIntervalSince(start))
+            let seconds = Self.elapsed(from: start, to: timeline.date, reduceMotion: reduceMotion)
             Canvas { context, size in
                 let s = seconds * FireflyMotion.waitSpeed
                 let at = CGPoint(x: size.width / 2 + size.width * 0.32 * sin(s * 0.9) * cos(s * 0.37),
@@ -143,6 +142,11 @@ struct WaitingFirefly: View {
         .frame(maxWidth: .infinity)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// 움직임에 쓰는 시간이다. 이 화면의 진행 표시라 기다리는 동안 끝없이 흐른다. 모션 줄이기에서는 0에 머문다.
+    static func elapsed(from start: Date, to now: Date, reduceMotion: Bool) -> Double {
+        reduceMotion ? 0 : max(0, now.timeIntervalSince(start))
     }
 }
 

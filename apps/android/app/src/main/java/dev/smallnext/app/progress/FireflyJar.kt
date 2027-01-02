@@ -11,15 +11,21 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -53,11 +59,11 @@ internal object FireflyMath {
     fun roam(jar: Rect, k: Int, seconds: Double, amount: Double, unit: Float): Offset {
         val u = (.13 + k * .7548776662) % 1
         val v = (.37 + k * .5698402910) % 1
-        val top = jar.top + jar.height * .36f
-        val bottom = jar.bottom - 14 * unit
+        val top = jarBodyTop(jar, unit) + 4 * unit
+        val bottom = jar.bottom - 18 * unit
         return Offset(
-            (jar.left + 14 * unit + (jar.width - 28 * unit) * u + 9 * unit * amount * sin(seconds * (.3 + .2 * rnd(5, k, 1)) + k * 2.1)).toFloat(),
-            (top + (bottom - top) * v + 7 * unit * amount * sin(seconds * (.22 + .14 * rnd(5, k, 2)) + k * 1.3)).toFloat(),
+            (jar.left + 18 * unit + (jar.width - 36 * unit) * u + 7 * unit * amount * sin(seconds * (.3 + .2 * rnd(5, k, 1)) + k * 2.1)).toFloat(),
+            (top + (bottom - top) * v + 6 * unit * amount * sin(seconds * (.22 + .14 * rnd(5, k, 2)) + k * 1.3)).toFloat(),
         )
     }
 }
@@ -71,27 +77,95 @@ internal fun jarSize(width: Float, space: Float, unit: Float): Size {
     return Size(minOf(150 * unit, width * .45f, height), height)
 }
 
-/** 병 목의 높이다. 낮은 병에서도 어깨 끝(2.6배)이 가장 높은 입자(몸통 시작점에서 7dp 위)를 넘지 않는다. */
-internal fun jarNeck(jar: Rect, unit: Float) = minOf(jar.width * .15f, (jar.height * .36f - 7 * unit).coerceAtLeast(0f) / 2.6f)
+/** 몸통이 시작하는 높이다. 그 위는 뚜껑이고, 뚜껑과 몸통 사이를 2.5dp 띄운다. */
+private fun jarRim(jar: Rect, unit: Float) = jar.top + jar.height * LID_HEIGHT + 2.5f * unit
 
-/** 넓은 어깨와 목, 둥근 바닥을 가진 병 윤곽 한 줄이다. */
+/** 목이 끝나고 어깨가 시작하는 높이다. */
+internal fun jarNeckBottom(jar: Rect, unit: Float) = jarRim(jar, unit) + jar.height * .03f
+
+/** 어깨가 끝나고 옆면이 곧아지는 높이다. 반딧불이는 이 아래에 자리를 잡는다. */
+internal fun jarBodyTop(jar: Rect, unit: Float) = jarNeckBottom(jar, unit) + jar.height * .15f
+
+/** 둥근 바닥 모서리의 반지름이다. */
+internal fun jarCorner(jar: Rect) = min(jar.width * .20f, jar.height * .17f)
+
+/** 뚜껑 높이가 병 높이에서 차지하는 비율이다. */
+private const val LID_HEIGHT = .095f
+
+/** 짧은 목과 둥근 어깨, 둥근 바닥을 가진 병 몸통의 닫힌 윤곽이다. 뚜껑은 따로 그린다. */
 internal fun jarPath(jar: Rect, unit: Float) = Path().apply {
-    val r = 18 * unit
-    val neck = jar.width * .28f
-    val n = jarNeck(jar, unit)
-    val cx = jar.center.x
-    moveTo(cx - neck, jar.top)
-    lineTo(cx - neck, jar.top + n)
-    quadraticTo(jar.left, jar.top + n + 6 * unit, jar.left, jar.top + n * 2.6f)
+    val rim = jarRim(jar, unit)
+    val neck = jarNeckBottom(jar, unit)
+    val shoulder = jar.height * .15f
+    val body = jarBodyTop(jar, unit)
+    val r = jarCorner(jar)
+    val neckLeft = jar.center.x - jar.width * .61f / 2
+    val neckRight = jar.center.x + jar.width * .61f / 2
+    val dx = neckLeft - jar.left
+    moveTo(neckLeft, rim)
+    lineTo(neckLeft, neck)
+    cubicTo(neckLeft - dx * .62f, neck + shoulder * .06f, jar.left, neck + shoulder * .42f, jar.left, body)
     lineTo(jar.left, jar.bottom - r)
     quadraticTo(jar.left, jar.bottom, jar.left + r, jar.bottom)
     lineTo(jar.right - r, jar.bottom)
     quadraticTo(jar.right, jar.bottom, jar.right, jar.bottom - r)
-    lineTo(jar.right, jar.top + n * 2.6f)
-    quadraticTo(jar.right, jar.top + n + 6 * unit, cx + neck, jar.top + n)
-    lineTo(cx + neck, jar.top)
-    moveTo(cx - neck - 6 * unit, jar.top - 2 * unit)
-    lineTo(cx + neck + 6 * unit, jar.top - 2 * unit)
+    lineTo(jar.right, body)
+    cubicTo(jar.right, neck + shoulder * .42f, neckRight + dx * .62f, neck + shoulder * .06f, neckRight, neck)
+    lineTo(neckRight, rim)
+    close()
+}
+
+/** 가운데가 밝고 가장자리로 갈수록 빠르게 옅어지는 반딧불이 빛이다. */
+private fun softLight(center: Offset, radius: Float, alpha: Float) = Brush.radialGradient(
+    0f to FireflyColors.firefly.copy(alpha = alpha),
+    .45f to FireflyColors.firefly.copy(alpha = alpha / 3),
+    1f to FireflyColors.firefly.copy(alpha = 0f),
+    center = center,
+    radius = radius,
+)
+
+/** 반딧불이를 뺀 병이다. 바닥 빛, 유리, 안쪽 빛, 유리 두께, 윤곽선, 반사광, 뚜껑을 아래에서 위로 겹쳐 그린다. */
+private fun DrawScope.drawJar(jar: Rect) {
+    val unit = density
+    val body = jarPath(jar, unit)
+    val cx = jar.center.x
+
+    // 바닥 빛은 원을 세로로 눌러 그린 타원이다.
+    val floor = Offset(cx, jar.bottom + 3 * unit)
+    val floorRadius = jar.width * .6f
+    scale(1f, 10 * unit / floorRadius, pivot = floor) {
+        val colors = listOf(FireflyColors.firefly.copy(alpha = .15f), FireflyColors.firefly.copy(alpha = 0f))
+        drawCircle(Brush.radialGradient(colors, floor, floorRadius), floorRadius, floor)
+    }
+
+    val glass = listOf(FireflyColors.ink.copy(alpha = .02f), FireflyColors.ink.copy(alpha = .07f))
+    drawPath(body, Brush.verticalGradient(glass, startY = jar.top, endY = jar.bottom))
+    clipPath(body) {
+        val light = Offset(cx, jar.top + jar.height * .78f)
+        drawCircle(softLight(light, jar.width * .6f, .13f), jar.width * .6f, light)
+        // 바깥 절반은 잘려 안쪽 4.5dp만 유리 두께로 보인다.
+        drawPath(body, FireflyColors.ink.copy(alpha = .09f), style = Stroke(9 * unit))
+    }
+    drawPath(body, FireflyColors.jarLine, style = Stroke(2 * unit, join = StrokeJoin.Round))
+
+    val shine = jar.left + 10.5f * unit
+    fun reflection(from: Float, to: Float, alpha: Float) =
+        drawLine(FireflyColors.ink.copy(alpha = alpha), Offset(shine, from), Offset(shine, to), 3 * unit, StrokeCap.Round)
+    reflection(jarBodyTop(jar, unit) + 8 * unit, jar.top + jar.height * .68f, .26f)
+    reflection(jar.top + jar.height * .74f, jar.top + jar.height * .78f, .18f)
+
+    val lid = Size(jar.width * .70f, jar.height * LID_HEIGHT)
+    val lidLeft = cx - lid.width / 2
+    val metal = listOf(FireflyColors.jarLine.copy(alpha = .66f), FireflyColors.jarLine.copy(alpha = .38f))
+    drawRoundRect(Brush.verticalGradient(metal, startY = jar.top, endY = jar.top + lid.height), Offset(lidLeft, jar.top), lid, CornerRadius(4.5f * unit))
+    val groove = jar.top + lid.height * .5f
+    drawLine(
+        FireflyColors.night.copy(alpha = .3f),
+        Offset(lidLeft + 6 * unit, groove),
+        Offset(lidLeft + lid.width - 6 * unit, groove),
+        1.2f * unit,
+        StrokeCap.Round,
+    )
 }
 
 internal fun DrawScope.fireflyGlow(at: Offset, radius: Float, alpha: Double) {
@@ -103,11 +177,14 @@ internal fun DrawScope.fireflyGlow(at: Offset, radius: Float, alpha: Double) {
 internal fun DrawScope.fireflyDot(at: Offset, radius: Float, color: Color, alpha: Double) =
     drawCircle(color, radius, at, alpha = alpha.toFloat().coerceIn(0f, 1f), blendMode = BlendMode.Plus)
 
-/** 반딧불이 한 마리다. [flicker]는 빛 번짐의 세기다. */
+/** 반딧불이 한 마리다. 빛 번짐, 가운데 원, 심을 겹친다. [flicker]는 빛 번짐의 세기다. */
 internal fun DrawScope.firefly(at: Offset, alpha: Double, flicker: Double) {
     val unit = density
-    fireflyGlow(at, FireflyMotion.glowRadius.toPx() * alpha.toFloat(), .45 * flicker * alpha)
-    fireflyDot(at, (2.2 * alpha).toFloat() * unit, FireflyColors.fireflyCore, .9 * alpha)
+    val radius = FireflyMotion.glowRadius.toPx() * alpha.toFloat()
+    val glow = (.5 * flicker * alpha).toFloat().coerceIn(0f, 1f)
+    if (radius >= .5f && glow > .001f) drawCircle(softLight(at, radius, glow), radius, at, blendMode = BlendMode.Plus)
+    fireflyDot(at, (4.2 * alpha).toFloat() * unit, FireflyColors.firefly, .55 * alpha)
+    fireflyDot(at, (2.4 * alpha).toFloat() * unit, FireflyColors.fireflyCore, alpha)
 }
 
 /**
@@ -157,15 +234,16 @@ internal fun FireflyJar(completed: Int, reduceMotion: Boolean, motion: JarMotion
         modifier.graphicsLayer {
             alpha = appear.value
             translationY = (1 - appear.value) * 12.dp.toPx()
+            // 떠오르는 동안에도 병 상자 밖으로 나가는 윤곽선과 바닥 빛이 잘리지 않게 한다.
+            compositingStrategy = CompositingStrategy.ModulateAlpha
         }.clearAndSetSemantics {},
     ) {
         // 숨긴 병(크기 0)은 그리지 않는다.
         if (size.minDimension <= 0f) return@Canvas
         val seconds = if (reduceMotion) 0.0 else motion.seconds
         val unit = density
-        val jar = Rect(0f, 2 * unit, size.width, size.height)
-        fireflyGlow(Offset(jar.center.x, jar.top + jar.height * .6f), jar.width * .9f, .09)
-        drawPath(jarPath(jar, unit), FireflyColors.jarLine, style = Stroke(1.5f * unit))
+        val jar = Rect(0f, 0f, size.width, size.height)
+        drawJar(jar)
         val amount = if (reduceMotion) 0.0 else FireflyMotion.ROAM_AMOUNT
         for (k in 0 until visible) {
             // 깜빡임은 0.1Hz대라 초당 3회보다 훨씬 느리다.

@@ -2350,7 +2350,7 @@ final class ProgressFlowTests: XCTestCase {
     }
 
     func testQuestionAnswerIsSavedAsBlockerAndSentWithNextRequest() async throws {
-        let question = "가장 먼저 막히는 지점은 무엇인가요?"
+        let question = "어디에서 가장 먼저 막히나요?"
         let provider = ScriptedProvider([.action(first), .question(question), .action(smaller)])
         let flow = try makeFlow(provider)
         try await startGoal(flow, "주간 업무 보고서 초안 쓰기")
@@ -2412,7 +2412,7 @@ final class ProgressFlowTests: XCTestCase {
     }
 
     func testAnsweredQuestionIsNotAskedAgain() async throws {
-        let question = "가장 먼저 막히는 지점은 무엇인가요?"
+        let question = "어디에서 가장 먼저 막히나요?"
         let flow = try makeFlow(ScriptedProvider([.action(first), .question(question), .question(" \(question)")]))
         try await startGoal(flow, "주간 업무 보고서 초안 쓰기")
         await flow.waitForSuggestion()
@@ -2425,7 +2425,7 @@ final class ProgressFlowTests: XCTestCase {
     }
 
     func testUnansweredQuestionCanBeAskedAgain() async throws {
-        let answered = "가장 먼저 막히는 지점은 무엇인가요?"
+        let answered = "어디에서 가장 먼저 막히나요?"
         let skipped = "어떤 자료가 먼저 필요한가요?"
         let flow = try makeFlow(ScriptedProvider([
             .action(first), .question(answered), .action(smaller), .action(second),
@@ -3069,7 +3069,7 @@ final class ProgressFlowTests: XCTestCase {
     }
 
     func testRunDoesNotMoveGoalWhenSmallerQuestionAnswerSaveFails() async throws {
-        let flow = try await beginActionRequest(.smaller, provider: ScriptedProvider([.action(first), .question("가장 먼저 막히는 지점은 무엇인가요?")]))
+        let flow = try await beginActionRequest(.smaller, provider: ScriptedProvider([.action(first), .question("어디에서 가장 먼저 막히나요?")]))
         try await assertQuestionAnswerIsSavedBeforeLeaving(flow)
     }
 

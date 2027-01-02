@@ -38,7 +38,7 @@ object FireflyColors {
     val fireflyCore = Color(0xFFFAFFD2)
     val onFirefly = Color(0xFF0B130F)
     val line = Color(0xFF5D6B5C)
-    val jarLine = Color(0x80DCF0C8)
+    val jarLine = Color(0x9EDCF0C8)
     val chip = Color(0xFF1E2A22)
     val sheet = Color(0xFF131D17)
     val danger = Color(0xFFFFAA9C)
@@ -59,6 +59,8 @@ object FireflySpacing {
     val sectionGap = 24.dp
     val errorInset = 32.dp
     val progressSize = 24.dp
+    /** 글 한 줄 옆에 두는 작은 진행 표시다. */
+    val inlineProgressSize = 16.dp
     val screenX = 24.dp
     val touchMin = 48.dp
     /** 하단 고정 막대 버튼 높이다. */

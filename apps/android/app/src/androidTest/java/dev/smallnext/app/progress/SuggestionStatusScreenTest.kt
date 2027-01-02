@@ -3,6 +3,7 @@ package dev.smallnext.app.progress
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
@@ -76,12 +78,14 @@ class SuggestionStatusScreenTest {
         }
     }
 
-    private fun show(flow: ProgressFlow, fontScale: Float? = null) = compose.setContent {
+    private fun show(flow: ProgressFlow, fontScale: Float? = null, reduceMotion: Boolean? = null) = compose.setContent {
         val density = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
-            SmallnextTheme { CoreFlowScreen(flow) }
+            SmallnextTheme { CoreFlowScreen(flow, reduceMotion) }
         }
     }
+
+    private val progress = hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)
 
     /** 투명도 전환 중에는 이전 화면도 남아 있다. 전환이 끝나 하나만 남을 때까지 기다린다. */
     private fun waitForText(text: String) =
@@ -115,15 +119,15 @@ class SuggestionStatusScreenTest {
     fun problemReasonsMatchIosWording() {
         val expected = mapOf(
             SuggestionProblem.Unsuitable to "알맞은 행동을 찾지 못했어요",
-            SuggestionProblem.Interrupted to "행동 제안이 중단됐어요",
-            SuggestionProblem.Cancelled to "행동 제안을 취소했어요",
+            SuggestionProblem.Interrupted to "행동을 찾다가 멈췄어요",
+            SuggestionProblem.Cancelled to "행동 찾기를 취소했어요",
             SuggestionProblem.Failure(SuggestionFailure.CONNECTION_LOST) to "인터넷 연결이 끊겼어요",
-            SuggestionProblem.Failure(SuggestionFailure.REJECTED) to "지금은 행동을 제안하지 못했어요",
-            SuggestionProblem.Failure(SuggestionFailure.UNDECIDABLE) to "다음 행동을 정하지 못했어요",
-            SuggestionProblem.Failure(SuggestionFailure.FAILED) to "행동을 준비하지 못했어요",
-            SuggestionProblem.Failure(SuggestionFailure.TIMED_OUT) to "행동 제안 시간이 초과됐어요",
-            SuggestionProblem.Failure(SuggestionFailure.BUDGET_LIMIT) to "행동 제안 사용 한도에 도달했어요",
-            SuggestionProblem.Failure(SuggestionFailure.UNAVAILABLE) to "지금은 행동 제안을 받을 수 없어요",
+            SuggestionProblem.Failure(SuggestionFailure.REJECTED) to "알맞은 행동을 찾지 못했어요",
+            SuggestionProblem.Failure(SuggestionFailure.UNDECIDABLE) to "알맞은 행동을 찾지 못했어요",
+            SuggestionProblem.Failure(SuggestionFailure.FAILED) to "알맞은 행동을 찾지 못했어요",
+            SuggestionProblem.Failure(SuggestionFailure.TIMED_OUT) to "시간이 너무 오래 걸렸어요",
+            SuggestionProblem.Failure(SuggestionFailure.BUDGET_LIMIT) to "사용 한도를 다 썼어요",
+            SuggestionProblem.Failure(SuggestionFailure.UNAVAILABLE) to "지금은 행동을 받을 수 없어요",
         )
         assertEquals(SuggestionFailure.entries.size + 3, expected.size)
         for ((problem, text) in expected) assertEquals(text, context.getString(problem.reason))
@@ -135,16 +139,16 @@ class SuggestionStatusScreenTest {
         for (problem in expected.keys) assertEquals(hints[problem], problem.hint?.let(context::getString))
         // 목표 정리 단계는 iOS `goalReason(for:)`와 같다. 연결 문제·사용 한도·사용 불가는 기능 전체의 상태라 위와 같다.
         val goal = mapOf(
-            SuggestionProblem.Unsuitable to "목표를 알맞게 정리하지 못했어요",
-            SuggestionProblem.Interrupted to "목표 정리가 중단됐어요",
+            SuggestionProblem.Unsuitable to "목표를 정리하지 못했어요",
+            SuggestionProblem.Interrupted to "목표를 정리하다 멈췄어요",
             SuggestionProblem.Cancelled to "목표 정리를 취소했어요",
             SuggestionProblem.Failure(SuggestionFailure.CONNECTION_LOST) to "인터넷 연결이 끊겼어요",
-            SuggestionProblem.Failure(SuggestionFailure.REJECTED) to "지금은 목표를 정리하지 못했어요",
-            SuggestionProblem.Failure(SuggestionFailure.UNDECIDABLE) to "목표를 어떻게 정리할지 정하지 못했어요",
+            SuggestionProblem.Failure(SuggestionFailure.REJECTED) to "목표를 정리하지 못했어요",
+            SuggestionProblem.Failure(SuggestionFailure.UNDECIDABLE) to "목표를 정리하지 못했어요",
             SuggestionProblem.Failure(SuggestionFailure.FAILED) to "목표를 정리하지 못했어요",
-            SuggestionProblem.Failure(SuggestionFailure.TIMED_OUT) to "목표 정리 시간이 초과됐어요",
-            SuggestionProblem.Failure(SuggestionFailure.BUDGET_LIMIT) to "행동 제안 사용 한도에 도달했어요",
-            SuggestionProblem.Failure(SuggestionFailure.UNAVAILABLE) to "지금은 행동 제안을 받을 수 없어요",
+            SuggestionProblem.Failure(SuggestionFailure.TIMED_OUT) to "시간이 너무 오래 걸렸어요",
+            SuggestionProblem.Failure(SuggestionFailure.BUDGET_LIMIT) to "사용 한도를 다 썼어요",
+            SuggestionProblem.Failure(SuggestionFailure.UNAVAILABLE) to "지금은 행동을 받을 수 없어요",
         )
         assertEquals(expected.size, goal.size)
         for ((problem, text) in goal) assertEquals(text, context.getString(problem.goalReason))
@@ -155,26 +159,75 @@ class SuggestionStatusScreenTest {
     fun cancelWhileWaitingAnnouncesAndRetryWaitsAgain() {
         val provider = SuspendedProvider()
         val flow = awaitingFirstAction(provider)
-        show(flow)
-        waitForText("다음 행동을 찾고 있어요")
+        show(flow, reduceMotion = true)
+        waitForText("첫 행동을 찾고 있어요")
         compose.waitUntil(5_000) { provider.requests.get() == 1 }
         button("다시 시도").assertDoesNotExist()
-        compose.onNode(hasContentDescription("다음 행동을 찾고 있어요") and hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        compose.onNode(hasContentDescription("첫 행동을 찾고 있어요") and progress).assertExists()
         button("취소").assertHeightIsAtLeast(48.dp).performScrollTo().performClick()
-        waitForText("행동 제안을 취소했어요")
-        assertAnnounced("행동 제안을 취소했어요")
+        waitForText("행동 찾기를 취소했어요")
+        assertAnnounced("행동 찾기를 취소했어요")
         // 원인이 대기 제목을 대신한다. `다시 시도` 버튼이 말하는 것은 본문으로 되풀이하지 않는다.
-        compose.onNode(hasText("행동 제안을 취소했어요") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
+        compose.onNode(hasText("행동 찾기를 취소했어요") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
         compose.onAllNodes(hasText("다시 시도", substring = true)).assertCountEquals(1)
-        compose.onAllNodes(hasText("다음 행동을 찾고 있어요")).assertCountEquals(0)
+        compose.onAllNodes(hasText("첫 행동을 찾고 있어요")).assertCountEquals(0)
         runBlocking { flow.awaitSuggestion() }
         assertTrue(provider.cancelled)
 
         button("취소").assertDoesNotExist()
         button("다시 시도").assertHeightIsAtLeast(48.dp).performScrollTo().performClick()
-        waitForText("다음 행동을 찾고 있어요")
-        assertAnnounced("다음 행동을 찾고 있어요")
+        waitForText("첫 행동을 찾고 있어요")
+        assertAnnounced("첫 행동을 찾고 있어요")
         compose.waitUntil(5_000) { provider.requests.get() == 2 }
+    }
+
+    // 행동을 기다리는 화면은 병 위에 헤매는 반딧불이를, 병 아래에 제목·걸리는 시간·`취소`를 둔다. 진행 표시는 모션 줄이기에서만 그 줄 왼쪽에 작게 보인다.
+    @Test
+    fun waitingForAnActionKeepsTheJarAndShowsProgressOnlyInReducedMotion() {
+        val flow = awaitingFirstAction(SuspendedProvider())
+        val reduced = mutableStateOf(false)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1f)) { SmallnextTheme { CoreFlowScreen(flow, reduced.value) } }
+        }
+        waitForText("첫 행동을 찾고 있어요")
+        val jar = compose.onNodeWithTag(WAITING_JAR, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val firefly = compose.onNodeWithTag(WAITING_FIREFLY, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val title = compose.onNodeWithText("첫 행동을 찾고 있어요").getUnclippedBoundsInRoot()
+        val hint = compose.onNodeWithText("30초쯤 걸릴 수 있어요").getUnclippedBoundsInRoot()
+        assertTrue("$jar", jar.bottom - jar.top >= 72.dp && jar.bottom <= title.top)
+        assertTrue("$title $hint", title.bottom <= hint.top)
+        assertEquals(240f, (firefly.right - firefly.left).value, 1f)
+        assertEquals(96f, (firefly.bottom - firefly.top).value, 1f)
+        assertEquals(8f, (jar.top - firefly.bottom).value, 1f)
+        assertEquals((jar.left + jar.right).value / 2, (firefly.left + firefly.right).value / 2, 1f)
+        assertEquals(48f, (button("취소").getUnclippedBoundsInRoot().top - hint.bottom).value, 1f)
+        compose.onAllNodes(progress, useUnmergedTree = true).assertCountEquals(0)
+
+        compose.runOnIdle { reduced.value = true }
+        compose.waitUntil(5_000) { compose.onAllNodes(progress).fetchSemanticsNodes().size == 1 }
+        val indicator = compose.onNode(progress).getUnclippedBoundsInRoot()
+        val moved = compose.onNodeWithText("30초쯤 걸릴 수 있어요").getUnclippedBoundsInRoot()
+        assertEquals(16f, (indicator.right - indicator.left).value, 1f)
+        assertTrue("$indicator $moved", indicator.right <= moved.left && indicator.top >= moved.top && indicator.bottom <= moved.bottom)
+    }
+
+    // 목표를 정리하는 동안에는 병 없이 제목, 걸리는 시간, 헤매는 반딧불이, `취소` 순서다. 목표 문구는 머리줄에만 있다.
+    @Test
+    fun preparingGoalShowsTheWaitInOrderWithoutTheJar() {
+        val flow = runBlocking { ProgressFlow.open(database, SuspendedProvider(), scope).apply { prepareGoal(GoalInput(goal)) } }
+        show(flow, fontScale = 1f, reduceMotion = false)
+        waitForText("목표를 정리하고 있어요")
+        val order = listOf(
+            compose.onNodeWithText("목표를 정리하고 있어요"),
+            compose.onNodeWithText("30초쯤 걸릴 수 있어요"),
+            compose.onNodeWithTag(WAITING_FIREFLY, useUnmergedTree = true),
+            button("취소"),
+        ).map { it.getUnclippedBoundsInRoot() }
+        for ((above, below) in order.zipWithNext()) assertTrue("$above $below", above.bottom <= below.top)
+        compose.onNodeWithTag(WAITING_JAR, useUnmergedTree = true).assertDoesNotExist()
+        compose.onAllNodes(hasText(goal)).assertCountEquals(0)
+        compose.onAllNodes(progress, useUnmergedTree = true).assertCountEquals(0)
     }
 
     // 실패하면 짧은 이유를 안내하고 앱은 스스로 다시 요청하지 않는다. 큰 글꼴에서도 문장과 버튼이 잘리지 않는다.
@@ -184,8 +237,8 @@ class SuggestionStatusScreenTest {
         val provider = ScriptedProvider(listOf(failure, Result.success(Action(first))), gated = true)
         val flow = awaitingFirstAction(provider)
         show(flow, fontScale = 2f)
-        waitForText("다음 행동을 찾고 있어요")
-        assertFullyLaidOut("다음 행동을 찾고 있어요")
+        waitForText("첫 행동을 찾고 있어요")
+        assertFullyLaidOut("첫 행동을 찾고 있어요")
         button("취소").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
 
         provider.release()
@@ -198,13 +251,13 @@ class SuggestionStatusScreenTest {
         assertEquals(1, provider.requests.size)
 
         button("다시 시도").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
-        waitForText("다음 행동을 찾고 있어요")
+        waitForText("첫 행동을 찾고 있어요")
         provider.release()
         waitForText(first.task)
         assertEquals(2, provider.requests.size)
     }
 
-    // 사용 한도(#487): '다시 시도'를 쓰지 않고 한도가 다시 채워지는 때를 알린다. '행동 제안 받기'는 누를 때만 다시 요청한다.
+    // 사용 한도(#487): '다시 시도'를 쓰지 않고 한도가 다시 채워지는 때를 알린다. '행동 받기'는 누를 때만 다시 요청한다.
     // 원인은 제목, 다시 채워지는 때는 본문이고 둘을 이어 읽는다.
     @Test
     fun budgetLimitTellsWhenItRefillsWithoutRetryWording() {
@@ -212,9 +265,9 @@ class SuggestionStatusScreenTest {
         val provider = ScriptedProvider(listOf(failure, Result.success(Action(first))), gated = true)
         val flow = awaitingFirstAction(provider)
         show(flow, fontScale = 2f)
-        waitForText("다음 행동을 찾고 있어요")
+        waitForText("첫 행동을 찾고 있어요")
         provider.release()
-        val title = "행동 제안 사용 한도에 도달했어요"
+        val title = "사용 한도를 다 썼어요"
         val body = "한도가 다시 채워지면 이어서 받을 수 있어요."
         waitForText(title)
         assertAnnounced("$title. $body")
@@ -226,8 +279,8 @@ class SuggestionStatusScreenTest {
         Thread.sleep(50)
         assertEquals(1, provider.requests.size)
 
-        button("행동 제안 받기").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
-        waitForText("다음 행동을 찾고 있어요")
+        button("행동 받기").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        waitForText("첫 행동을 찾고 있어요")
         provider.release()
         waitForText(first.task)
         assertEquals(2, provider.requests.size)
@@ -239,12 +292,12 @@ class SuggestionStatusScreenTest {
         val provider = ScriptedProvider(Action(first), gated = true)
         val flow = awaitingFirstAction(provider)
         show(flow)
-        waitForText("다음 행동을 찾고 있어요")
+        waitForText("첫 행동을 찾고 있어요")
         compose.waitUntil(5_000) { provider.requests.size == 1 }
 
         compose.activityRule.scenario.recreate()
         compose.activityRule.scenario.onActivity { it.setContent { SmallnextTheme { CoreFlowScreen(flow) } } }
-        waitForText("다음 행동을 찾고 있어요")
+        waitForText("첫 행동을 찾고 있어요")
         button("취소").assertExists()
         provider.release()
         waitForText(first.task)

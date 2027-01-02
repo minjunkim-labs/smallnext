@@ -25,7 +25,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.min
 import kotlin.math.sin
 
 
@@ -38,6 +37,10 @@ internal class EffectAnchors {
     var jar by mutableStateOf<Rect?>(null)
     /** 행동마다 잰 행동 글과 그 아래 내용의 높이(px)다. 화면이 바뀌는 동안 사라지는 행동도 다시 재므로 행동 ID로 나눈다. */
     val contentHeights = mutableMapOf<Long, Int>()
+    /** 행동마다 행동 글 위의 빈 병 안내가 차지한 높이(px)다. 안내가 없으면 0이다. */
+    val hintHeights = mutableMapOf<Long, Int>()
+    /** 행동을 기다리는 화면이 병을 이미 보인 목표다. 그 목표의 실행 화면에서는 병이 다시 떠오르지 않는다. */
+    var waitedGoal: Long? = null
     val jarMotion = JarMotion()
 }
 
@@ -47,7 +50,8 @@ internal class EffectAnchors {
  */
 /**
  * [jar]는 완료를 누른 순간 병이 보였는지다. 숨어 있었으면(큰 글꼴) 연출 중에도 병을 그리지 않는다.
- * [contentHeight]는 완료하기 전 행동 글과 그 아래 내용의 높이(px)다. 연출 동안 이 높이를 남겨 병이 움직이지 않는다.
+ * [contentHeight]는 완료하기 전 행동 글과 그 아래 내용의 높이(px)이고, [hintHeight]는 그 위 빈 병 안내의 높이(px)다.
+ * 연출 동안 두 높이를 남겨 병이 움직이지 않고 완료 문구가 행동 글 자리에 온다.
  */
 internal data class Completion(
     val actionId: Long,
@@ -56,6 +60,7 @@ internal data class Completion(
     val reduced: Boolean,
     val jar: Boolean = true,
     val contentHeight: Int = 0,
+    val hintHeight: Int = 0,
 )
 
 /** 더 작게 연출 하나다. 옛 행동 글 자리에서 불티가 흩어진다. */
@@ -165,8 +170,8 @@ internal fun DrawScope.drawScatter(scatter: Scatter, seconds: Double, origin: Of
 }
 
 /**
- * 다음 행동을 기다리는 동안 헤매는 반딧불이 한 마리다. 장식이라 접근성 트리에서 빠진다.
- * 5초를 넘게 움직이지 않도록 5초 뒤에는 그 자리에 멈춘 점이 된다. 모션 줄이기에서는 처음부터 멈춘 점이다.
+ * AI 응답을 기다리는 동안 헤매는 반딧불이 한 마리다. 장식이라 접근성 트리에서 빠진다.
+ * 이 화면의 진행 표시라 기다리는 동안 계속 움직인다. 모션 줄이기에서는 처음부터 멈춘 점이고, 시스템 진행 표시가 대신한다.
  */
 @Composable
 internal fun WaitingFirefly(reduceMotion: Boolean, modifier: Modifier = Modifier) {
@@ -175,9 +180,9 @@ internal fun WaitingFirefly(reduceMotion: Boolean, modifier: Modifier = Modifier
         LaunchedEffect(Unit) {
             var start = -1L
             // 화면 테스트는 무한 애니메이션 프레임을 멈춰 이 움직임을 기다리지 않는다.
-            while (seconds < MOTION_LIMIT_SECONDS) withInfiniteAnimationFrameNanos { frame ->
+            while (true) withInfiniteAnimationFrameNanos { frame ->
                 if (start < 0) start = frame
-                seconds = min(MOTION_LIMIT_SECONDS, (frame - start) / 1e9)
+                seconds = waitingSeconds(start, frame)
             }
         }
     }
@@ -192,10 +197,13 @@ internal fun WaitingFirefly(reduceMotion: Boolean, modifier: Modifier = Modifier
     }
 }
 
+/** 기다리는 반딧불이의 움직임에 쓰는 시간(초)이다. 이 화면의 진행 표시라 기다리는 동안 끝없이 흐른다. */
+internal fun waitingSeconds(startNanos: Long, frameNanos: Long) = (frameNanos - startNanos) / 1e9
+
 /** 모션 줄이기에서 `하나 끝났어요.`를 보이는 시간이다(DESIGN '약 1초 뒤 다음 행동'). */
 internal const val REDUCED_COMPLETION_MILLIS = 1000L
 
-/** AI 대기의 헤매는 움직임과 병 안 움직임이 멈추는 때다(WCAG 2.2.2의 5초). */
+/** 병 안 움직임이 멈추는 때다(WCAG 2.2.2의 5초). */
 internal const val MOTION_LIMIT_SECONDS = 5.0
 
 /**
