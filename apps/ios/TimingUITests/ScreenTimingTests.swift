@@ -407,7 +407,7 @@ final class ScreenTimingTests: XCTestCase {
                     app.buttons["나중에"].tap()
                 } else { app.buttons[kind == "smaller" ? "더 작게" : "완료"].tap() }
             }
-            // 더 작게의 질문은 보이는 이름이 있고, 그 밖의 질문은 질문이 입력란의 이름이다.
+            // 더 작게의 입력란은 읽히는 이름이 따로 있고, 그 밖의 질문은 질문이 입력란의 이름이다.
             let field = app.textFields[kind == "smaller" ? "가장 먼저 막히는 지점" : question]
             XCTAssertTrue(field.waitForExistence(timeout: 10))
             if !field.isHittable { app.swipeUp() }

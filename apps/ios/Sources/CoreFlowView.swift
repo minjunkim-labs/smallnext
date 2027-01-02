@@ -527,7 +527,7 @@ struct CoreFlowView: View {
                 .fireflyField()
             if let problem {
                 koreanText(problem)
-                    .font(.footnote)
+                    .font(.subheadline)
                     .foregroundStyle(FireflyColor.danger)
                     .fixedSize(horizontal: false, vertical: true)
                     // 입력란의 이름과 함께 읽히므로 두 번 읽지 않게 한다.
@@ -967,7 +967,7 @@ struct CoreFlowView: View {
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { textFrame = $0 }
                 VStack(alignment: .leading, spacing: 6) {
                     metaRow("clock", "약", "\(card.estimatedMinutes)분")
-                    metaRow("flag", "끝나면", card.doneWhen)
+                    metaRow("flag", "끝나면", card.doneWhen, font: .body)
                     if let origin = card.origin {
                         // 남은 범위는 원래 행동 앞의 작은 빛으로 남는다. 되돌리거나 완료할 때까지 켜져 있다.
                         HStack(alignment: .firstTextBaseline, spacing: FireflySpacing.compact) {
@@ -1022,23 +1022,27 @@ struct CoreFlowView: View {
     }
 
     /// 아이콘, 보조 글자 이름, 굵은 값이 한 줄이다. 이름과 값은 한 글로 이어져 읽히고 함께 줄을 바꾼다.
-    private func metaRow(_ icon: String, _ name: String, _ value: String) -> some View {
+    private func metaRow(_ icon: String, _ name: String, _ value: String, font: Font = .subheadline) -> some View {
         let label = KoreanWords.text(name + " ").foregroundStyle(FireflyColor.inkSecondary)
         let text = KoreanWords.text(value).fontWeight(.semibold)
         return HStack(alignment: .firstTextBaseline, spacing: FireflySpacing.compact) {
             FireflyIcon(name: icon)
-            (label + text).fixedSize(horizontal: false, vertical: true)
+            (label + text).font(font)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("\(name) \(value)")
         }
+        // 글자 크기가 달라도 아이콘 크기는 줄마다 같다.
         .fireflyFont(.secondary)
     }
 
+    /// 행동 글 아래의 조용한 버튼이다. 완료 조건보다 눈에 띄지 않게 다른 글자 버튼보다 작고 가는 글자를 쓴다.
     private func iconButton(_ title: String, icon: String, action: @escaping @MainActor () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: FireflySpacing.compact) {
                 FireflyIcon(name: icon)
                 koreanText(title)
             }
+            .font(.subheadline.weight(.medium))
         }
         .buttonStyle(.fireflyQuiet)
         .accessibilityLabel(title)
@@ -1306,20 +1310,14 @@ struct CoreFlowView: View {
         suggestionButton("더 작게", prominent: false, command: barCommand { try flow.makeSmaller() })
     }
 
-    /// `asTitle`이면 질문이 화면 제목이다. VoiceOver는 입력란의 이름으로 `label`을 읽고, 없으면 질문을 읽는다.
+    /// `asTitle`이면 질문이 화면 제목이다. 질문이 이름을 대신하므로 입력란 위에 이름을 보이지 않는다. VoiceOver는 입력란의 이름으로 `label`을 읽고, 없으면 질문을 읽는다.
     private func questionAnswer(_ question: String, label: String? = nil, prompt: String, asTitle: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: FireflySpacing.command) {
-            Group {
-                if asTitle {
-                    koreanText(question).fireflyFont(.screenTitle)
-                } else {
-                    koreanText(question).font(.headline)
-                }
-            }
+            koreanText(question)
+                .fireflyFont(asTitle ? .screenTitle : .question)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($questionFocused)
-            if let label { koreanText(label).fireflyFont(.fieldLabel) }
             TextField(label ?? question, text: suggestionBinding($answerText), prompt: fireflyPrompt(prompt), axis: .vertical)
                 .font(.body)
                 .accessibilityLabel(label ?? question)
