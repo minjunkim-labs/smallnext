@@ -18,8 +18,9 @@ concurrency:
   cancel-in-progress: ${{ github.run_attempt == 1 }}
 
 jobs:
-  # Swift analysis holds a macOS runner for about 30 minutes, so a PR analyzes Rust, Kotlin and Swift only when the
-  # shared scope script selects their project. Main, weekly and manual runs analyze every language.
+  # Swift analysis holds a macOS runner for about 30 minutes and takes macOS runners from the iOS tests, so a PR never
+  # analyzes Swift. A PR analyzes Rust and Kotlin only when the shared scope script selects their project. Main, weekly
+  # and manual runs analyze every language, Swift included.
   languages:
     name: Select languages
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -52,7 +53,7 @@ jobs:
           if grep -qx 'android=true' "$scope"; then
             include+=',{"language":"java-kotlin","runner":"ubuntu-24.04","build-mode":"manual"}'
           fi
-          if grep -qx 'ios=true' "$scope"; then
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] && grep -qx 'ios=true' "$scope"; then
             include+=',{"language":"swift","runner":"macos-26","build-mode":"manual"}'
           fi
           echo "include=$include]" >> "$GITHUB_OUTPUT"
