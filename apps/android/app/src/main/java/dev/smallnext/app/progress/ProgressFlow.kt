@@ -185,6 +185,8 @@ class ProgressFlowException(val reason: Reason, val invalidFields: List<GoalCont
         GOAL_BLOCKER_TOO_LONG,
         /** 목표 입력 전체가 [GOAL_INPUT_BODY_LIMIT]를 넘는다. 목표를 만들지 않고 입력 초안은 그대로다. */
         GOAL_INPUT_TOO_LONG,
+        /** 완료 조건을 담은 첫 행동 요청이 본문 상한을 넘는다. 확정하지 않고 입력 초안은 그대로다. */
+        COMPLETION_CRITERIA_TOO_LONG,
     }
 }
 
@@ -470,7 +472,10 @@ class ProgressFlow private constructor(
             if (changed != 1) fail(ProgressFlowException.Reason.GOAL_NOT_READY)
             db.update("DELETE FROM app_metadata WHERE `key` = ?", "$GOAL_INPUT:$goalId")
             bumpRevision(db, goalId)
-            insertRequest(db, goalId, SuggestionKind.FIRST_ACTION)
+            insertRequest(db, goalId, SuggestionKind.FIRST_ACTION).also {
+                // 확정한 완료 조건은 고칠 수 없다. 보낼 수 없으면 예외로 트랜잭션을 되돌려 확인 화면에 남긴다.
+                if (!isSendable(it.request)) fail(ProgressFlowException.Reason.COMPLETION_CRITERIA_TOO_LONG)
+            }
         }
     }
 

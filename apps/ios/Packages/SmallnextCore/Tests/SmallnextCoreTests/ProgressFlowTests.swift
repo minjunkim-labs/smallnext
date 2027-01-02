@@ -560,6 +560,52 @@ final class ProgressFlowTests: XCTestCase {
         XCTAssertEqual(flow.screen, .preparingGoal(question: nil, completionCriteria: "정리를 마쳤다", problem: nil))
     }
 
+    // 확정한 완료 조건은 고칠 수 없다. 첫 행동 요청에 담아 보낼 수 없는 길이는 확정하기 전에 막는다.
+    func testOversizedCompletionCriteriaKeepsReviewAndDraftAndAllowsCorrection() async throws {
+        let provider = ScriptedProvider([.goalSummary("정리를 마쳤다"), .action(first)])
+        let flow = try makeFlow(provider, preparing: false)
+        try flow.updateGoalInput(GoalInput(statement: "정리"))
+        try flow.prepareGoal()
+        await flow.waitForSuggestion()
+        let review = flow.screen
+        XCTAssertEqual(review, .preparingGoal(question: nil, completionCriteria: "정리를 마쳤다", problem: nil))
+        let requestID = try XCTUnwrap(flow.suggestionInput?.requestID)
+        let revision = try count("SELECT revision FROM goal")
+        // 첫 행동 요청과 같은 본문에서 완료 조건만 늘려 32 KiB 경계를 만든다. 완료 조건은 본문에 두 번 들어간다.
+        let base = SuggestionRequest(kind: .firstAction, goal: "정리", currentAction: nil, completedTasks: [],
+                                     completionCriteria: "x", stateKey: "1:1")
+        let room = (32 * 1024 - (try HTTPActionSuggestionProvider.requestBody(base).count)) / 2 + 1
+        let limit = String(repeating: "x", count: room)
+        // 한글은 한 글자가 3바이트다. 글자 수나 한 번 담은 크기로는 상한 안이다.
+        for text in [String(repeating: "가", count: 6_000), limit + "x"] {
+            try flow.updateSuggestionInput(text, for: requestID)
+            XCTAssertThrowsError(try flow.confirmGoal(completionCriteria: text)) {
+                XCTAssertEqual($0 as? ProgressFlowError, .completionCriteriaTooLong)
+            }
+            let reopened = try makeFlow(UnavailableSuggestionProvider(), preparing: false)
+            for current in [flow, reopened] {
+                XCTAssertEqual(current.screen, review)
+                XCTAssertEqual(current.suggestionInput?.text, text)
+                XCTAssertEqual(current.goalInput, GoalInput(statement: "정리"))
+                XCTAssertNil(current.goalDetails?.completionCriteria)
+            }
+            XCTAssertEqual(try count("SELECT COUNT(*) FROM goal WHERE is_confirmed"), 0)
+            XCTAssertEqual(try count("SELECT revision FROM goal"), revision)
+            XCTAssertEqual(try count("SELECT COUNT(*) FROM suggestion_request WHERE kind = 'first_action'"), 0)
+        }
+        let rejected = await provider.requests
+        XCTAssertEqual(rejected.map(\.kind), [.goalPreparation])
+
+        try flow.confirmGoal(completionCriteria: limit)
+        await flow.waitForSuggestion()
+        let requests = await provider.requests
+        XCTAssertEqual(requests.map(\.kind), [.goalPreparation, .firstAction])
+        XCTAssertEqual(requests.last?.completionCriteria, limit)
+        XCTAssertEqual(flow.goalDetails?.completionCriteria, limit)
+        guard case .currentAction(let card, nil) = flow.screen else { return XCTFail("\(flow.screen)") }
+        XCTAssertEqual(card.task, first.task)
+    }
+
     private func assertGoalInputRejected(
         _ input: GoalInput, _ expected: ProgressFlowError, _ flow: ProgressFlow, _ provider: ScriptedProvider, line: UInt = #line
     ) async throws {
