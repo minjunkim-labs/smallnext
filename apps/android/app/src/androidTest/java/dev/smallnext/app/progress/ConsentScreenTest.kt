@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -552,6 +553,19 @@ class ConsentScreenTest {
         pressBack()
         waitUntilGone("AI와 내 정보")
         compose.onNodeWithText(first.task).assertExists()
+    }
+
+    // 뒤로는 누르는 영역이 48dp이고, 보이는 선의 왼쪽 끝이 본문 왼쪽 끝에 닿는다. 그림 24칸 가운데 왼쪽 8칸은 비어 있다.
+    @Test
+    fun backLineTouchesTheContentEdge() {
+        show(flowWithGoal())
+        waitForText(first.task)
+        openAIInfo()
+        val button = compose.onNodeWithContentDescription("뒤로").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).getUnclippedBoundsInRoot()
+        val icon = compose.onNodeWithContentDescription("뒤로", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val line = icon.left + (icon.right - icon.left) * (8 / 24f)
+        assertEquals(button.left.value, line.value, 1f)
+        assertEquals(compose.onNodeWithText(notConsented).getUnclippedBoundsInRoot().left.value, line.value, 1f)
     }
 
     // 철회해도 목표 시트와 목표가 그대로 보인다. 바뀐 상태 문장이 초점을 받고, 다음 요청에서 다시 묻는다.
