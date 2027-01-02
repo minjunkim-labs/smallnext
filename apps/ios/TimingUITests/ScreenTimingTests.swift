@@ -110,6 +110,38 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertEqual(actionFrame(hintSeen: false), actionFrame(hintSeen: true))
     }
 
+    /// 가로 화면에서도 `완료`·`더 작게`·`나중에`가 스크롤하지 않아도 아래 한 줄에 있다.
+    func testLandscapePinsTheThreeCommandsInOneRow() {
+        continueAfterFailure = false
+        // 완료하거나 미룬 행동이 남아 있으면 힌트가 나오지 않는다.
+        deleteLocalData()
+        let app = localApp()
+        startLocalGoal(app, goal: "보고서 쓰기", firstAction: "목표와 관련된 첫 자료 하나 열기")
+        let hint = app.buttons["힌트 닫기"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 10))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        // 버튼은 세로 화면에도 있으므로 화면이 가로로 바뀐 것을 먼저 기다린다.
+        let window = app.windows.firstMatch
+        let deadline = Date().addingTimeInterval(10)
+        while window.frame.width <= window.frame.height, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        XCTAssertGreaterThan(window.frame.width, window.frame.height)
+        XCTAssertTrue(hint.waitForNonExistence(timeout: 10))
+        let complete = app.buttons["완료"]
+        for title in ["완료", "더 작게", "나중에"] {
+            let button = app.buttons[title]
+            XCTAssertTrue(button.isHittable, title)
+            XCTAssertEqual(button.frame.minY, complete.frame.minY, accuracy: 1, title)
+            XCTAssertEqual(button.frame.height, 52, accuracy: 1, title)
+        }
+        XCTAssertEqual(complete.frame.width / app.buttons["나중에"].frame.width, 1.6, accuracy: 0.05)
+        XCTAssertNotNil(attach(app, name: "action-landscape"))
+        XCUIDevice.shared.orientation = .portrait
+        // 보이지 않은 힌트는 본 것으로 치지 않아 세로 화면에서 다시 나온다.
+        XCTAssertTrue(hint.waitForExistence(timeout: 10))
+    }
+
     func testLocalCoreFlowPreservesProgressDuringGoalManagement() throws {
         continueAfterFailure = false
         let app = localApp()
@@ -407,7 +439,7 @@ final class ScreenTimingTests: XCTestCase {
                     app.buttons["나중에"].tap()
                 } else { app.buttons[kind == "smaller" ? "더 작게" : "완료"].tap() }
             }
-            // 더 작게의 질문은 보이는 이름이 있고, 그 밖의 질문은 질문이 입력란의 이름이다.
+            // 더 작게의 입력란은 읽히는 이름이 따로 있고, 그 밖의 질문은 질문이 입력란의 이름이다.
             let field = app.textFields[kind == "smaller" ? "가장 먼저 막히는 지점" : question]
             XCTAssertTrue(field.waitForExistence(timeout: 10))
             if !field.isHittable { app.swipeUp() }
@@ -938,7 +970,7 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertNotNil(attach(app, name: "completion-largest-text"))
     }
 
-    /// 완료 햅틱과 `하나 끝났어요.`는 누른 직후 바로 나온다. 연출 중에 같은 목표의 보류 결과(제안 실패)가 와도 연출을 끊지 않고, 보류 화면은 연출이 끝난 뒤 나온다.
+    /// 연출 중에 같은 목표의 보류 결과(제안 실패)가 와도 연출을 끊지 않고, 보류 화면은 연출이 끝난 뒤 나온다.
     func testHoldProblemDuringTheCompletionWaitsForItToEnd() {
         continueAfterFailure = false
         let app = localApp()
@@ -954,12 +986,12 @@ final class ScreenTimingTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts[replacement].waitForExistence(timeout: 10))
         app.buttons["완료"].tap()
-        // 누른 직후 바로 본다. `waitForExistence`는 기다린 시간을 다 쓸 수 있어 연출(약 1.3초)을 넘길 수 있다.
+        // 문구는 불티가 옅어진 뒤(0.65초) 나온다. 그 전에는 투명해서 접근성 트리에 없을 수 있다.
         let done = app.staticTexts["하나 끝났어요."]
-        XCTAssertTrue(done.exists)
+        XCTAssertTrue(done.waitForExistence(timeout: 2))
         let problem = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "인터넷 연결이 끊겼어요")).firstMatch
         // 연결 문제는 바로 오지만 연출이 끝날 때까지 완료 문구가 남고 보류 화면은 나오지 않는다.
-        XCTAssertFalse(problem.waitForExistence(timeout: 0.5))
+        XCTAssertFalse(problem.waitForExistence(timeout: 0.3))
         XCTAssertTrue(done.exists)
         XCTAssertNotNil(attach(app, name: "completion-before-hold"))
         XCTAssertTrue(problem.waitForExistence(timeout: 10))

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -240,10 +241,11 @@ class ConsentScreenTest {
     private val request = "첫 행동 받기"
     private val title = "목표를 AI에 보내도 될까요?"
     private val rows = listOf(
-        "보내는 것" to "목표와 완료 조건, 답, 행동 기록, 보탠 정보(기한·현재 상태·막힌 점·시간·자료·새 정보)",
+        "보내는 것" to "목표와 완료 조건, 답, 행동 기록",
         "받는 곳" to "Anthropic의 AI(Claude). Smallnext 서버를 거쳐요.",
         "쓰는 곳" to "지금 할 작은 행동을 제안할 때",
     )
+    private val added = "보탠 정보: 기한, 현재 상태, 막힌 점, 시간, 자료, 새 정보"
     private val note = "이름과 연락처 대신 익명 계정을 써요. 동의는 ‘목표’에서 언제든 철회할 수 있어요."
     private val agreeFirst = "동의하고 첫 행동 받기"
     private val agree = "동의하고 계속"
@@ -294,8 +296,11 @@ class ConsentScreenTest {
         click(request)
         waitForText(title)
         assertHeading(title)
-        // 이름과 내용은 한 번에 읽힌다.
-        for ((label, value) in rows) compose.onNode(hasText(label) and hasText(value)).assertExists()
+        // 이름과 내용은 한 번에 읽히고 아이콘은 읽지 않는다.
+        for ((label, value) in rows) {
+            compose.onNode(hasText(label) and hasText(value)).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+        }
+        compose.onNode(hasText(rows.first().first) and hasText(rows.first().second) and hasText(added)).assertExists()
         compose.onNodeWithText(note).assertExists()
         compose.onNodeWithText("개인정보 처리방침").assertHeightIsAtLeast(48.dp)
         val primary = compose.onNodeWithText(agreeFirst).assertHeightIsAtLeast(48.dp)
@@ -574,6 +579,19 @@ class ConsentScreenTest {
         waitForText("새 목표")
     }
 
+    // 뒤로는 누르는 영역이 48dp이고, 보이는 선의 왼쪽 끝이 본문 왼쪽 끝에 닿는다. 그림 24칸 가운데 왼쪽 8칸은 비어 있다.
+    @Test
+    fun backLineTouchesTheContentEdge() {
+        show(flowWithGoal())
+        waitForText(first.task)
+        openAIInfo()
+        val button = compose.onNodeWithContentDescription("뒤로").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).getUnclippedBoundsInRoot()
+        val icon = compose.onNodeWithContentDescription("뒤로", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val line = icon.left + (icon.right - icon.left) * (8 / 24f)
+        assertEquals(button.left.value, line.value, 1f)
+        assertEquals(compose.onNodeWithText(notConsented).getUnclippedBoundsInRoot().left.value, line.value, 1f)
+    }
+
     // 철회해도 목표 시트와 목표가 그대로 보인다. 바뀐 상태 문장이 초점을 받고, 다음 요청에서 다시 묻는다.
     @Test
     fun withdrawingKeepsTheGoalsAndTheNextRequestAsksAgain() {
@@ -772,7 +790,7 @@ class ConsentScreenTest {
         click(request)
         waitForText(title)
         assertFontScale(title, 2f)
-        for (text in listOf(title, rows.first().second, note)) {
+        for (text in listOf(title) + rows.map { it.second } + listOf(added, note)) {
             compose.onNodeWithText(text).performScrollTo()
             assertFullyLaidOut(text)
         }

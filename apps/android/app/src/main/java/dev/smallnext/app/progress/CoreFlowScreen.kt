@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -135,6 +134,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -178,7 +178,7 @@ internal fun arrivedNextAction(sameGoal: Boolean, shown: ProgressScreen, shownDe
 /** iOS 접근성 글꼴 크기(AX1 이상)에 대응하는 글꼴 배율이다. 이 배율부터 머리 영역을 쌓고 고정 버튼을 본문으로 옮긴다. */
 internal const val LARGE_FONT_SCALE = 1.5f
 
-/** iOS의 세로 compact 크기에 대응한다. 가로 화면에서는 고정 막대가 화면을 가린다. */
+/** iOS의 세로 compact 크기에 대응한다. 이보다 낮은 창에서는 고정 막대를 버튼 한 줄로 줄이고, 시트를 낮은 높이에 맞춘다. */
 private const val COMPACT_HEIGHT = 480
 
 /**
@@ -311,11 +311,11 @@ internal fun CoreFlowScreen(
             }
             if (completing) {
                 arrived = false
-                // 완료를 누른 직후 햅틱과 `하나 끝났어요.`를 바로 낸다. 병에 닿는 순간은 병의 새 점만 켠다.
+                // 완료를 누른 직후 햅틱을 낸다. `하나 끝났어요.`는 불티가 옅어진 뒤 나온다. 병에 닿는 순간은 병의 새 점만 켠다.
                 Haptics.complete(view)
                 // 병이 숨은 동안(큰 글꼴)에는 연출 중에도 병을 숨기고, 모션 줄이기처럼 불티 없이 문구와 햅틱만 남긴다(DESIGN 큰 글꼴).
                 // 질문이 본문에 있었으면 연출과 함께 막대가 다시 나와 남는 공간이 달라진다. 이때는 높이를 남기지 않는다.
-                val barReturns = !largeText && !compactHeight && (shown as? ProgressScreen.CurrentAction)?.smaller is SmallerStatus.Question
+                val barReturns = !largeText && (shown as? ProgressScreen.CurrentAction)?.smaller is SmallerStatus.Question
                 completion = Completion(
                     old.id, anchors.text, shownCompleted, reduced() || anchors.jar == null,
                     jar = anchors.jar != null, contentHeight = if (barReturns) 0 else anchors.contentHeights[old.id] ?: 0,
@@ -473,7 +473,7 @@ internal fun CoreFlowScreen(
     // 화면 값이 바뀐 뒤 위 효과가 `completion`을 정하기 전까지는 직전 화면(`shown`)으로 본다. 그 틈에 고정을 풀면
     // 나가는 행동 화면이 본문 명령을 그려 병이 숨고, 완료 연출이 병 없이 시작된다.
     val pinned = (screen is ProgressScreen.CurrentAction || shown is ProgressScreen.CurrentAction || completion != null) &&
-        !largeText && !compactHeight && !asking
+        !largeText && !asking
     val scroll = rememberScrollState()
     val currentCardId = (screen as? ProgressScreen.CurrentAction)?.card?.id
     // 누른 카드의 ID를 넘겨 그사이 바뀐 카드에는 실행하지 않는다.
@@ -511,8 +511,9 @@ internal fun CoreFlowScreen(
                         ActionBar(
                             current?.smaller,
                             dismissHint.takeIf { current != null },
+                            compact = compactHeight,
                             // 시트가 열려 있으면 실패 문구는 시트 안에 있다.
-                            storageFailed && id != null && notesFor != id,
+                            storageFailed = storageFailed && id != null && notesFor != id,
                             // 완료·더 작게 연출이 도는 동안 잠시 누를 수 없고 투명도 0.4로 보인다(DESIGN).
                             enabled = id != null && scatter == null,
                             complete = { id?.let { completeCard(it) } },
@@ -527,6 +528,8 @@ internal fun CoreFlowScreen(
         },
     ) { padding ->
         Announcement(announcement, Modifier.padding(padding))
+        // 완료 불티는 글자를 덮지 않게 바탕과 글 사이에 그린다. 불티 층은 터치를 받지 않고 접근성 트리에서 빠진다.
+        completion?.takeIf { !it.reduced }?.let { running -> EmberLayer(running) { seconds, origin -> drawCompletion(running, anchors.jar, seconds, origin) } }
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
         // 머리줄 아래 보이는 높이다. 실행 화면의 병은 이 안에서 행동 글과 겹치지 않게 자리를 잡는다.
         val bodyHeight = maxHeight - FireflySpacing.screenX * 2 - FireflySpacing.sectionGap - with(density) { headerHeight.toDp() }
@@ -609,8 +612,7 @@ internal fun CoreFlowScreen(
             goalInputProblem?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
         }
         }
-        // 불티 층은 화면 위에 겹치지만 터치를 받지 않고 접근성 트리에서 빠진다.
-        completion?.takeIf { !it.reduced }?.let { running -> EmberLayer(running) { seconds, origin -> drawCompletion(running, anchors.jar, seconds, origin) } }
+        // 더 작게 불티는 화면 위에 겹친다.
         scatter?.let { running -> EmberLayer(running) { seconds, origin -> drawScatter(running, seconds, origin) } }
     }
     val consentState = consentModel?.state?.collectAsState()?.value ?: ConsentState()
@@ -631,7 +633,7 @@ internal fun CoreFlowScreen(
             state,
             screen,
             storageFailed || withdrawalFailed,
-            compactHeight,
+            opensFully = compactHeight || largeText,
             flow,
             goalCommand,
             run,
@@ -715,7 +717,7 @@ internal fun CoreFlowScreen(
  * 그 아래로 선택한 목표(문구 보기·수정, 완료 수, 완료 조건, `중단`·`삭제`), `나중에 할 행동`과 `다시 시작`, `다른 목표`, `AI와 내 정보`가 온다.
  * `AI와 내 정보`는 시트 안의 하위 화면([aiInfo])을 열고, 거기서 `오픈소스 라이선스`를 연다. 하위 화면이 없으면 [policyLink]만 보인다. 뒤로 가기는 한 화면씩 목록으로 돌아온다.
  * 모든 기록과 계정을 지우는 동안([deleting])에는 결과를 볼 때까지 돌아가거나 시트를 닫지 않는다.
- * 낮은 창([compactHeight])에서는 반만 펼치면 `중단`·`삭제`가 화면 밖에 있어 처음부터 끝까지 펼친다.
+ * 낮은 창과 큰 글꼴([opensFully])에서는 반만 펼치면 `중단`·`삭제`가 화면 밖에 있거나 잘려 처음부터 끝까지 펼친다.
  * 삭제는 확인 대화상자를 거친다. 시스템 뒤로 가기는 대화상자를 먼저, 그다음 시트를 닫고 진행 상태를 바꾸지 않는다.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -724,7 +726,7 @@ private fun GoalSheet(
     state: ProgressState,
     screen: ProgressScreen,
     storageFailed: Boolean,
-    compactHeight: Boolean,
+    opensFully: Boolean,
     flow: ProgressFlow,
     goalCommand: (suspend () -> Unit) -> Unit,
     run: (suspend () -> Unit) -> Unit,
@@ -754,11 +756,11 @@ private fun GoalSheet(
             openedInfo = false
         }
     }
-    // 창 높이가 기준을 넘나들면 상태를 새로 만든다. 반만 펼친 상태를 그 값이 없는 시트에 되살리지 않는다.
-    val sheet = key(compactHeight) {
+    // 창 높이나 글꼴 배율이 기준을 넘나들면 상태를 새로 만든다. 반만 펼친 상태를 그 값이 없는 시트에 되살리지 않는다.
+    val sheet = key(opensFully) {
         rememberBottomSheetState(
             SheetValue.Hidden,
-            if (compactHeight) setOf(SheetValue.Hidden, SheetValue.Expanded) else setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded),
+            if (opensFully) setOf(SheetValue.Hidden, SheetValue.Expanded) else setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded),
         )
     }
     ModalBottomSheet(
@@ -796,9 +798,7 @@ private fun GoalSheet(
                             } else {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(goal.statement, Modifier.weight(1f).semantics { heading() }, style = FireflyType.sheetTitle)
-                                    IconButton({ editing = true }, Modifier.size(FireflySpacing.touchMin)) {
-                                        Icon(painterResource(R.drawable.ic_pencil), stringResource(R.string.edit_statement), Modifier.size(scaledIcon(20.sp)), FireflyColors.ink)
-                                    }
+                                    EdgeIconButton(R.drawable.ic_pencil, R.string.edit_statement, 20.sp, blank = 4, atEnd = true) { editing = true }
                                 }
                             }
                             state.goals.firstOrNull { it.id == goal.id }?.let { CompletedCount(it) }
@@ -883,9 +883,7 @@ private fun GoalSheetBar(@StringRes subscreen: Int?, enabled: Boolean, back: () 
         Alignment.CenterVertically,
     ) {
         if (subscreen != null) {
-            IconButton(back, Modifier.size(FireflySpacing.touchMin), enabled) {
-                Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back), Modifier.size(scaledIcon(24.sp)))
-            }
+            EdgeIconButton(R.drawable.ic_back, R.string.back, 24.sp, blank = 8, enabled, onClick = back)
         } else {
             EdgeTextButton(R.string.close, enabled, FireflyColors.ink, onClick = close)
         }
@@ -909,6 +907,37 @@ internal fun EdgeTextButton(@StringRes title: Int, enabled: Boolean = true, colo
         colors = ButtonDefaults.textButtonColors(contentColor = color),
         contentPadding = PaddingValues(0.dp),
     ) { Text(stringResource(title), Modifier.widthIn(min = ButtonDefaults.MinWidth), textAlign = if (atEnd) TextAlign.End else TextAlign.Start) }
+}
+
+/**
+ * 아이콘만 있는 버튼이다. 누르는 영역은 48dp 그대로 두고 보이는 선을 앞쪽(기본)이나 끝쪽([atEnd]) 가장자리에 맞춘다.
+ * [blank]는 24칸 그림에서 그 가장자리와 선 사이의 빈칸 수다. 그만큼 더 옮겨야 선이 여백에 닿는다.
+ */
+@Composable
+private fun EdgeIconButton(
+    @DrawableRes icon: Int,
+    @StringRes label: Int,
+    size: TextUnit,
+    blank: Int,
+    enabled: Boolean = true,
+    atEnd: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val side = scaledIcon(size)
+    val shift = side * (blank / 24f)
+    TextButton(
+        onClick,
+        Modifier.size(FireflySpacing.touchMin),
+        enabled,
+        // 기본 모양은 원이라 가장자리에 붙인 선이 잘린다.
+        shape = FireflyShapes.button,
+        colors = ButtonDefaults.textButtonColors(contentColor = FireflyColors.ink),
+        contentPadding = PaddingValues(0.dp),
+    ) {
+        Box(Modifier.fillMaxWidth(), if (atEnd) Alignment.CenterEnd else Alignment.CenterStart) {
+            Icon(painterResource(icon), stringResource(label), Modifier.offset(x = if (atEnd) shift else -shift).size(side))
+        }
+    }
 }
 
 @Composable
@@ -1164,7 +1193,10 @@ private fun ActionQuestionContent(
     }
 }
 
-/** 행동 요청의 확인 질문 하나다. 나타나면 초점을 질문으로 옮긴다. 더 작게의 답은 막힘 원인으로 저장된다. [isTitle]이면 질문이 화면 제목이고 입력란 이름은 읽히기만 한다. */
+/**
+ * 행동 요청의 확인 질문 하나다. 나타나면 초점을 질문으로 옮긴다. 더 작게의 답은 막힘 원인으로 저장된다. [isTitle]이면 질문이 화면 제목이다.
+ * 질문이 입력란의 이름을 대신하므로 이름([prompt])은 읽히기만 한다.
+ */
 @Composable
 internal fun QuestionAnswer(
     question: String,
@@ -1182,7 +1214,7 @@ internal fun QuestionAnswer(
         Text(
             question,
             Modifier.focusRequester(focus).focusable().semantics { heading() },
-            style = if (isTitle) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+            style = if (isTitle) MaterialTheme.typography.titleLarge else FireflyType.question,
         )
         LaunchedEffect(question) {
             // 고정 막대가 본문으로 옮겨져 배치된 다음에 스크롤한다. 질문과 답 입력란이 함께 보이게 한다.
@@ -1199,7 +1231,7 @@ internal fun QuestionAnswer(
             }
             // 이동·답 보내기 전에 이 답을 저장하도록 보고한다. 질문의 요청 ID를 함께 보고해 다른 질문의 답으로 저장하지 않는다.
             if (input != null) ReportDrafts { it.copy(answer = answer.text.toString(), requestId = input.requestId) }
-            LabeledField(stringResource(prompt), answer, placeholder = stringResource(example), labelShown = !isTitle)
+            LabeledField(stringResource(prompt), answer, placeholder = stringResource(example), labelShown = false)
             SuggestionButton(R.string.answer, enabled = answer.text.isNotBlank()) {
                 val text = answer.text.toString()
                 // 누른 순간 보던 질문의 요청 ID를 넘긴다. 그사이 다음 질문이 적용됐으면 이 답은 저장하지 않는다(#424).
@@ -1228,16 +1260,26 @@ private val ProgressScreen.key: String
     }
 
 /**
- * 머리줄이다. 왼쪽에 `목표`, 오른쪽에 선택한 목표의 `N개 완료`가 있다. 최종 목표 문구는 보이지 않는다.
+ * 머리줄이다. 왼쪽에 `목표`와 시트가 열린다는 뜻의 아래 화살표, 오른쪽에 선택한 목표의 `N개 완료`가 있다. 최종 목표 문구는 보이지 않는다.
  * `N개 완료`는 목표 완료로 읽히지 않도록 `완료한 행동 N개`로 읽힌다. 한 줄에 들어가지 않으면 세로로 쌓는다.
- * 글꼴 배율만으로 정하지 않고 글자의 실제 너비를 잰다. 어느 쪽이든 버튼 글자가 줄바꿈되거나 잘리지 않는다.
+ * 글꼴 배율만으로 정하지 않고 글자와 화살표의 실제 너비를 잰다. 어느 쪽이든 버튼 글자가 줄바꿈되거나 잘리지 않는다.
  */
 @Composable
 private fun Header(completed: Int?, onShowGoals: () -> Unit) {
     val gap = with(LocalDensity.current) { FireflySpacing.compact.roundToPx() }
     Layout(
         content = {
-            EdgeTextButton(R.string.goal_heading, color = FireflyColors.ink, onClick = onShowGoals)
+            TextButton(
+                onShowGoals,
+                Modifier.heightIn(min = FireflySpacing.touchMin),
+                colors = ButtonDefaults.textButtonColors(contentColor = FireflyColors.ink),
+                contentPadding = PaddingValues(0.dp),
+            ) {
+                Row(Modifier.widthIn(min = ButtonDefaults.MinWidth), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+                    Text(stringResource(R.string.goal_heading), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    DecorativeIcon(R.drawable.ic_chevron_down, size = 14.sp)
+                }
+            }
             if (completed != null) {
                 val label = stringResource(R.string.completed_actions, completed)
                 Text(
@@ -1490,7 +1532,7 @@ private fun GoalField(@StringRes label: Int, @StringRes example: Int, state: Tex
 /**
  * 레이블을 입력란 위에 둔다(iOS `goalField`). 떠 있는 레이블은 큰 글꼴에서 테두리와 겹친다.
  * 레이블 위치는 `TextFieldState` 입력란만 정할 수 있다. 레이블은 입력란의 이름으로 읽히고 입력한 글자는 그대로 읽힌다.
- * 화면 제목이 이름을 대신하면 [labelShown]을 꺼 이름을 읽히기만 한다. [placeholder]는 예시라 이름으로 읽히지 않게 접근성 트리에서 뺀다.
+ * 화면 제목이나 질문이 이름을 대신하면 [labelShown]을 꺼 이름을 읽히기만 한다. [placeholder]는 예시라 이름으로 읽히지 않게 접근성 트리에서 뺀다.
  * [problem]은 입력란 바로 아래에 보이고, TalkBack은 이 입력란의 오류로 읽는다.
  */
 @Composable
@@ -1515,7 +1557,7 @@ internal fun LabeledField(
         placeholder = placeholder?.let { { Text(it, Modifier.clearAndSetSemantics {}) } },
         trailingIcon = trailingIcon,
         // 같은 문장은 입력란의 오류로 읽힌다. 두 번 읽히지 않게 보이는 글자는 접근성 트리에서 뺀다.
-        supportingText = problem?.let { { Text(it, Modifier.clearAndSetSemantics {}) } },
+        supportingText = problem?.let { { Text(it, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium) } },
         isError = problem != null,
         keyboardOptions = keyboardOptions,
         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = minLines),
@@ -1559,12 +1601,19 @@ internal fun scaledIcon(size: TextUnit): Dp = with(LocalDensity.current) { size.
 
 /** 아이콘과 이름([label])·값([value]) 한 줄이다. 한 문장으로 읽힌다. [strong]이면 값을 밝고 굵게 보인다. */
 @Composable
-internal fun MetaRow(label: String, value: String, strong: Boolean = true, icon: @Composable () -> Unit) = IconText(
+internal fun MetaRow(
+    label: String,
+    value: String,
+    strong: Boolean = true,
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+    icon: @Composable () -> Unit,
+) = IconText(
     buildAnnotatedString {
         append("$label ")
         withStyle(if (strong) SpanStyle(FireflyColors.ink, fontWeight = FontWeight.SemiBold) else SpanStyle()) { append(value) }
     },
     icon,
+    style,
 )
 
 @Composable
@@ -1572,8 +1621,7 @@ private fun IconText(text: String, icon: @Composable () -> Unit) = IconText(Anno
 
 /** 여러 줄이면 아이콘은 첫 줄에 맞춘다. */
 @Composable
-private fun IconText(text: AnnotatedString, icon: @Composable () -> Unit) {
-    val style = MaterialTheme.typography.bodyMedium
+private fun IconText(text: AnnotatedString, icon: @Composable () -> Unit, style: TextStyle = MaterialTheme.typography.bodyMedium) {
     Row(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.compact)) {
         with(LocalDensity.current) {
             Box(Modifier.width(20.sp.toDp()).heightIn(min = style.lineHeight.toDp()), Alignment.Center) { icon() }
@@ -1593,7 +1641,8 @@ internal fun Chip(text: String, modifier: Modifier = Modifier, @DrawableRes icon
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = FireflySpacing.compact),
     ) {
         if (icon != null) DecorativeIcon(icon, Modifier.padding(end = FireflySpacing.compact), tint = FireflyColors.firefly)
-        Text(text, if (icon != null) Modifier.weight(1f) else Modifier)
+        // 칩은 버튼보다 조용하게 15 그대로 둔다(iOS 칩과 같은 크기).
+        Text(text, if (icon != null) Modifier.weight(1f) else Modifier, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -1793,13 +1842,17 @@ internal fun CommandButton(
     label: String? = null,
     clickLabel: String? = null,
     paused: Boolean = false,
+    fontSize: TextUnit = TextUnit.Unspecified,
+    fontWeight: FontWeight? = null,
     onClick: () -> Unit,
 ) {
     val modifier = Modifier.fillMaxWidth().heightIn(min = minHeight)
         .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
         // iOS 접근성 힌트에 대응한다. TalkBack이 누르면 일어날 일을 읽는다. 동작은 버튼의 것을 그대로 쓴다.
         .then(if (clickLabel != null) Modifier.semantics { this.onClick(label = clickLabel, action = null) } else Modifier)
-    val text = @Composable { Text(stringResource(title), if (label != null) Modifier.clearAndSetSemantics {} else Modifier, textAlign = TextAlign.Center) }
+    val text = @Composable {
+        Text(stringResource(title), if (label != null) Modifier.clearAndSetSemantics {} else Modifier, fontSize = fontSize, fontWeight = fontWeight, textAlign = TextAlign.Center)
+    }
     if (prominent) {
         Button(onClick, modifier, enabled && !paused, shape = FireflyShapes.button, colors = primaryButtonColors(paused)) { text() }
     } else {

@@ -1,5 +1,6 @@
 package dev.smallnext.app.progress
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,11 +52,12 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.smallnext.app.R
 import kotlinx.coroutines.Dispatchers
@@ -159,9 +161,9 @@ internal fun AIConsentSheet(
             Arrangement.spacedBy(FireflySpacing.contentGap),
         ) {
             Heading(R.string.ai_consent_title, FireflyType.sheetTitle)
-            ConsentRow(R.string.ai_consent_what_label, R.string.ai_consent_what)
-            ConsentRow(R.string.ai_consent_who_label, R.string.ai_consent_who)
-            ConsentRow(R.string.ai_consent_why_label, R.string.ai_consent_why)
+            ConsentRow(R.drawable.ic_send, R.string.ai_consent_what_label, R.string.ai_consent_what, R.string.ai_consent_what_added)
+            ConsentRow(R.drawable.ic_server, R.string.ai_consent_who_label, R.string.ai_consent_who)
+            ConsentRow(R.drawable.ic_sparkle, R.string.ai_consent_why_label, R.string.ai_consent_why)
             Text(
                 stringResource(R.string.ai_consent_note),
                 style = MaterialTheme.typography.bodyMedium,
@@ -176,23 +178,33 @@ internal fun AIConsentSheet(
     }
 }
 
-/** 이름과 내용이 한 번에 읽힌다. 큰 글꼴에서는 위아래로 쌓는다. */
+/** 아이콘은 읽지 않고 이름과 내용을 한 번에 읽는다. [detail]이 있으면 첫 줄을 굵게 하고 그 아래에 둔다. 큰 글꼴에서는 위아래로 쌓는다. */
 @Composable
-private fun ConsentRow(@StringRes label: Int, @StringRes value: Int) {
+private fun ConsentRow(@DrawableRes icon: Int, @StringRes label: Int, @StringRes value: Int, @StringRes detail: Int? = null) {
     val stacked = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
-    val name = @Composable { modifier: Modifier ->
-        Text(stringResource(label), modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val name = @Composable { modifier: Modifier, textModifier: Modifier ->
+        Row(modifier, Arrangement.spacedBy(FireflySpacing.compact), Alignment.CenterVertically) {
+            DecorativeIcon(icon, size = 16.sp)
+            Text(stringResource(label), textModifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
-    val content = @Composable { modifier: Modifier -> Text(stringResource(value), modifier, style = MaterialTheme.typography.bodyLarge) }
+    val content = @Composable { modifier: Modifier ->
+        Column(modifier, Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(value), style = if (detail != null) FireflyType.itemValue else MaterialTheme.typography.bodyLarge)
+            if (detail != null) {
+                Text(stringResource(detail), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
     if (stacked) {
         Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-            name(Modifier)
+            name(Modifier, Modifier)
             content(Modifier)
         }
     } else {
         Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(FireflySpacing.commandGap)) {
             // 세 줄의 내용이 같은 자리에서 시작하게 이름 자리를 맞춘다.
-            name(Modifier.widthIn(min = with(LocalDensity.current) { 64.sp.toDp() }).alignByBaseline())
+            name(Modifier.alignByBaseline(), Modifier.widthIn(min = with(LocalDensity.current) { 64.sp.toDp() }))
             content(Modifier.weight(1f).alignByBaseline())
         }
     }
@@ -259,24 +271,30 @@ internal fun AIInfoSection(
         Text(
             stringResource(if (granted) R.string.ai_info_consented else R.string.ai_info_not_consented),
             Modifier.focusRequester(statusFocus).focusable(),
-            style = MaterialTheme.typography.bodyLarge,
+            style = FireflyType.itemValue,
         )
         if (privacyPolicyUrl != null) PrivacyPolicyLink(privacyPolicyUrl, uriHandler)
         LinkButton(R.string.open_source_licenses, enabled = !deleting, onClick = openLicenses)
         if (granted) {
-            DestructiveButton(
+            CommandButton(
                 R.string.ai_consent_withdraw,
                 enabled = !deleting && !consentState.withdrawing,
+                prominent = false,
                 clickLabel = stringResource(R.string.ai_consent_withdraw_hint),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
                 onClick = withdraw,
             )
         }
         CrashReportSetting(enabled = !deleting)
         if (hasLocalData || hasAccount) {
-            DestructiveButton(
-                if (hasAccount) R.string.delete_account_data else R.string.delete_device_data,
-                enabled = !deleting && sessionPresent != null,
-            ) { confirming = true }
+            // 지우는 버튼은 위 묶음과 24 떨어진다.
+            Box(Modifier.padding(top = FireflySpacing.sectionGap - FireflySpacing.contentGap)) {
+                DestructiveButton(
+                    if (hasAccount) R.string.delete_account_data else R.string.delete_device_data,
+                    enabled = !deleting && sessionPresent != null,
+                ) { confirming = true }
+            }
         }
         if (deleting) {
             Row(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.commandGap), verticalAlignment = Alignment.CenterVertically) {
@@ -342,20 +360,18 @@ private fun LinkButton(@StringRes title: Int, enabled: Boolean = true, onClick: 
     ) { Text(stringResource(title), textDecoration = TextDecoration.Underline) }
 }
 
-/** 지우거나 철회하는 버튼이다. [label]을 주면 TalkBack은 보이는 글자 대신 [label]을 읽는다. [clickLabel]은 TalkBack이 누를 때 일어날 일로 읽는 동작 레이블이다(iOS 접근성 힌트). */
+/** 지우는 버튼이다. [label]을 주면 TalkBack은 보이는 글자 대신 [label]을 읽는다. */
 @Composable
 internal fun DestructiveButton(
     @StringRes title: Int,
     enabled: Boolean = true,
     label: String? = null,
-    clickLabel: String? = null,
     onClick: () -> Unit,
 ) {
     OutlinedButton(
         onClick,
         Modifier.fillMaxWidth().heightIn(min = FireflySpacing.touchMin)
-            .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
-            .then(if (clickLabel != null) Modifier.semantics { this.onClick(label = clickLabel, action = null) } else Modifier),
+            .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
         enabled,
         shape = FireflyShapes.button,
         colors = outlineButtonColors(MaterialTheme.colorScheme.error),

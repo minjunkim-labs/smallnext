@@ -14,7 +14,9 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -28,6 +30,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -52,9 +55,12 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build
@@ -574,6 +580,11 @@ class CoreFlowScreenTest {
         assertEquals(FireflyColors.night.toArgb(), backgroundColor())
         // 이 화면 폭에서 한 줄이든 쌓든 서로 겹치지 않는지를 본다. 배치 선택은 아래 폭 테스트가 본다.
         assertTrue(apart(bounds("목표"), bounds("0개 완료")))
+        // '목표' 오른쪽에 간격 4와 글꼴을 따라 커진 화살표가 온전히 들어간다. 화살표는 읽히지 않아 버튼과 글자의 오른쪽 끝으로 잰다.
+        // Android는 큰 글꼴을 비례로 키우지 않으므로 화면과 같은 Density로 크기를 구한다.
+        val goalText = compose.onNode(hasText("목표"), useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val arrow = with(Density(compose.activity.resources.displayMetrics.density, 2f)) { 14.sp.toDp() }
+        assertEquals((4.dp + arrow).value, (bounds("목표").right - goalText.right).value, 1f)
         for (text in listOf(first.task, "끝나면 ${first.doneWhen}", "약 3분")) {
             assertFullyLaidOut(text)
         }
@@ -662,6 +673,40 @@ class CoreFlowScreenTest {
                 }
             }
         }
+    }
+
+    /** 화면에 그린 글자의 크기(sp)와 굵기다. */
+    private fun textStyle(text: String): Pair<Float, FontWeight?> {
+        val results = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        return results.single().layoutInput.style.let { it.fontSize.value to it.fontWeight }
+    }
+
+    // 폭 320dp, 보통 글꼴에서 막대 버튼의 글자는 한 줄이고 높이는 52dp다. 완료 조건은 `약 N분`보다 크고, 글 아래 버튼은 막대 버튼보다 작고 가늘다.
+    @Test
+    fun barLabelsStayOnOneLineAt320dpAndTheDoneConditionOutranksQuietButtons() {
+        val flow = flowWithCard(first)
+        val scale = mutableStateOf(1f)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, scale.value)) {
+                SmallnextTheme { Box(Modifier.requiredWidth(320.dp)) { CoreFlowScreen(flow, true) } }
+            }
+        }
+        waitForText(first.task)
+        compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
+        for (label in listOf("완료", "더 작게", "나중에")) {
+            assertFullyLaidOut(label, unmerged = true, singleLine = true)
+            assertEquals(label, 52f, bounds(label).run { bottom - top }.value, 1f)
+            assertEquals(label, 16f to FontWeight.SemiBold, textStyle(label))
+        }
+        assertEquals(15f to FontWeight.Medium, textStyle("설명·메모"))
+        assertEquals(17f, textStyle("끝나면 ${first.doneWhen}").first)
+        assertEquals(15f, textStyle("약 ${first.estimatedMinutes}분").first)
+        // 배율 1.3에서도 띄어쓰기가 없는 `나중에`는 갈라지지 않는다.
+        scale.value = 1.3f
+        compose.waitForIdle()
+        assertFullyLaidOut("나중에", unmerged = true, singleLine = true)
     }
 
     // 넓은 창(태블릿, 펼친 접이식)에서 본문과 하단 막대의 내용은 좌우 여백을 포함해 560dp를 넘지 않고 가운데에 놓인다. 그보다 좁으면 창 폭을 다 쓴다.
@@ -994,7 +1039,7 @@ class CoreFlowScreenTest {
         resultField.performScrollTo().assertHeightIsAtLeast(48.dp)
     }
 
-    // 완료(#485): 불티가 병으로 들어가는 동안 `하나 끝났어요.`가 나오고, 불티 층은 접근성 트리에서 빠진다. 연출이 끝나면 다음 행동이 나온다.
+    // 완료(#485): 불티가 옅어진 뒤 `하나 끝났어요.`가 나오고, 불티 층은 접근성 트리에서 빠진다. 연출이 끝나면 다음 행동이 나온다.
     @Test
     fun completionShowsDoneTextAndEmbersThenTheNextAction() {
         // 병이 보이도록 행동 글이 짧은 행동에서 시작한다(CI 320×640).
@@ -1014,9 +1059,12 @@ class CoreFlowScreenTest {
         // 연출 중에도 막대는 그 자리에 있지만 누를 수 없다.
         compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
         for (label in listOf("완료", "더 작게", "나중에")) compose.onNode(hasText(label) and hasClickAction()).assertIsNotEnabled()
-        // 완료를 누르면 문구가 바로 나온다(지연 없이 페이드만).
-        compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS.toLong())
+        // 문구는 불티가 옅어질 때까지 투명하고 그 뒤 페이드로 나온다. 이때 불티는 글 가운데로 모여 첫 글자 자리에는 없다.
+        compose.mainClock.advanceTimeBy(doneTextStartMillis - 10)
+        assertTrue(brightest(doneFirstLetter()) < .05f)
+        compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS + 50L)
         compose.onNodeWithText("하나 끝났어요.").assertIsDisplayed()
+        assertTrue(brightest(doneFirstLetter()) > .5f)
         compose.onNodeWithContentDescription("완료한 행동 1개").assertExists()
         compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_MILLIS.toLong())
         compose.mainClock.autoAdvance = true
@@ -1099,6 +1147,12 @@ class CoreFlowScreenTest {
         compose.waitForIdle()
         assertTrue(brightest(firstLine) > .5f)
     }
+
+    /** 완료를 누른 뒤 문구가 나오기 시작하는 때다. */
+    private val doneTextStartMillis = (FireflyMotion.COMPLETE_MILLIS * FireflyMotion.COMPLETE_TEXT).toLong()
+
+    /** `하나 끝났어요.`의 첫 글자가 있는 자리다. */
+    private fun doneFirstLetter() = compose.onNodeWithText("하나 끝났어요.").fetchSemanticsNode().boundsInRoot.let { Rect(it.left, it.top, it.left + it.width / 8, it.bottom) }
 
     /** 화면의 [area]에서 가장 밝은 픽셀의 휘도다. */
     private fun brightest(area: Rect): Float {
@@ -1185,7 +1239,7 @@ class CoreFlowScreenTest {
         val status = (flow.state.value.screen as ProgressScreen.OnHold).status as HoldStatus.Problem
         val heading = problemHeading(status.problem)
         val problem = problemAnnouncement(status.problem)
-        compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS.toLong())
+        compose.mainClock.advanceTimeBy(doneTextStartMillis + FireflyMotion.TEXT_FADE_MILLIS)
         compose.onNodeWithText("하나 끝났어요.").assertIsDisplayed()
         compose.onAllNodes(hasText(heading)).assertCountEquals(0)
         assertFalse(problem in currentAnnouncement())
@@ -1232,7 +1286,7 @@ class CoreFlowScreenTest {
     private fun currentAnnouncement() =
         compose.onNodeWithTag(ANNOUNCEMENT).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString().orEmpty()
 
-    // 모션 줄이기의 완료: 불티 없이 `하나 끝났어요.`가 보이고 약 1초 뒤 다음 행동이 나온다.
+    // 모션 줄이기의 완료: 불티 없이 `하나 끝났어요.`가 바로 보이고 약 1초 뒤 다음 행동이 나온다.
     @Test
     fun reducedMotionCompletionShowsDoneTextWithoutEmbers() {
         val flow = flowWithCard(first, second)
@@ -1245,6 +1299,9 @@ class CoreFlowScreenTest {
             assertFalse(embersShown)
             compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
         }
+        // 화면 교체 페이드가 끝나면 보인다. 불티가 있을 때처럼 기다리지 않는다.
+        compose.mainClock.advanceTimeBy(Motion.NEXT_CARD_MILLIS + 50L)
+        assertTrue(brightest(doneFirstLetter()) > .5f)
         compose.mainClock.advanceTimeBy(REDUCED_COMPLETION_MILLIS + 200)
         compose.mainClock.autoAdvance = true
         waitForText(second.task)
@@ -1386,7 +1443,12 @@ class CoreFlowScreenTest {
         // 답 입력란의 테두리 대비를 위해 그러데이션 대신 단색 밤을 깐다(WCAG 1.4.11).
         assertEquals(FireflyColors.night.toArgb(), backgroundColor())
         assertHeading(question)
-        compose.onNode(hasSetTextAction() and hasText("가장 먼저 막히는 지점")).performTextInput("자료 위치를 모름")
+        assertEquals(18f to FontWeight.Bold, textStyle(question))
+        // 질문과 같은 말인 이름은 보이지 않고 입력란의 접근성 이름으로만 남는다.
+        val field = compose.onNode(hasSetTextAction() and hasText("가장 먼저 막히는 지점"))
+        compose.onAllNodes(hasText("가장 먼저 막히는 지점") and !hasSetTextAction(), useUnmergedTree = true).assertCountEquals(0)
+        assertEquals(12f, (field.getUnclippedBoundsInRoot().top - bounds(question).bottom).value, 1f)
+        field.performTextInput("자료 위치를 모름")
         compose.waitUntil(5_000) { flow.state.value.suggestionInput?.text == "자료 위치를 모름" }
         compose.onNodeWithText("답하기").assertHeightIsAtLeast(48.dp).performScrollTo().clickAfterTyping()
         waitForText("더 쉬운 행동을 준비하고 있어요.")
@@ -1899,11 +1961,86 @@ class CoreFlowScreenTest {
         compose.onNodeWithText("삭제").assertHeightIsAtLeast(48.dp)
     }
 
+    // 낮은 창(가로 화면)에서도 버튼 세 개가 스크롤 없이 아래 한 줄에 보인다. 손잡이와 힌트는 자리를 차지하지 않는다.
+    // 더 작게를 기다리는 동안 상태 줄이 버튼 위에 나와도 버튼은 움직이지 않는다.
+    @Test
+    fun shortWindowPinsTheCommandsInOneRow() {
+        compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        compose.waitUntil(10_000) { compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        val (flow, provider) = gatedFlowWithCard(Action(small))
+        show(flow, fontScale = 1f, smallerHint = SmallerHint(hintPreferences))
+        waitForText(first.task)
+        compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
+        compose.onNodeWithTag(NOTES_HANDLE, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText(hintText).assertDoesNotExist()
+        // 보이지 않은 힌트는 본 것으로 치지 않는다.
+        assertFalse(SmallerHint(hintPreferences).seen)
+        // 윤곽 버튼이 하단 막대에 있으므로 바탕은 세로 화면과 같은 그러데이션이다.
+        assertNotEquals(FireflyColors.night.toArgb(), backgroundColor())
+        val labels = listOf("완료", "더 작게", "나중에")
+        val before = labels.map(::bounds)
+        for ((label, box) in labels.zip(before)) {
+            assertFullyVisible(label)
+            assertEquals(label, before[0].top.value, box.top.value, 1f)
+            assertEquals(label, 52f, (box.bottom - box.top).value, 1f)
+        }
+        assertEquals(1.6f, (before[0].right - before[0].left) / (before[1].right - before[1].left), .02f)
+        // 행동 글과 `설명·메모`는 막대 위 본문에서 볼 수 있다.
+        compose.onNodeWithText(first.task).assertIsDisplayed()
+        compose.onNode(hasText("설명·메모") and hasClickAction()).performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithText("더 작게").performClick()
+        waitForText("더 쉬운 행동을 준비하고 있어요.")
+        assertFullyVisible("취소")
+        assertEquals(before, labels.map(::bounds))
+        provider.release()
+        waitForText(small.task)
+        assertEquals(before, labels.map(::bounds))
+    }
+
+    // 좁고 낮은 창(접이식 커버 화면, 창 나누기)에서도 막대 버튼의 글자가 한 줄로 온전히 보인다.
+    @Test
+    fun narrowShortWindowKeepsPinnedLabelsOnOneLine() {
+        val flow = flowWithCard(first)
+        compose.setContent {
+            val density = LocalDensity.current
+            val window = object : WindowInfo {
+                override val isWindowFocused = true
+                override val containerSize = with(density) { IntSize(320.dp.roundToPx(), 400.dp.roundToPx()) }
+            }
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1f), LocalWindowInfo provides window) {
+                SmallnextTheme { Box(Modifier.requiredWidth(320.dp)) { CoreFlowScreen(flow, true) } }
+            }
+        }
+        waitForText(first.task)
+        compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
+        compose.onNodeWithTag(NOTES_HANDLE, useUnmergedTree = true).assertDoesNotExist()
+        for (label in listOf("완료", "더 작게", "나중에")) assertFullyLaidOut(label, unmerged = true, singleLine = true)
+    }
+
+    /** 화면이나 스크롤 영역에 가려진 부분이 없다. `boundsInRoot`는 가려진 부분을 뺀 크기다. */
+    private fun assertFullyVisible(text: String) {
+        val node = compose.onNode(hasText(text) and hasClickAction()).fetchSemanticsNode()
+        assertEquals(text, node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+        assertEquals(text, node.size.width.toFloat(), node.boundsInRoot.width, 1f)
+    }
+
     // 낮은 창(가로 화면)에서는 목표 시트가 처음부터 끝까지 펼쳐져 '중단'과 '삭제'를 온전히 볼 수 있다. 반만 펼치면 제목이 화면 절반 아래에 있다.
     @Test
     fun shortWindowOpensTheGoalSheetFullySoItsCommandsAreReachable() {
         compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         compose.waitUntil(10_000) { compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        assertGoalSheetOpensFully()
+    }
+
+    // 높은 창이라도 큰 글꼴이면 반만 펼친 시트에서 '중단'과 '삭제'가 잘린다. 처음부터 끝까지 펼친다.
+    @Test
+    fun largestFontOpensTheGoalSheetFullySoItsCommandsAreReachable() {
+        compose.activity.setFontScale(2f)
+        assertGoalSheetOpensFully()
+    }
+
+    private fun assertGoalSheetOpensFully() {
         val flow = flowWithTwoGoals()
         show(flow)
         waitForText(third.task)
@@ -1917,6 +2054,20 @@ class CoreFlowScreenTest {
             assertEquals(command, node.size.height.toFloat(), node.boundsInRoot.height, 1f)
             assertEquals(command, node.size.width.toFloat(), node.boundsInRoot.width, 1f)
         }
+    }
+
+    // 연필은 누르는 영역이 48dp이고, 보이는 선의 오른쪽 끝이 본문 오른쪽 끝에 닿는다. 그림 24칸 가운데 오른쪽 4칸은 비어 있다.
+    @Test
+    fun pencilLineTouchesTheContentEdge() {
+        show(flowWithTwoGoals())
+        waitForText(third.task)
+        openGoalView()
+        val button = compose.onNode(hasContentDescription("문구 수정") and hasClickAction())
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).getUnclippedBoundsInRoot()
+        val icon = compose.onNodeWithContentDescription("문구 수정", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val line = icon.right - (icon.right - icon.left) * (4 / 24f)
+        assertEquals(button.right.value, line.value, 1f)
+        assertEquals(compose.onNodeWithContentDescription("목표 삭제").getUnclippedBoundsInRoot().right.value, line.value, 1f)
     }
 
     // 목표 시트의 '닫기'는 iOS 시트와 같다. 48dp 이상이고 누르면 시트만 닫으며 진행 상태를 바꾸지 않는다.

@@ -79,9 +79,10 @@ struct AIConsentSheet: View {
                     .fireflyFont(.sheetTitle)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                row("보내는 것", "목표와 완료 조건, 답, 행동 기록, 보탠 정보(기한·현재 상태·막힌 점·시간·자료·새 정보)")
-                row("받는 곳", "Anthropic의 AI(Claude). Smallnext 서버를 거쳐요.")
-                row("쓰는 곳", "지금 할 작은 행동을 제안할 때")
+                row("paperplane", "보내는 것", "목표와 완료 조건, 답, 행동 기록",
+                    detail: "보탠 정보: 기한, 현재 상태, 막힌 점, 시간, 자료, 새 정보")
+                row("server.rack", "받는 곳", "Anthropic의 AI(Claude). Smallnext 서버를 거쳐요.")
+                row("sparkles", "쓰는 곳", "지금 할 작은 행동을 제안할 때")
                 koreanText("이름과 연락처 대신 익명 계정을 써요. 동의는 ‘목표’에서 언제든 철회할 수 있어요.")
                     .fireflyFont(.secondary)
                     .foregroundStyle(FireflyColor.inkSecondary)
@@ -127,18 +128,34 @@ struct AIConsentSheet: View {
         }
     }
 
-    private func row(_ label: String, _ value: String) -> some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
+    /// 아이콘은 읽지 않고 이름과 내용을 한 번에 읽는다. `detail`이 있으면 첫 줄을 굵게 하고 그 아래에 둔다.
+    private func row(_ icon: String, _ label: String, _ value: String, detail: String? = nil) -> some View {
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: FireflySpacing.command))
         return layout {
-            koreanText(label)
-                .fireflyFont(.secondary)
-                .foregroundStyle(FireflyColor.inkSecondary)
-                .frame(minWidth: labelWidth, alignment: .leading)
-            koreanText(value)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .firstTextBaseline, spacing: FireflySpacing.compact) {
+                FireflyIcon(name: icon, size: 16).imageScale(.small)
+                koreanText(label)
+                    .foregroundStyle(FireflyColor.inkSecondary)
+                    .frame(minWidth: stacked ? nil : labelWidth, alignment: .leading)
+            }
+            .fireflyFont(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                if let detail {
+                    koreanText(value)
+                        .fireflyFont(.itemValue)
+                        .fixedSize(horizontal: false, vertical: true)
+                    koreanText(detail)
+                        .fireflyFont(.secondary)
+                        .foregroundStyle(FireflyColor.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    koreanText(value).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .combine)
     }
@@ -184,19 +201,20 @@ struct AIInfoSection: View {
             koreanText(consented
                  ? "목표를 AI에 보내는 데 동의했어요"
                  : "목표를 AI에 보내는 데 동의하지 않았어요")
+                .fireflyFont(.itemValue)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityFocused($statusFocused)
             PrivacyPolicyLink()
             Button(action: openLicenses) { linkLabel("오픈소스 라이선스") }
                 .disabled(deleting)
             if consented {
-                Button(role: .destructive) {
+                Button {
                     withdraw()
                     // 누른 버튼이 사라지므로 바뀐 상태 문장으로 초점을 옮긴다.
                     DispatchQueue.main.async { statusFocused = true }
-                } label: { koreanText("AI 전송 동의 철회") }
+                } label: { koreanText("AI 전송 동의 철회").fireflyFont(.metaValue) }
                 .disabled(deleting)
-                .buttonStyle(.fireflyDestructive)
+                .buttonStyle(.fireflyOutline)
                 .accessibilityHint("이후 목표와 자료를 AI로 보내지 않아요. 적어 둔 목표와 기록은 그대로 있어요.")
             }
             CrashReportSetting().disabled(deleting)
@@ -206,6 +224,8 @@ struct AIInfoSection: View {
                 } label: { koreanText(hasAccount ? "목표·기록과 익명 계정 삭제" : "이 기기의 목표와 기록 삭제") }
                 .disabled(deleting)
                 .buttonStyle(.fireflyDestructive)
+                // 지우는 버튼은 위 묶음과 24 떨어진다.
+                .padding(.top, FireflySpacing.section - FireflySpacing.content)
             }
             if deleting { ProgressView("삭제하는 중") }
             if let deletionMessage {

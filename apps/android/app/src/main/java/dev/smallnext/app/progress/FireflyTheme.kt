@@ -72,6 +72,9 @@ object FireflyMotion {
     const val SCREEN_FADE_MILLIS = 180
     const val COMPLETE_MILLIS = 1300
     const val COMPLETE_ARRIVE = 0.82f
+
+    /** 완료 문구가 나오기 시작하는 진행이다. 이때 불티의 투명도는 0.3보다 낮다(병으로 가는 한 마리 제외). */
+    const val COMPLETE_TEXT = 0.5f
     const val TEXT_FADE_MILLIS = 180
     const val SMALLER_MILLIS = 700
     const val EMPTY_JAR_FADE_MILLIS = 600
@@ -102,8 +105,12 @@ object FireflyType {
     val completion = bold.copy(fontSize = 26.sp, lineHeight = 36.sp)
     val screenTitle = bold.copy(fontSize = 28.sp, lineHeight = 37.sp)
     val sheetTitle = bold.copy(fontSize = 24.sp, lineHeight = 32.sp)
+    /** 본문 안에서 묻는 질문(`더 작게`)이다. 화면 제목인 질문은 [screenTitle]이다. */
+    val question = bold.copy(fontSize = 18.sp, lineHeight = 26.sp)
     /** 입력란·구역의 이름이다. */
     val fieldLabel = bold.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+    /** 동의 시트에서 보내는 것의 첫 줄과 `AI와 내 정보`의 상태 문장이다. */
+    val itemValue = bold.copy(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
 }
 
 /**
@@ -142,7 +149,8 @@ private val fireflyTypography = Typography().let { base ->
         bodyLarge = base.bodyLarge.copy(fontFamily = sans, fontSize = 17.sp, lineHeight = 25.sp).koreanWords(),
         bodyMedium = base.bodyMedium.copy(fontFamily = sans, fontSize = 15.sp, lineHeight = 22.sp).koreanWords(),
         bodySmall = base.bodySmall.copy(fontFamily = sans, fontSize = 13.sp, lineHeight = 19.sp).koreanWords(),
-        labelLarge = base.labelLarge.copy(fontFamily = sans, fontSize = 15.sp).koreanWords(),
+        // 주·윤곽·삭제·글자 버튼이 함께 쓰는 버튼 글자다.
+        labelLarge = base.labelLarge.copy(fontFamily = sans, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold).koreanWords(),
         headlineLarge = FireflyType.action,
     )
 }

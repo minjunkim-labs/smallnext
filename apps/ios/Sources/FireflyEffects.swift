@@ -24,6 +24,9 @@ struct Scatter: Equatable {
 
 /// 불티의 자리다. 모두 시드·번호·시간의 순수 함수이고 Android `Embers`·웹 시안과 같은 식이다. 진행 `t`는 0...1이다.
 enum Embers {
+    /// 완료 불티의 밝기에 곱하는 투명도다. 병으로 가는 0번 한 마리에는 쓰지 않는다.
+    static let completionOpacity = 0.8
+
     /// 글자 상자에서 뽑는 불티 수다. 표본 간격 `sample-step`의 격자 칸 수를 6으로 나누고 `max-particles`로 자른다.
     static func count(_ text: CGRect) -> Int {
         let step = FireflyMotion.sampleStep
@@ -104,7 +107,7 @@ extension GraphicsContext {
         for i in 0..<Embers.count(text) {
             let (at, alpha) = Embers.completion(text, jar: mouth, i, t)
             guard alpha > 0 else { continue }
-            if i == 0 { firefly(at: at, alpha: alpha, flicker: 1) } else { emberDot(at: at, radius: 1.4, alpha: alpha * 0.8) }
+            if i == 0 { firefly(at: at, alpha: alpha, flicker: 1) } else { emberDot(at: at, radius: 1.4, alpha: alpha * Embers.completionOpacity) }
         }
     }
 
@@ -164,7 +167,7 @@ enum Haptics {
     static func light() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
 }
 
-/// 완료 직후에만 나오는 `하나 끝났어요.`다. 완료를 누르면 바로 페이드로 나오고, 모션 줄이기면 페이드 없이 보인다.
+/// 완료 직후에만 나오는 `하나 끝났어요.`다. 글자와 겹치지 않게 불티가 옅어진 뒤 페이드로 나오고, 불티가 없으면(`reduced`) 바로 보인다.
 struct CompletionText: View {
     let reduced: Bool
     @State private var shown = false
@@ -177,7 +180,7 @@ struct CompletionText: View {
             .opacity(reduced || shown ? 1 : 0)
             .task {
                 guard !reduced else { return }
-                withAnimation(.easeIn(duration: FireflyMotion.textFade)) { shown = true }
+                withAnimation(.easeIn(duration: FireflyMotion.textFade).delay(FireflyMotion.complete * FireflyMotion.completeText)) { shown = true }
             }
     }
 }
