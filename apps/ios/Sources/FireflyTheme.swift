@@ -137,7 +137,7 @@ extension View {
         modifier(FireflyExample(example: example, isEmpty: isEmpty))
     }
 
-    /// 입력란이다. 선 색 테두리는 시트 위나 화면 아래쪽에서 3:1을 넘는다(DESIGN Colors).
+    /// 입력란이다. 선 색 테두리는 시트 위나 화면 아래쪽에서 3:1을 넘는다(DESIGN Colors). 입력하는 동안에는 반딧불이 색 2 두께 윤곽이 된다.
     func fireflyField() -> some View { modifier(FireflyField()) }
 }
 
@@ -153,11 +153,17 @@ private struct FireflyField: ViewModifier {
             .frame(minHeight: FireflySpacing.touchMin)
             // 최소 높이만 정한 틀은 세로로 눌릴 수 있어, 큰 글자가 테두리에 붙지 않게 내용 높이를 지킨다.
             .fixedSize(horizontal: false, vertical: true)
-            .background {
+            .backgroundPreferenceValue(FireflyFieldFocused.self) { focused in
                 RoundedRectangle(cornerRadius: FireflyRadius.button)
-                    .strokeBorder(FireflyColor.line, lineWidth: 1)
+                    .strokeBorder(focused ? FireflyColor.firefly : FireflyColor.line, lineWidth: focused ? 2 : 1)
             }
     }
+}
+
+/// `fireflyExample`을 붙인 입력란이 초점을 받았는지다. 테두리를 그리는 `fireflyField`에 알린다.
+private struct FireflyFieldFocused: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
 /// 글 앞이나 버튼 안에 두는 장식 아이콘이다. 뜻은 옆 글자가 전하므로 스크린리더가 건너뛴다. 글자 크기를 따라 커진다.
@@ -230,6 +236,7 @@ private struct FireflyExample: ViewModifier {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .contentShape(Rectangle())
         .onTapGesture { focused = true }
+        .preference(key: FireflyFieldFocused.self, value: focused)
     }
 }
 
