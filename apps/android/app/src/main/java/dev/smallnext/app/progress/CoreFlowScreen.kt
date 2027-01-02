@@ -72,8 +72,6 @@ import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.rememberBottomSheetState
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -738,8 +736,6 @@ private fun GoalSheet(
     val showingInfo = openedInfo && aiInfo != null
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        // 낮은 화면과 큰 글꼴에서도 `중단`·`삭제`가 보이게 처음부터 끝까지 펼친다.
-        sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
         sheetGesturesEnabled = !deleting,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !deleting, shouldDismissOnClickOutside = !deleting),
     ) {

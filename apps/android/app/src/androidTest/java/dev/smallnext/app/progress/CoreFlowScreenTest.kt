@@ -960,8 +960,6 @@ class CoreFlowScreenTest {
             .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
         // 연출 중에도 막대는 그 자리에 있지만 누를 수 없다.
         compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
-        // 바탕도 누르기 전의 그러데이션 그대로다.
-        assertNotEquals(FireflyColors.night.toArgb(), backgroundColor())
         for (label in listOf("완료", "더 작게", "나중에")) compose.onNode(hasText(label) and hasClickAction()).assertIsNotEnabled()
         // 완료를 누르면 문구가 바로 나온다(지연 없이 페이드만).
         compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS.toLong())
@@ -1010,6 +1008,8 @@ class CoreFlowScreenTest {
         // 짧은 문구로 바뀌어도 병은 그 자리에 있다.
         compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS.toLong())
         assertEquals(jarBefore, jars())
+        // 다음 행동을 기다리는 동안에도 바탕은 단색으로 바뀌지 않고 그러데이션이다.
+        assertNotEquals(FireflyColors.night.toArgb(), backgroundColor())
         provider.release()
         compose.mainClock.autoAdvance = true
         waitForText(second.task)
@@ -1846,9 +1846,9 @@ class CoreFlowScreenTest {
         compose.onNodeWithText("삭제").assertHeightIsAtLeast(48.dp)
     }
 
-    // 최대 글꼴: 아이콘만 있는 버튼의 아이콘도 글자처럼 커진다. 시트는 처음부터 펼쳐져 스크롤하거나 끌지 않아도 `목표 삭제`가 보인다.
+    // 최대 글꼴: 아이콘만 있는 버튼의 아이콘도 글자처럼 커진다.
     @Test
-    fun largestFontScalesIconOnlyButtonsAndOpensTheGoalSheetExpanded() {
+    fun largestFontScalesIconOnlyButtons() {
         val flow = flowWithCard(first)
         compose.activity.setFontScale(2f)
         show(flow, smallerHint = SmallerHint(hintPreferences))
@@ -1861,7 +1861,6 @@ class CoreFlowScreenTest {
         openGoalView()
         compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("문구 수정")).fetchSemanticsNodes().size == 1 }
         assertIconGrew("문구 수정")
-        compose.onNodeWithContentDescription("목표 삭제").assertIsDisplayed()
     }
 
     // 목표 시트의 '닫기'는 iOS 시트와 같다. 48dp 이상이고 누르면 시트만 닫으며 진행 상태를 바꾸지 않는다.
