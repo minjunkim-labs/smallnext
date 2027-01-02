@@ -58,6 +58,7 @@
     <string name="cancel">취소</string>
     <!-- 신규 익명 가입의 CAPTCHA 화면 제목. iOS TurnstileSheet와 같다. -->
     <string name="captcha_title">익명 로그인 확인</string>
+    <string name="captcha_cancel_hint">로그인 확인을 중단해요.</string>
     <string name="done_when">끝나면 %1$s</string>
     <string name="estimate_label">약</string>
     <string name="minutes_value">%1$d분</string>
@@ -184,6 +185,7 @@
     <!-- 보충 입력과 새 정보로 다시 제안(#357). iOS CoreFlowView와 같은 문구다. -->
     <string name="supplemental_input_label">추가로 알려줄 내용</string>
     <string name="supplemental_input_example">예: 경력은 3년이에요</string>
+    <string name="supplemental_input_hint">작성 중인 초안은 이 목표에만 저장하며 AI에 보내지 않아요.</string>
     <string name="supplemental_confirm">저장</string>
     <string name="supplemental_saved">저장됨</string>
     <string name="supplemental_not_sent">아직 AI에 안 보냈어요</string>

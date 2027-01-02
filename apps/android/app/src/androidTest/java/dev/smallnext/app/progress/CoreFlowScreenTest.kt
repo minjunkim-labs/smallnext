@@ -282,8 +282,11 @@ class CoreFlowScreenTest {
         show(flow, fontScale = 2f)
         assertEquals(1, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
         val toggle = compose.onNodeWithText("정보 더하기")
+        // 접혀 있어 보이지 않는 `선택`도 읽힌다. 펼치면 보이는 글자로 한 번만 읽힌다.
+        toggle.assert(hasContentDescription("정보 더하기, 선택"))
         toggle.assertHeightIsAtLeast(48.dp).assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Expand)).performScrollTo().performClick()
-        toggle.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
+        toggle.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse)).assert(hasText("선택"))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
         val labels = listOf(
             "기한", "쓸 수 있는 시간(분)", "현재 상태", "막힌 점", "링크 (한 줄에 하나)", "필요한 부분",
         )
@@ -2189,6 +2192,7 @@ class CoreFlowScreenTest {
     private val supplementalRequest = "이 정보로 다시 제안"
     private val supplementalSaved = "저장됨"
     private val supplementalTooLong = "내용이 너무 길어요. 조금 줄여 주세요. 적은 내용은 그대로 있어요."
+    private val supplementalHint = "작성 중인 초안은 이 목표에만 저장하며 AI에 보내지 않아요."
     private val supplementalField get() = compose.onNode(hasText("추가로 알려줄 내용") and hasSetTextAction())
 
     // 입력은 초안으로만 자동 저장된다. 저장 전에는 다시 제안 버튼도 요청도 없다. 고치지 않거나 공백만 적으면 저장할 것도 없다.
@@ -2199,12 +2203,16 @@ class CoreFlowScreenTest {
         waitForText(noticeTitle)
         compose.onAllNodes(hasText(supplementalRequest)).assertCountEquals(0)
         compose.onNodeWithText(supplementalConfirm).assertIsNotEnabled()
+        supplementalField.assertClickLabel(supplementalHint)
         supplementalField.performScrollTo().performTextInput(" \n ")
         compose.waitUntil(5_000) { flow.state.value.supplemental?.draftText == " \n " }
         compose.onNodeWithText(supplementalConfirm).assertIsNotEnabled()
         supplementalField.performTextReplacement("직접 고른 자료가 있어요.")
         compose.waitUntil(5_000) { flow.state.value.supplemental?.draftText == "직접 고른 자료가 있어요." }
         assertEquals("", flow.state.value.supplemental?.confirmedText)
+        // 힌트는 입력란의 이름과 입력한 글자를 가리지 않는다.
+        supplementalField.assertClickLabel(supplementalHint)
+        assertFieldText("추가로 알려줄 내용", "직접 고른 자료가 있어요.")
         compose.onNodeWithText(supplementalConfirm).assertIsEnabled()
         compose.onAllNodes(hasText(supplementalRequest)).assertCountEquals(0)
         assertEquals(1, provider.requests.size)

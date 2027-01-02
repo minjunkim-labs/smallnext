@@ -1377,7 +1377,10 @@ private fun GoalInputContent(saved: GoalInput, problems: GoalFieldProblems, save
             contentPadding = PaddingValues(0.dp),
         ) {
             if (!expanded) DecorativeIcon(R.drawable.ic_plus, Modifier.padding(end = FireflySpacing.compact), tint = FireflyColors.firefly)
-            Text(stringResource(R.string.goal_context_toggle), color = FireflyColors.ink)
+            val name = stringResource(R.string.goal_context_toggle)
+            // 접히면 `선택`이 보이지 않아 이름에 이어 읽힌다. 펼침·접힘은 위의 동작으로 시스템이 읽는다.
+            val collapsedName = "$name, ${stringResource(R.string.goal_context_optional)}"
+            Text(name, if (expanded) Modifier else Modifier.semantics { contentDescription = collapsedName }, color = FireflyColors.ink)
             if (expanded) {
                 Text(
                     stringResource(R.string.goal_context_optional),

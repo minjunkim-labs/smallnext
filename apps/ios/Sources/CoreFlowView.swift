@@ -1294,7 +1294,7 @@ struct CoreFlowView: View {
         suggestionButton("더 작게", prominent: false, command: barCommand { try flow.makeSmaller() })
     }
 
-    /// `asTitle`이면 질문이 화면 제목이다.
+    /// `asTitle`이면 질문이 화면 제목이다. VoiceOver는 입력란의 이름으로 `label`을 읽고, 없으면 질문을 읽는다.
     private func questionAnswer(_ question: String, label: String? = nil, prompt: String, asTitle: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: FireflySpacing.command) {
             Group {
@@ -1308,9 +1308,9 @@ struct CoreFlowView: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($questionFocused)
             if let label { koreanText(label).fireflyFont(.fieldLabel) }
-            TextField(question, text: suggestionBinding($answerText), prompt: fireflyPrompt(prompt), axis: .vertical)
+            TextField(label ?? question, text: suggestionBinding($answerText), prompt: fireflyPrompt(prompt), axis: .vertical)
                 .font(.body)
-                .accessibilityLabel(question)
+                .accessibilityLabel(label ?? question)
                 .fireflyExample(prompt, isEmpty: answerText.isEmpty)
                 .fireflyField()
             suggestionButton("답하기") { try flow.answerQuestion(answerText) }

@@ -5,6 +5,10 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
@@ -39,7 +43,12 @@ class TurnstileScreenTest {
         val token = CoroutineScope(Dispatchers.Default).async { runCatching { challenge.token(config) } }
         compose.waitUntil(5_000) { challenge.request.value != null }
         compose.onNodeWithText("익명 로그인 확인").assertExists()
-        compose.onNodeWithText("취소").performClick()
+        compose.onNodeWithText("취소").assert(
+            SemanticsMatcher("클릭 레이블과 클릭 동작") {
+                val click = it.config.getOrNull(SemanticsActions.OnClick)
+                click?.label == "로그인 확인을 중단해요." && click.action != null
+            },
+        ).performClick()
 
         val failure = runBlocking { token.await() }.exceptionOrNull() as SuggestionException
         assertEquals(SuggestionFailure.UNAVAILABLE, failure.failure)
