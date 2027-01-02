@@ -18,6 +18,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.smallnext.app.progress.ProgressFlow
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +43,18 @@ class CoreFlowActivityTest {
     // CI 에뮬레이터(320x640dp)는 입력 뒤 소프트 키보드가 남아 본문 버튼을 가린다. 본문 버튼은 화면 안으로 스크롤한 뒤 누른다.
     private fun waitFor(text: String) = compose.waitUntil(10_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().size == 1 }
 
+    /**
+     * 앞선 실행과 이 클래스의 다른 테스트가 남긴 진행 기록을 비운다. 진행 흐름은 앱 수명에 묶이고 화면 상태를 메모리에 둔다.
+     * 이미 열려 있으면 DB만 지워서는 화면이 바뀌지 않으므로 그 흐름으로 지운다. 플래그는 [launch]가 켜는 것과 같다.
+     */
+    private fun clearProgress() {
+        lateinit var opening: Deferred<ProgressFlow>
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            opening = app.progressFlow(FeatureFlags(coreFlow = true, serverAI = false, crashReporting = false))
+        }
+        runBlocking { opening.await().deleteAllGoals(confirmed = true) }
+    }
+
     @Test
     fun flagOffKeepsExistingStartScreen() {
         launch().use {
@@ -49,11 +65,7 @@ class CoreFlowActivityTest {
 
     @Test
     fun debugLaunchExtraRunsCorePathWithDebugProviderAndSurvivesRecreation() {
-        // 앞선 실행이 남긴 진행 기록을 비운다. 진행 흐름은 이 테스트에서 처음 연다.
-        app.database.openHelper.writableDatabase.apply {
-            execSQL("DELETE FROM goal")
-            execSQL("DELETE FROM app_metadata WHERE `key` = 'selected_goal_id' OR `key` LIKE 'goal_input%'")
-        }
+        clearProgress()
         launch(coreFlow = true).use { scenario ->
             waitFor("무엇을 이루고 싶나요?")
             compose.onNode(hasSetTextAction()).performTextInput("이력서 정리하기")
@@ -74,14 +86,15 @@ class CoreFlowActivityTest {
     // 낮은 창의 시트에는 반만 펼친 상태가 없어, 넘나들 때마다 시트 상태를 새로 만든다.
     @Test
     fun goalSheetStaysOpenWhenRotationCrossesTheShortWindowHeight() {
-        app.database.openHelper.writableDatabase.apply {
-            execSQL("DELETE FROM goal")
-            execSQL("DELETE FROM app_metadata WHERE `key` = 'selected_goal_id' OR `key` LIKE 'goal_input%'")
-        }
+        clearProgress()
         val heading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
-        fun waitForGoalSheet() = compose.waitUntil(10_000) {
-            compose.onAllNodes(hasText("목표") and heading).fetchSemanticsNodes().size == 1 &&
-                compose.onAllNodes(hasContentDescription("목표 중단")).fetchSemanticsNodes().size == 1
+        // 노드가 있는 것만으로는 숨은 시트도 통과한다. 제목이 화면에 보이는지도 본다.
+        fun waitForGoalSheet() {
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(hasText("목표") and heading).fetchSemanticsNodes().size == 1 &&
+                    compose.onAllNodes(hasContentDescription("목표 중단")).fetchSemanticsNodes().size == 1
+            }
+            compose.onNode(hasText("목표") and heading).assertIsDisplayed()
         }
         launch(coreFlow = true).use { scenario ->
             waitFor("무엇을 이루고 싶나요?")
