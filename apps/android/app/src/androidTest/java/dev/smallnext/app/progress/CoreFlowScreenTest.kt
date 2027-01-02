@@ -1914,6 +1914,8 @@ class CoreFlowScreenTest {
         compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
         compose.onNodeWithTag(NOTES_HANDLE, useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText(hintText).assertDoesNotExist()
+        // 보이지 않은 힌트는 본 것으로 치지 않는다.
+        assertFalse(SmallerHint(hintPreferences).seen)
         // 윤곽 버튼이 하단 막대에 있으므로 바탕은 세로 화면과 같은 그러데이션이다.
         assertNotEquals(FireflyColors.night.toArgb(), backgroundColor())
         val labels = listOf("완료", "더 작게", "나중에")
