@@ -534,6 +534,8 @@ class CoreFlowScreenTest {
         show(flow, fontScale = 2f)
         waitForText(first.task)
         compose.onNodeWithTag(PINNED_COMMANDS).assertDoesNotExist()
+        // 윤곽 버튼이 본문에 있어 테두리 대비를 위해 그러데이션 대신 단색 밤을 깐다(WCAG 1.4.11).
+        assertEquals(FireflyColors.night.toArgb(), backgroundColor())
         // 이 화면 폭에서 한 줄이든 쌓든 서로 겹치지 않는지를 본다. 배치 선택은 아래 폭 테스트가 본다.
         assertTrue(apart(bounds("목표"), bounds("0개 완료")))
         for (text in listOf(first.task, "끝나면 ${first.doneWhen}", "약 3분")) {
@@ -958,6 +960,8 @@ class CoreFlowScreenTest {
             .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
         // 연출 중에도 막대는 그 자리에 있지만 누를 수 없다.
         compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
+        // 바탕도 누르기 전의 그러데이션 그대로다.
+        assertNotEquals(FireflyColors.night.toArgb(), backgroundColor())
         for (label in listOf("완료", "더 작게", "나중에")) compose.onNode(hasText(label) and hasClickAction()).assertIsNotEnabled()
         // 완료를 누르면 문구가 바로 나온다(지연 없이 페이드만).
         compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS.toLong())
@@ -1842,7 +1846,7 @@ class CoreFlowScreenTest {
         compose.onNodeWithText("삭제").assertHeightIsAtLeast(48.dp)
     }
 
-    // 최대 글꼴: 아이콘만 있는 버튼의 아이콘도 글자처럼 두 배로 커진다. 시트는 처음부터 펼쳐져 스크롤하거나 끌지 않아도 `목표 삭제`가 보인다.
+    // 최대 글꼴: 아이콘만 있는 버튼의 아이콘도 글자처럼 커진다. 시트는 처음부터 펼쳐져 스크롤하거나 끌지 않아도 `목표 삭제`가 보인다.
     @Test
     fun largestFontScalesIconOnlyButtonsAndOpensTheGoalSheetExpanded() {
         val flow = flowWithCard(first)
@@ -1850,11 +1854,13 @@ class CoreFlowScreenTest {
         show(flow, smallerHint = SmallerHint(hintPreferences))
         waitForText(hintText)
         // 합치지 않은 트리에서는 48dp 버튼이 아니라 그 안의 아이콘이 잡힌다.
-        fun iconWidth(name: String) = compose.onNodeWithContentDescription(name, useUnmergedTree = true).getUnclippedBoundsInRoot().width
-        assertEquals(40f, iconWidth("힌트 닫기").value, 1f)
+        // Android는 큰 글꼴을 비례로 키우지 않으므로 정확한 배수 대신 기본 크기 20dp보다 뚜렷이 큰지 본다.
+        fun assertIconGrew(name: String) =
+            assertTrue(name, compose.onNodeWithContentDescription(name, useUnmergedTree = true).getUnclippedBoundsInRoot().width > 28.dp)
+        assertIconGrew("힌트 닫기")
         openGoalView()
         compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("문구 수정")).fetchSemanticsNodes().size == 1 }
-        assertEquals(40f, iconWidth("문구 수정").value, 1f)
+        assertIconGrew("문구 수정")
         compose.onNodeWithContentDescription("목표 삭제").assertIsDisplayed()
     }
 
