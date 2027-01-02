@@ -295,6 +295,7 @@ private fun NotesBody(
                 placeholder = { Text(stringResource(R.string.action_result_placeholder), Modifier.clearAndSetSemantics {}) },
                 minLines = 3,
                 maxLines = 8,
+                shape = FireflyShapes.button,
             )
         }
         CommandButton(R.string.record_result, enabled = draftText.isNotBlank() && !recording, prominent = false, onClick = record)
@@ -330,7 +331,7 @@ private fun SmallerHintRow(dismiss: () -> Unit) {
     ) {
         Text(stringResource(R.string.smaller_hint), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         IconButton(dismiss, Modifier.size(FireflySpacing.touchMin)) {
-            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.smaller_hint_close), Modifier.size(20.dp), FireflyColors.inkSecondary)
+            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.smaller_hint_close), Modifier.size(scaledIcon(20.sp)), FireflyColors.inkSecondary)
         }
     }
 }
