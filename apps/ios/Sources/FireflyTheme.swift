@@ -324,6 +324,8 @@ struct FireflyButtonStyle: ButtonStyle {
     let kind: Kind
     var height = FireflySpacing.touchMin
     var horizontalPadding = FireflySpacing.content
+    /// 줄이 준 높이를 채운다. 나란한 버튼 하나가 두 줄이 돼도 높이가 같다.
+    var fillsHeight = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.fireflyEffectRunning) private var effectRunning
 
@@ -337,7 +339,7 @@ struct FireflyButtonStyle: ButtonStyle {
             .multilineTextAlignment(.center)
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, FireflySpacing.compact)
-            .frame(maxWidth: .infinity, minHeight: height)
+            .frame(maxWidth: .infinity, minHeight: height, maxHeight: fillsHeight ? .infinity : nil)
             .foregroundStyle(labelColor)
             .background(kind == .primary ? (looksEnabled ? FireflyColor.firefly : FireflyColor.chip) : .clear, in: shape)
             .overlay { if kind != .primary { shape.strokeBorder(FireflyColor.line, lineWidth: 1) } }

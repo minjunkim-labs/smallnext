@@ -748,6 +748,33 @@ class CoreFlowScreenTest {
         }
     }
 
+    // 폭 320dp에서 글자가 두 줄이 되는 버튼이 있어도 막대의 세 버튼은 위아래 끝이 같다.
+    @Test
+    fun barButtonsShareOneHeightWhenALabelWraps() {
+        val flow = flowWithCard(first)
+        val scale = mutableStateOf(1f)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, scale.value)) {
+                SmallnextTheme { Box(Modifier.requiredWidth(320.dp)) { CoreFlowScreen(flow, true) } }
+            }
+        }
+        waitForText(first.task)
+        // 배율 1.5부터는 막대를 고정하지 않고 버튼을 본문에 쌓는다.
+        for (value in listOf(1f, 1.3f, 1.49f)) {
+            compose.runOnIdle { scale.value = value }
+            compose.waitForIdle()
+            compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
+            val (complete, smaller, defer) = listOf("완료", "더 작게", "나중에").map(::bounds)
+            for ((name, box) in listOf("더 작게" to smaller, "나중에" to defer)) {
+                assertEquals("배율 $value $name 위", complete.top.value, box.top.value, 1f)
+                assertEquals("배율 $value $name 아래", complete.bottom.value, box.bottom.value, 1f)
+            }
+            // 배율 1.49에서는 글자가 두 줄이 돼 기본 높이(52dp)를 넘는다. 넘지 않으면 이 테스트가 보는 것이 없다.
+            if (value == 1.49f) assertTrue("높이 ${smaller.bottom - smaller.top}", (smaller.bottom - smaller.top).value > 60f)
+        }
+    }
+
     // 구성 변경(회전 등)으로 화면을 다시 만들어도 대기 요청은 앱 수명의 진행 흐름에서 이어진다.
     @Test
     fun pendingSuggestionSurvivesRecreatingTheScreen() {

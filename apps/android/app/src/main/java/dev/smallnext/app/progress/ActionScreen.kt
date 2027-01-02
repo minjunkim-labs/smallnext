@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -377,12 +379,13 @@ internal fun ActionBar(
         } else {
             ReservingHeight({ SmallerLine(SmallerStatus.Waiting, {}, enabled = false) }) { if (dismissHint != null) SmallerHintRow(dismissHint) else SmallerLine(smallerStatus, cancel) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(complete, Modifier.weight(1.6f).heightIn(min = FireflySpacing.barButton), enabled, shape = FireflyShapes.button, colors = primaryButtonColors(paused = true)) {
+        // 한 버튼의 글자가 두 줄이 돼도 세 버튼의 높이가 같다.
+        Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
+            Button(complete, Modifier.weight(1.6f).heightIn(min = FireflySpacing.barButton).fillMaxHeight(), enabled, shape = FireflyShapes.button, colors = primaryButtonColors(paused = true)) {
                 Text(stringResource(R.string.complete))
             }
-            BarOutline(R.string.smaller, Modifier.weight(1f), enabled = smallerStatus != SmallerStatus.Waiting, paused = !enabled) { gate.ask(R.string.ai_consent_agree, smaller) }
-            BarOutline(R.string.defer, Modifier.weight(1f), paused = !enabled, onClick = defer)
+            BarOutline(R.string.smaller, Modifier.weight(1f).fillMaxHeight(), enabled = smallerStatus != SmallerStatus.Waiting, paused = !enabled) { gate.ask(R.string.ai_consent_agree, smaller) }
+            BarOutline(R.string.defer, Modifier.weight(1f).fillMaxHeight(), paused = !enabled, onClick = defer)
         }
     }
 }

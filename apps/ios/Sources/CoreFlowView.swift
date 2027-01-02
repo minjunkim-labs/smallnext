@@ -1216,7 +1216,7 @@ struct CoreFlowView: View {
             if asksAI { return askAI(command: barCommand(command)) }
             run(barCommand(command))
         }
-        .buttonStyle(FireflyButtonStyle(kind: kind, height: FireflySpacing.barButton, horizontalPadding: FireflySpacing.compact))
+        .buttonStyle(FireflyButtonStyle(kind: kind, height: FireflySpacing.barButton, horizontalPadding: FireflySpacing.compact, fillsHeight: true))
     }
 
     /// 더 작게를 기다리는 동안의 진행 표시·문구·`취소`, 또는 실패 이유다. 상태가 없으면 비어 있다.

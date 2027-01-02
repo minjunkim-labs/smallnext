@@ -191,6 +191,35 @@ final class FireflyMathTests: XCTestCase {
         XCTAssertEqual(WrapLayout.frames([], width: 210, spacing: 8).size, .zero)
     }
 
+    /// 막대의 한 버튼이 두 줄이 돼도 `완료`의 바탕이 줄 높이를 채운다.
+    @MainActor
+    func testBarButtonsFillTheRowWhenOneLabelWraps() throws {
+        func row(_ second: String) throws -> CGImage {
+            let view = WeightedRowLayout {
+                Button("완료") {}.buttonStyle(FireflyButtonStyle(kind: .primary, height: FireflySpacing.barButton, fillsHeight: true))
+                Button(second) {}.buttonStyle(FireflyButtonStyle(kind: .outline, height: FireflySpacing.barButton, fillsHeight: true))
+                Button("나중에") {}.buttonStyle(FireflyButtonStyle(kind: .outline, height: FireflySpacing.barButton, fillsHeight: true))
+            }
+            .frame(width: 360)
+            return try XCTUnwrap(ImageRenderer(content: view).cgImage)
+        }
+        let oneLine = try row("더 작게"), threeLines = try row("더\n작\n게")
+        XCTAssertEqual(oneLine.height, Int(FireflySpacing.barButton))
+        XCTAssertGreaterThan(threeLines.height, oneLine.height)
+        for image in [oneLine, threeLines] {
+            var alpha = [UInt8](repeating: 0, count: image.width * image.height)
+            try alpha.withUnsafeMutableBytes { bytes in
+                let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+                                                      bytesPerRow: image.width, space: CGColorSpaceCreateDeviceGray(),
+                                                      bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue))
+                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            }
+            // 둥근 모서리를 피한 세로줄이다. 위아래 끝의 반올림 1픽셀씩은 허용한다.
+            let filled = (0..<image.height).filter { alpha[$0 * image.width + 40] > 200 }.count
+            XCTAssertGreaterThanOrEqual(filled, image.height - 2)
+        }
+    }
+
     /// 한글 낱말 가운데에서만 줄바꿈을 막고, 결합자를 빼면 원래 글이다.
     func testKoreanWordsStayTogetherAndKeepTheirSpaces() {
         XCTAssertEqual(KoreanWords.joined("AI에 3분 정리"), "AI\u{2060}에 3\u{2060}분 정\u{2060}리")
