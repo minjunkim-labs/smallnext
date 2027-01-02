@@ -134,7 +134,7 @@ extension GraphicsContext {
         // 윤곽으로 잘라 내므로 안쪽 절반만 보인다.
         inside.stroke(outline, with: .color(FireflyColor.ink.opacity(0.09)), lineWidth: 9)
 
-        stroke(outline, with: .color(FireflyColor.jarGlass.opacity(0.62)), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+        stroke(outline, with: .color(FireflyColor.jarLine), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
 
         func highlight(from start: CGFloat, to end: CGFloat, alpha: Double) {
             let x = jar.minX + 10.5
@@ -256,7 +256,8 @@ struct FireflyJar: View {
 /// 둘 사이에 뷰를 하나 더 두면 `extra`에 따라 놓는다.
 struct JarAboveLayout: Layout {
     enum Extra {
-        /// 글 묶음의 첫 줄이다. 병이 그만큼 위로 올라간다. 병이 숨으면 높이를 차지하지 않으므로 부르는 쪽이 보이지 않게 한다.
+        /// 글 묶음의 첫 줄이다. 병이 그만큼 위로 올라간다. 병과 함께 들어가지 않으면 이 줄만 숨기고, 병이 숨으면 함께 숨긴다.
+        /// 숨길 때는 높이 0을 제안하므로 뷰가 그 제안에서 비어 보여야 한다(`ViewThatFits`).
         case caption
         /// 헤매는 반딧불이다. 병 위에 떠서 자리를 차지하지 않고, 병이 숨으면 글 묶음의 맨 위에 놓인다.
         case wanderer
@@ -283,14 +284,23 @@ struct JarAboveLayout: Layout {
 
     /// `rest`와 `extraHeight`는 글 묶음과 사이에 둔 뷰의 높이다. 전체 높이는 글 묶음의 아래 끝이다.
     static func plan(width: CGFloat, available: CGFloat, rest: CGFloat, extra: Extra, extraHeight: CGFloat?) -> Plan {
+        let free = available - rest - FireflySpacing.content
         var caption: CGFloat = 0
-        if extra == .caption, let extraHeight { caption = extraHeight + FireflySpacing.command }
-        let space = available - caption - rest - FireflySpacing.content
+        if extra == .caption, let extraHeight {
+            // 병이 숨는 기준은 이 줄이 없을 때와 같다. 이 줄까지 넣으면 병이 숨을 때는 이 줄을 뺀다.
+            let needed = extraHeight + FireflySpacing.command
+            if jarSize(width: width, space: free - needed).height >= minJarHeight { caption = needed }
+        }
+        let space = free - caption
         let size = jarSize(width: width, space: space)
         guard size.height >= minJarHeight else {
             var top: CGFloat = 0
-            if extra == .wanderer, let extraHeight { top = extraHeight + FireflySpacing.content }
-            return Plan(jar: nil, extra: extraHeight.map { CGRect(x: 0, y: 0, width: width, height: $0) },
+            var shown = extraHeight
+            switch extra {
+            case .caption: shown = extraHeight.map { _ in 0 }
+            case .wanderer: if let extraHeight { top = extraHeight + FireflySpacing.content }
+            }
+            return Plan(jar: nil, extra: shown.map { CGRect(x: 0, y: 0, width: width, height: $0) },
                         rest: CGRect(x: 0, y: top, width: width, height: rest))
         }
         let jar = CGRect(x: (width - size.width) / 2, y: space - size.height, width: size.width, height: size.height)
@@ -298,7 +308,7 @@ struct JarAboveLayout: Layout {
         let extraFrame = extraHeight.map { height -> CGRect in
             switch extra {
             case .caption:
-                return CGRect(x: 0, y: lower, width: width, height: height)
+                return CGRect(x: 0, y: lower, width: width, height: caption > 0 ? height : 0)
             case .wanderer:
                 let wide = min(wandererWidth, width)
                 return CGRect(x: (width - wide) / 2, y: jar.minY - wandererGap - height, width: wide, height: height)

@@ -119,6 +119,7 @@ internal fun ActionContent(
     cardCommands: Mutex,
     draftInputs: MutableMap<Long, String>,
     anchors: EffectAnchors,
+    jarRises: Boolean = true,
     complete: () -> Unit,
 ) {
     var draftText by rememberSaveable(card.id) { mutableStateOf(card.draft) }
@@ -134,7 +135,7 @@ internal fun ActionContent(
     val startedEmpty = remember(card.id) { completed == 0 }
     JarAbove(
         availableHeight,
-        jar = { FireflyJar(completed, reduceMotion, anchors.jarMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }) },
+        jar = { FireflyJar(completed, reduceMotion, anchors.jarMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }, rise = jarRises) },
         // 완료한 행동이 없을 때만 빈 병이 무엇인지 알린다. 큰 글꼴에서는 행동 글의 자리를 먼저 둔다.
         hint = if (startedEmpty && !isLargeText()) ({ EmptyJarHint() }) else null,
         onHintHeight = { anchors.hintHeights[card.id] = it },
@@ -235,7 +236,7 @@ private fun EmptyJarHint() {
  * [content] 위에 병을 둔다. 병은 [availableHeight]에서 [content]를 뺀 남는 공간의 가운데 아래쪽에 놓인다.
  * 크기는 [jarSize]가 정하고, 높이가 [JAR_MIN_HEIGHT]보다 작으면 병을 숨긴다.
  *
- * [hint]는 병과 [content] 사이의 한 줄이다. 병과 이 줄이 함께 들어가지 않으면 둘 다 숨긴다.
+ * [hint]는 병과 [content] 사이의 한 줄이다. 병과 함께 들어가지 않으면 이 줄만 숨기고, 병이 숨으면 함께 숨긴다.
  * 차지한 높이(아래 간격 포함, 없으면 0)는 [onHintHeight]로 알린다.
  * [wanderer]는 병 위쪽에 겹치는 장식이라 자리를 차지하지 않는다. 병이 숨으면 [content] 맨 위에 가로 전체로 놓인다.
  */
@@ -262,7 +263,7 @@ internal fun JarAbove(
         val spaceAbove = { below: Int -> availableHeight.roundToPx() - below - gap }
         val jarFor = { below: Int -> jarSize(constraints.maxWidth.toFloat(), spaceAbove(below).toFloat(), density) }
         val fits = { below: Int -> jarFor(below).height.toInt() >= JAR_MIN_HEIGHT.roundToPx() }
-        // 이 줄이 있으면 그 높이까지 넣고 병이 들어가는지 본다. 함께 들어가지 않으면 병과 이 줄을 모두 숨긴다(iOS `JarAboveLayout.plan`과 같음).
+        // 병이 숨는 기준은 이 줄이 없을 때와 같다. 이 줄까지 넣으면 병이 숨을 때는 이 줄을 뺀다(iOS `JarAboveLayout.plan`과 같음).
         val hintSpace = if (hint == null) 0 else measurables[2].minIntrinsicHeight(constraints.maxWidth) + 12.dp.roundToPx()
         val hinted = hintSpace > 0 && fits(rest.height + hintSpace)
         // 보이지 않는 줄은 재거나 놓지 않아 접근성 트리에도 없다.
@@ -273,7 +274,7 @@ internal fun JarAbove(
         val size = jarFor(below)
         val jarHeight = size.height.toInt()
         val jarWidth = size.width.toInt()
-        val shown = fits(rest.height + hintSpace)
+        val shown = fits(below)
         // 숨긴 병도 크기 0으로 놓아 자리 보고가 null로 바뀌게 한다.
         val jarPlaceable = measurables[0].measure(if (shown) Constraints.fixed(jarWidth, jarHeight) else Constraints.fixed(0, 0))
         val wandererHeight = WANDERER_HEIGHT.roundToPx()

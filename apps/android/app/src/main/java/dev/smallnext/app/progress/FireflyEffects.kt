@@ -39,6 +39,8 @@ internal class EffectAnchors {
     val contentHeights = mutableMapOf<Long, Int>()
     /** 행동마다 행동 글 위의 빈 병 안내가 차지한 높이(px)다. 안내가 없으면 0이다. */
     val hintHeights = mutableMapOf<Long, Int>()
+    /** 행동을 기다리는 화면이 병을 이미 보인 목표다. 그 목표의 실행 화면에서는 병이 다시 떠오르지 않는다. */
+    var waitedGoal: Long? = null
     val jarMotion = JarMotion()
 }
 
@@ -180,7 +182,7 @@ internal fun WaitingFirefly(reduceMotion: Boolean, modifier: Modifier = Modifier
             // 화면 테스트는 무한 애니메이션 프레임을 멈춰 이 움직임을 기다리지 않는다.
             while (true) withInfiniteAnimationFrameNanos { frame ->
                 if (start < 0) start = frame
-                seconds = (frame - start) / 1e9
+                seconds = waitingSeconds(start, frame)
             }
         }
     }
@@ -194,6 +196,9 @@ internal fun WaitingFirefly(reduceMotion: Boolean, modifier: Modifier = Modifier
         firefly(at, 1.0, if (reduceMotion) .7 else .7 + .3 * sin(s * 1.2))
     }
 }
+
+/** 기다리는 반딧불이의 움직임에 쓰는 시간(초)이다. 이 화면의 진행 표시라 기다리는 동안 끝없이 흐른다. */
+internal fun waitingSeconds(startNanos: Long, frameNanos: Long) = (frameNanos - startNanos) / 1e9
 
 /** 모션 줄이기에서 `하나 끝났어요.`를 보이는 시간이다(DESIGN '약 1초 뒤 다음 행동'). */
 internal const val REDUCED_COMPLETION_MILLIS = 1000L

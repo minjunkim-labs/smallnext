@@ -82,6 +82,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -572,7 +573,7 @@ internal fun CoreFlowScreen(
                             }
                         }
                         is ProgressScreen.PreparingGoal -> PreparingGoalContent(target, state.goal, state.suggestionInput, flow, run, save, reduced())
-                        is ProgressScreen.AwaitingFirstAction -> AwaitingActionContent(R.string.first_action_title, target.problem, completed ?: 0, bodyHeight, reduced(), anchors, flow, run)
+                        is ProgressScreen.AwaitingFirstAction -> AwaitingActionContent(R.string.first_action_title, target.problem, completed ?: 0, bodyHeight, reduced(), anchors, state.goal?.id, flow, run)
                         is ProgressScreen.CurrentAction -> ActionContent(
                             target.card,
                             smallerStatus = target.smaller,
@@ -598,8 +599,9 @@ internal fun CoreFlowScreen(
                             cardCommands = cardCommands,
                             draftInputs = draftInputs,
                             anchors = anchors,
+                            jarRises = anchors.waitedGoal != state.goal?.id,
                         ) { completeCard(target.card.id) }
-                        is ProgressScreen.AwaitingNextAction -> AwaitingActionContent(R.string.next_action_title, target.problem, completed ?: 0, bodyHeight, reduced(), anchors, flow, run)
+                        is ProgressScreen.AwaitingNextAction -> AwaitingActionContent(R.string.next_action_title, target.problem, completed ?: 0, bodyHeight, reduced(), anchors, state.goal?.id, flow, run)
                         is ProgressScreen.OnHold -> OnHoldContent(target, reduced(), flow, run, resume)
                         is ProgressScreen.InsufficientInfo -> InsufficientInfoContent(
                             target, state, flow, run, announce,
@@ -1791,13 +1793,16 @@ private fun AwaitingActionContent(
     availableHeight: Dp,
     reduceMotion: Boolean,
     anchors: EffectAnchors,
+    goalId: Long?,
     flow: ProgressFlow,
     run: (suspend () -> Unit) -> Unit,
 ) {
     if (problem != null) return WaitingStatus(problem, reduceMotion, flow, run)
+    SideEffect { anchors.waitedGoal = goalId }
     JarAbove(
         availableHeight,
-        jar = { FireflyJar(completed, reduceMotion, anchors.jarMotion, it.testTag(WAITING_JAR), rise = false) },
+        // 새 목표의 빈 병은 첫 행동을 기다릴 때 떠오른다. 그 뒤 실행 화면과 다음 대기에서는 다시 떠오르지 않는다.
+        jar = { FireflyJar(completed, reduceMotion, anchors.jarMotion, it.testTag(WAITING_JAR), rise = title == R.string.first_action_title) },
         wanderer = { WaitingFirefly(reduceMotion, Modifier.fillMaxSize().testTag(WAITING_FIREFLY)) },
     ) {
         Column {

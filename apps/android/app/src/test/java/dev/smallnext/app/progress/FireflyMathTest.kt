@@ -70,6 +70,12 @@ class FireflyMathTest {
         }
     }
 
+    // 기다리는 반딧불이는 5초가 지나도 멈추지 않는다. 실제 AI는 그보다 오래 걸려, 멈추면 화면이 멎은 것처럼 보였다.
+    @Test
+    fun waitingFireflyKeepsMovingPastFiveSeconds() {
+        assertEquals(30.0, waitingSeconds(1_000_000_000L, 31_000_000_000L), 1e-9)
+    }
+
     // 병 안 움직임은 5초 뒤 프레임을 더 요청하지 않고 멈춘다. 다시 시작하면 멈춘 자리에서 이어진다(WCAG 2.2.2).
     @Test
     fun jarMotionStopsAfterFiveSecondsAndResumesWhereItFroze() = runBlocking {

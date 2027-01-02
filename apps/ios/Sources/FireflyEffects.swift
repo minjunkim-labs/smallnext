@@ -129,7 +129,7 @@ struct WaitingFirefly: View {
 
     var body: some View {
         TimelineView(.animation(paused: reduceMotion)) { timeline in
-            let seconds = reduceMotion ? 0 : max(0, timeline.date.timeIntervalSince(start))
+            let seconds = Self.elapsed(from: start, to: timeline.date, reduceMotion: reduceMotion)
             Canvas { context, size in
                 let s = seconds * FireflyMotion.waitSpeed
                 let at = CGPoint(x: size.width / 2 + size.width * 0.32 * sin(s * 0.9) * cos(s * 0.37),
@@ -142,6 +142,11 @@ struct WaitingFirefly: View {
         .frame(maxWidth: .infinity)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// 움직임에 쓰는 시간이다. 이 화면의 진행 표시라 기다리는 동안 끝없이 흐른다. 모션 줄이기에서는 0에 머문다.
+    static func elapsed(from start: Date, to now: Date, reduceMotion: Bool) -> Double {
+        reduceMotion ? 0 : max(0, now.timeIntervalSince(start))
     }
 }
 

@@ -146,7 +146,7 @@ private fun DrawScope.drawJar(jar: Rect) {
         // 바깥 절반은 잘려 안쪽 4.5dp만 유리 두께로 보인다.
         drawPath(body, FireflyColors.ink.copy(alpha = .09f), style = Stroke(9 * unit))
     }
-    drawPath(body, FireflyColors.jarLine.copy(alpha = .62f), style = Stroke(2 * unit, join = StrokeJoin.Round))
+    drawPath(body, FireflyColors.jarLine, style = Stroke(2 * unit, join = StrokeJoin.Round))
 
     val shine = jar.left + 10.5f * unit
     fun reflection(from: Float, to: Float, alpha: Float) =

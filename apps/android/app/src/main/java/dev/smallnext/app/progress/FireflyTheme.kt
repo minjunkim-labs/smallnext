@@ -38,7 +38,7 @@ object FireflyColors {
     val fireflyCore = Color(0xFFFAFFD2)
     val onFirefly = Color(0xFF0B130F)
     val line = Color(0xFF5D6B5C)
-    val jarLine = Color(0x80DCF0C8)
+    val jarLine = Color(0x9EDCF0C8)
     val chip = Color(0xFF1E2A22)
     val sheet = Color(0xFF131D17)
     val danger = Color(0xFFFFAA9C)

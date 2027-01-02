@@ -1047,12 +1047,16 @@ struct CoreFlowView: View {
 
     /// 빈 병이 무엇인지 알려 주는 한 줄이다. 낮은 화면이나 긴 글 때문에 병이 숨었으면 자리만 계산하고 보이지 않는다.
     private func emptyJarHint(visible: Bool) -> some View {
-        koreanText(EmptyJarHint.text)
-            .font(.footnote)
-            .foregroundStyle(FireflyColor.inkSecondary)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity)
+        // 배치가 높이 0을 제안하면(병이 숨었거나 이 줄까지 넣을 자리가 없을 때) 글 대신 빈 뷰가 놓인다.
+        ViewThatFits(in: .vertical) {
+            koreanText(EmptyJarHint.text)
+                .font(.footnote)
+                .foregroundStyle(FireflyColor.inkSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+            Color.clear.frame(height: 0)
+        }
             .opacity(visible ? 1 : 0)
             .allowsHitTesting(false)
             .accessibilityHidden(!visible)
@@ -1412,7 +1416,8 @@ struct CoreFlowView: View {
     /// 행동을 기다리는 화면이다. 실행 화면과 같은 뼈대라 병이 사라졌다가 다시 나타나지 않는다. 헤매는 반딧불이는 병 위에 뜨고, 병이 숨으면 글 위에 놓인다.
     private func actionWait(_ stage: SuggestionStage) -> some View {
         JarAboveLayout(available: jarAvailable, extra: .wanderer) {
-            FireflyJar(completed: completedCount ?? 0, motion: $jarMotion, rise: false)
+            // 새 목표의 빈 병은 첫 행동을 기다릴 때 떠오른다. 그 뒤 실행 화면과 다음 대기에서는 다시 떠오르지 않는다.
+            FireflyJar(completed: completedCount ?? 0, motion: $jarMotion, rise: stage == .firstAction)
             WaitingFirefly()
             VStack(alignment: .leading, spacing: 0) {
                 waitingHeading(stage)

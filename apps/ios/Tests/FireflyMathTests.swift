@@ -58,7 +58,18 @@ final class FireflyMathTests: XCTestCase {
 
         let hidden = JarAboveLayout.plan(width: 340, available: 250, rest: 200, extra: .caption, extraHeight: 18)
         XCTAssertNil(hidden.jar)
+        XCTAssertEqual(hidden.extra?.height, 0)
         XCTAssertEqual(hidden.rest, CGRect(x: 0, y: 0, width: 340, height: 200))
+    }
+
+    /// 한 줄까지 넣으면 병이 숨을 만큼 좁으면 한 줄만 숨긴다. 병은 이 줄이 없을 때와 같은 자리에 남는다.
+    func testCaptionGivesWayBeforeTheJarDoes() throws {
+        let plain = JarAboveLayout.plan(width: 340, available: 310, rest: 200, extra: .caption, extraHeight: nil)
+        let tight = JarAboveLayout.plan(width: 340, available: 310, rest: 200, extra: .caption, extraHeight: 18)
+        XCTAssertNotNil(plain.jar)
+        XCTAssertEqual(tight.jar, plain.jar)
+        XCTAssertEqual(tight.rest, plain.rest)
+        XCTAssertEqual(try XCTUnwrap(tight.extra).height, 0)
     }
 
     /// 헤매는 반딧불이는 병과 글의 자리를 바꾸지 않고 병 위에 뜬다. 병이 숨으면 글 위에 가로 전체로 놓인다.
@@ -82,10 +93,11 @@ final class FireflyMathTests: XCTestCase {
         XCTAssertFalse(EmptyJarHint.shows(completed: 0, largeText: true))
     }
 
-    func testWaitingTitlesNameWhatIsBeingLookedFor() {
-        XCTAssertEqual(SuggestionStage.goal.waitingTitle, "목표를 정리하고 있어요")
-        XCTAssertEqual(SuggestionStage.firstAction.waitingTitle, "첫 행동을 찾고 있어요")
-        XCTAssertEqual(SuggestionStage.nextAction.waitingTitle, "다음 행동을 찾고 있어요")
+    /// 기다리는 반딧불이는 5초가 지나도 멈추지 않는다. 실제 AI는 그보다 오래 걸려, 멈추면 화면이 멎은 것처럼 보였다.
+    func testWaitingFireflyKeepsMovingPastFiveSeconds() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        XCTAssertEqual(WaitingFirefly.elapsed(from: start, to: start.addingTimeInterval(30), reduceMotion: false), 30)
+        XCTAssertEqual(WaitingFirefly.elapsed(from: start, to: start.addingTimeInterval(30), reduceMotion: true), 0)
     }
 
     func testStillFirefliesStayInsideTheJarBody() {

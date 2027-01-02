@@ -12,8 +12,9 @@ enum FireflyColor {
     static let fireflyCore = Color(rgb: 0xFAFFD2)
     static let onFirefly = Color(rgb: 0x0B130F)
     static let line = Color(rgb: 0x5D6B5C)
-    static let jarLine = Color(rgb: 0xDCF0C8, opacity: 0.5)
-    /// 병의 윤곽과 뚜껑이 쓰는 불투명한 `jarLine`이다. 투명도는 그리는 자리에서 정한다.
+    /// 병 윤곽선이다.
+    static let jarLine = Color(rgb: 0xDCF0C8, opacity: 0.62)
+    /// 뚜껑이 쓰는 불투명한 병 선 색이다. 투명도는 그리는 자리에서 정한다.
     static let jarGlass = Color(rgb: 0xDCF0C8)
     static let chip = Color(rgb: 0x1E2A22)
     static let sheet = Color(rgb: 0x131D17)
