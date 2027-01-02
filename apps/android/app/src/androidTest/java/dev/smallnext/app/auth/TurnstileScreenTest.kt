@@ -37,12 +37,12 @@ class TurnstileScreenTest {
     fun cancellingTheChallengeClosesItAndFailsTheSignUp() {
         val challenge = TurnstileChallenge()
         compose.setContent { TurnstileHost(challenge) { _, _ -> Box(Modifier) } }
-        compose.onNodeWithText("익명 로그인 확인").assertDoesNotExist()
+        compose.onNodeWithText("사람인지 확인할게요").assertDoesNotExist()
 
         val config = TurnstileConfiguration.create("https://captcha.example.invalid", "synthetic-site")
         val token = CoroutineScope(Dispatchers.Default).async { runCatching { challenge.token(config) } }
         compose.waitUntil(5_000) { challenge.request.value != null }
-        compose.onNodeWithText("익명 로그인 확인").assertExists()
+        compose.onNodeWithText("사람인지 확인할게요").assertExists()
         compose.onNodeWithText("취소").assert(
             SemanticsMatcher("클릭 레이블과 클릭 동작") {
                 val click = it.config.getOrNull(SemanticsActions.OnClick)
@@ -54,7 +54,7 @@ class TurnstileScreenTest {
         assertEquals(SuggestionFailure.UNAVAILABLE, failure.failure)
         compose.waitForIdle()
         assertNull(challenge.request.value)
-        compose.onNodeWithText("익명 로그인 확인").assertDoesNotExist()
+        compose.onNodeWithText("사람인지 확인할게요").assertDoesNotExist()
     }
 
     // 회전처럼 Activity를 다시 만들어도 열린 CAPTCHA는 실패하지 않고 같은 요청을 다시 띄운다. 진짜 취소는 여전히 실패다.
@@ -68,11 +68,11 @@ class TurnstileScreenTest {
         val token = CoroutineScope(Dispatchers.Default).async { runCatching { challenge.token(config) } }
         compose.waitUntil(5_000) { challenge.request.value != null }
         val id = challenge.request.value!!.id
-        compose.onNodeWithText("익명 로그인 확인").assertExists()
+        compose.onNodeWithText("사람인지 확인할게요").assertExists()
 
         compose.activityRule.scenario.recreate()
         compose.activityRule.scenario.onActivity { it.setContent(content = host) }
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("익명 로그인 확인")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("사람인지 확인할게요")).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(id, challenge.request.value?.id)
         assertFalse(token.isCompleted)
 
