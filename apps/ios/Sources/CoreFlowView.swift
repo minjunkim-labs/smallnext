@@ -14,6 +14,8 @@ struct CoreFlowView: View {
     @State private var editingGoal = false
     /// `목표` 시트 안에서 `AI와 내 정보` 화면을 열었는지다.
     @State private var showingAIInfo = false
+    /// `AI와 내 정보`에서 `오픈소스 라이선스` 화면을 열었는지다.
+    @State private var showingLicenses = false
     @State private var goalStatement = ""
     @State private var showingDeletion = false
     @State private var deletionGoal: GoalDetails?
@@ -149,6 +151,7 @@ struct CoreFlowView: View {
         .sheet(isPresented: $showingGoals, onDismiss: {
             editingGoal = false
             showingAIInfo = false
+            showingLicenses = false
         }) {
             goalSheet.fireflySheet().interactiveDismissDisabled(deletingAll)
         }
@@ -646,10 +649,10 @@ struct CoreFlowView: View {
     private var goalSheet: some View {
         VStack(spacing: 0) {
             sheetHeader
-            if showingAIInfo { aiInfoScreen } else { goalList }
+            if showingLicenses { subscreen { OpenSourceNoticesSection() } } else if showingAIInfo { aiInfoScreen } else { goalList }
         }
         // 화면이 바뀌면 VoiceOver가 새 제목부터 읽는다.
-        .onChange(of: showingAIInfo) { _, _ in
+        .onChange(of: sheetTitle) { _, _ in
             DispatchQueue.main.async { sheetTitleFocused = true }
         }
         .alert("목표를 삭제할까요?", isPresented: $showingDeletion, presenting: deletionGoal) { goal in
@@ -690,15 +693,19 @@ struct CoreFlowView: View {
         }
     }
 
+    private var sheetTitle: String {
+        showingLicenses ? "오픈소스 라이선스" : showingAIInfo ? "AI와 내 정보" : "목표"
+    }
+
     private static let aiInfoDetail = "동의 철회, 기록·계정 삭제, 처리방침"
 
     /// 시트의 머리줄 한 줄이다. 시스템 도구 막대 버튼은 36pt라서 48pt 버튼 줄을 직접 둔다(DESIGN 간격).
-    /// 목표 화면은 `닫기`·제목·`새 목표`, `AI와 내 정보` 화면은 뒤로·제목이다. 지우는 동안에는 모두 누를 수 없다.
+    /// 목표 화면은 `닫기`·제목·`새 목표`, 하위 화면은 뒤로·제목이다. 지우는 동안에는 모두 누를 수 없다.
     private var sheetHeader: some View {
         HStack(spacing: FireflySpacing.compact) {
             Group {
                 if showingAIInfo {
-                    Button { showingAIInfo = false } label: { FireflyIcon(name: "chevron.left", color: FireflyColor.ink) }
+                    Button { goBack() } label: { FireflyIcon(name: "chevron.left", color: FireflyColor.ink) }
                         .buttonStyle(.fireflyLeading)
                         .accessibilityLabel("뒤로")
                 } else {
@@ -707,7 +714,7 @@ struct CoreFlowView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            koreanText(showingAIInfo ? "AI와 내 정보" : "목표")
+            koreanText(sheetTitle)
                 .font(.headline)
                 .multilineTextAlignment(.center)
                 .layoutPriority(1)
@@ -733,28 +740,36 @@ struct CoreFlowView: View {
         .padding(.top, FireflySpacing.compact)
     }
 
-    /// `목표` 시트 안의 `AI와 내 정보` 화면이다. 지우는 동안에는 뒤로 가기(버튼, 왼쪽 가장자리 쓸기, VoiceOver 뒤로)와 닫기를 막는다.
     private var aiInfoScreen: some View {
-        ScrollView {
+        subscreen {
             AIInfoSection(consented: aiConsent, withdraw: { aiConsent = false },
+                          openLicenses: { showingLicenses = true },
                           deleteLocalData: { try deleteAllGoals() },
                           deleteAccount: account.flatMap { account in
                               account.exists ? { try await account.delete() } : nil
                           },
                           hasLocalData: !flow.goals.isEmpty || flow.goalInput != GoalInput(),
                           deleting: $deletingAll)
+        }
+    }
+
+    /// `목표` 시트 안의 하위 화면이다. 지우는 동안에는 뒤로 가기(버튼, 왼쪽 가장자리 쓸기, VoiceOver 뒤로)와 닫기를 막는다.
+    private func subscreen(@ViewBuilder content: () -> some View) -> some View {
+        ScrollView {
+            content()
                 .padding(FireflySpacing.screenX)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
             if value.startLocation.x < FireflySpacing.screenX, value.translation.width > 60,
-               abs(value.translation.height) < value.translation.width { closeAIInfo() }
+               abs(value.translation.height) < value.translation.width { goBack() }
         })
-        .accessibilityAction(.escape) { closeAIInfo() }
+        .accessibilityAction(.escape) { goBack() }
     }
 
-    private func closeAIInfo() {
-        if !deletingAll { showingAIInfo = false }
+    private func goBack() {
+        guard !deletingAll else { return }
+        if showingLicenses { showingLicenses = false } else { showingAIInfo = false }
     }
 
     /// 선택하지 않은 목표들이다. 누르면 그 목표로 바꾸고 시트를 닫는다.

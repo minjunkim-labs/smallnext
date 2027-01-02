@@ -215,6 +215,7 @@ internal fun AIInfoSection(
     privacyPolicyUrl: String?,
     uriHandler: UriHandler,
     withdraw: () -> Unit,
+    openLicenses: () -> Unit,
     deleteLocalData: suspend () -> Unit,
     model: ConsentModel,
     account: AccountDeletion? = null,
@@ -261,6 +262,7 @@ internal fun AIInfoSection(
             style = MaterialTheme.typography.bodyLarge,
         )
         if (privacyPolicyUrl != null) PrivacyPolicyLink(privacyPolicyUrl, uriHandler)
+        LinkButton(R.string.open_source_licenses, enabled = !deleting, onClick = openLicenses)
         if (granted) {
             DestructiveButton(
                 R.string.ai_consent_withdraw,
@@ -326,12 +328,18 @@ private fun ConsentMessage.resource() = when (this) {
  */
 @Composable
 internal fun PrivacyPolicyLink(url: String, uriHandler: UriHandler) {
+    LinkButton(R.string.privacy_policy) { runCatching { uriHandler.openUri(url) } }
+}
+
+@Composable
+private fun LinkButton(@StringRes title: Int, enabled: Boolean = true, onClick: () -> Unit) {
     TextButton(
-        { runCatching { uriHandler.openUri(url) } },
+        onClick,
         Modifier.heightIn(min = FireflySpacing.touchMin),
+        enabled,
         // 본문 글과 왼쪽을 맞춘다.
         contentPadding = PaddingValues(vertical = FireflySpacing.compact),
-    ) { Text(stringResource(R.string.privacy_policy), textDecoration = TextDecoration.Underline) }
+    ) { Text(stringResource(title), textDecoration = TextDecoration.Underline) }
 }
 
 /** 지우거나 철회하는 버튼이다. [label]을 주면 TalkBack은 보이는 글자 대신 [label]을 읽는다. [clickLabel]은 TalkBack이 누를 때 일어날 일로 읽는 동작 레이블이다(iOS 접근성 힌트). */

@@ -643,8 +643,9 @@ internal fun CoreFlowScreen(
             deleting = deleting,
             // 동의를 묻지 않으면 하위 화면 없이 처리방침 링크만 둔다.
             policyLink = { if (consent == null && privacyPolicyUrl != null) PrivacyPolicyLink(privacyPolicyUrl, uriHandler) },
-            aiInfo = if (consent == null || consentModel == null) null else ({
+            aiInfo = if (consent == null || consentModel == null) null else ({ openLicenses ->
                 AIInfoSection(
+                    openLicenses = openLicenses,
                     granted = granted,
                     hasLocalData = state.goals.isNotEmpty() || state.goalInput != GoalInput(),
                     privacyPolicyUrl = privacyPolicyUrl,
@@ -712,7 +713,7 @@ internal fun CoreFlowScreen(
 /**
  * `목표` 시트다. 목표 목록과 선택한 목표 보기를 하나로 합쳤다. 머리줄은 `닫기`, `목표`, `새 목표`다.
  * 그 아래로 선택한 목표(문구 보기·수정, 완료 수, 완료 조건, `중단`·`삭제`), `나중에 할 행동`과 `다시 시작`, `다른 목표`, `AI와 내 정보`가 온다.
- * `AI와 내 정보`는 시트 안의 하위 화면([aiInfo])을 연다. 하위 화면이 없으면 [policyLink]만 보인다. 뒤로 가기는 하위 화면에서 목록으로 돌아온다.
+ * `AI와 내 정보`는 시트 안의 하위 화면([aiInfo])을 열고, 거기서 `오픈소스 라이선스`를 연다. 하위 화면이 없으면 [policyLink]만 보인다. 뒤로 가기는 한 화면씩 목록으로 돌아온다.
  * 모든 기록과 계정을 지우는 동안([deleting])에는 결과를 볼 때까지 돌아가거나 시트를 닫지 않는다.
  * 낮은 창([compactHeight])에서는 반만 펼치면 `중단`·`삭제`가 화면 밖에 있어 처음부터 끝까지 펼친다.
  * 삭제는 확인 대화상자를 거친다. 시스템 뒤로 가기는 대화상자를 먼저, 그다음 시트를 닫고 진행 상태를 바꾸지 않는다.
@@ -733,14 +734,26 @@ private fun GoalSheet(
     startNew: () -> Unit,
     deleting: Boolean,
     policyLink: @Composable () -> Unit,
-    aiInfo: (@Composable () -> Unit)?,
+    aiInfo: (@Composable (openLicenses: () -> Unit) -> Unit)?,
 ) {
     val goal = state.goal
     // 보여 주는 목표가 바뀌면 문구 수정·삭제 확인 상태는 처음으로 돌아간다. 이전 목표의 확인이 다른 목표에 남지 않는다.
     var editing by rememberSaveable(goal?.id) { mutableStateOf(false) }
     var confirmingDeletion by rememberSaveable(goal?.id) { mutableStateOf(false) }
     var openedInfo by rememberSaveable { mutableStateOf(false) }
-    val showingInfo = openedInfo && aiInfo != null
+    var openedLicenses by rememberSaveable { mutableStateOf(false) }
+    val subscreen = when {
+        !openedInfo || aiInfo == null -> null
+        openedLicenses -> R.string.open_source_licenses
+        else -> R.string.ai_info_heading
+    }
+    val back: () -> Unit = {
+        if (openedLicenses) {
+            openedLicenses = false
+        } else {
+            openedInfo = false
+        }
+    }
     // 창 높이가 기준을 넘나들면 상태를 새로 만든다. 반만 펼친 상태를 그 값이 없는 시트에 되살리지 않는다.
     val sheet = key(compactHeight) {
         rememberBottomSheetState(
@@ -755,16 +768,18 @@ private fun GoalSheet(
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !deleting, shouldDismissOnClickOutside = !deleting),
     ) {
         // 시트의 뒤로 가기보다 늦게 등록돼 먼저 받는다.
-        BackHandler(showingInfo && !deleting) { openedInfo = false }
-        GoalSheetBar(showingInfo, enabled = !deleting, back = { openedInfo = false }, close = onDismiss, startNew = startNew)
+        BackHandler(subscreen != null && !deleting, back)
+        GoalSheetBar(subscreen, enabled = !deleting, back = back, close = onDismiss, startNew = startNew)
         // 목록과 하위 화면은 스크롤 위치를 따로 둔다.
-        key(showingInfo) {
+        key(subscreen) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(start = FireflySpacing.screenX, end = FireflySpacing.screenX, bottom = FireflySpacing.sectionGap),
                 Arrangement.spacedBy(FireflySpacing.contentGap),
             ) {
-                if (showingInfo) {
-                    aiInfo()
+                if (subscreen == R.string.open_source_licenses) {
+                    OpenSourceNoticesSection()
+                } else if (subscreen != null && aiInfo != null) {
+                    aiInfo { openedLicenses = true }
                 } else {
                     if (goal != null) {
                         Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.compact)) {
@@ -848,26 +863,26 @@ private fun GoalSheet(
 }
 
 /**
- * `목표` 시트의 머리줄이다. 스크롤해도 남는다. 목록에서는 `닫기`·`목표`·`새 목표`, 하위 화면에서는 뒤로 가기·`AI와 내 정보`다.
- * 목록과 하위 화면을 오가면 누른 버튼이 사라지므로 초점을 제목으로 옮긴다.
+ * `목표` 시트의 머리줄이다. 스크롤해도 남는다. 목록에서는 `닫기`·`목표`·`새 목표`, 하위 화면([subscreen])에서는 뒤로 가기·하위 화면의 제목이다.
+ * 화면을 오가면 누른 버튼이 사라지므로 초점을 제목으로 옮긴다.
  */
 @Composable
-private fun GoalSheetBar(showingInfo: Boolean, enabled: Boolean, back: () -> Unit, close: () -> Unit, startNew: () -> Unit) {
+private fun GoalSheetBar(@StringRes subscreen: Int?, enabled: Boolean, back: () -> Unit, close: () -> Unit, startNew: () -> Unit) {
     val focus = remember { FocusRequester() }
-    var shown by remember { mutableStateOf(showingInfo) }
-    LaunchedEffect(showingInfo) {
-        if (shown != showingInfo) {
+    var shown by remember { mutableStateOf(subscreen) }
+    LaunchedEffect(subscreen) {
+        if (shown != subscreen) {
             withFrameNanos {}
             focus.requestFocus()
         }
-        shown = showingInfo
+        shown = subscreen
     }
     Row(
         Modifier.padding(start = FireflySpacing.screenX, end = FireflySpacing.screenX, bottom = FireflySpacing.compact),
         Arrangement.spacedBy(FireflySpacing.compact),
         Alignment.CenterVertically,
     ) {
-        if (showingInfo) {
+        if (subscreen != null) {
             IconButton(back, Modifier.size(FireflySpacing.touchMin), enabled) {
                 Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back), Modifier.size(scaledIcon(24.sp)))
             }
@@ -875,12 +890,12 @@ private fun GoalSheetBar(showingInfo: Boolean, enabled: Boolean, back: () -> Uni
             EdgeTextButton(R.string.close, enabled, FireflyColors.ink, onClick = close)
         }
         Heading(
-            if (showingInfo) R.string.ai_info_heading else R.string.goal_heading,
+            subscreen ?: R.string.goal_heading,
             MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.Center),
             Modifier.weight(1f).focusRequester(focus).focusable(),
         )
         // 하위 화면에는 오른쪽 버튼이 없다. 제목이 가운데에 오게 왼쪽 버튼만큼 비운다.
-        if (showingInfo) Spacer(Modifier.width(FireflySpacing.touchMin)) else EdgeTextButton(R.string.new_goal, enabled, atEnd = true, onClick = startNew)
+        if (subscreen != null) Spacer(Modifier.width(FireflySpacing.touchMin)) else EdgeTextButton(R.string.new_goal, enabled, atEnd = true, onClick = startNew)
     }
 }
 

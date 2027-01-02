@@ -142,6 +142,7 @@
     <string name="ai_info_consented">목표를 AI에 보내는 데 동의했어요</string>
     <string name="ai_info_not_consented">목표를 AI에 보내는 데 동의하지 않았어요</string>
     <string name="privacy_policy">개인정보 처리방침</string>
+    <string name="open_source_licenses">오픈소스 라이선스</string>
     <string name="ai_consent_agree">동의하고 계속</string>
     <string name="ai_consent_agree_hint">목표와 자료를 Anthropic으로 보내는 데 동의해요.</string>
     <string name="ai_consent_withdraw">AI 전송 동의 철회</string>

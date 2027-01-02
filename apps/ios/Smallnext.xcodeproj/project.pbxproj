@@ -23,6 +23,8 @@
 		7A5BE289278F6095E7EF0BCF /* FirebaseClientConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23FF829BA7D4678913A15AE8 /* FirebaseClientConfiguration.swift */; };
 		7FC526E773F035A32359426D /* CrashReporting.swift in Sources */ = {isa = PBXBuildFile; fileRef = D404FD8D96A7865FE4901A10 /* CrashReporting.swift */; };
 		9C1D4954A3522A542337C631 /* ReleaseAuthValidationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34ACD3C29C635C972AB64317 /* ReleaseAuthValidationTests.swift */; };
+		F1F1F1A10000000000000013 /* OpenSourceNotices.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F1F1A10000000000000014 /* OpenSourceNotices.swift */; };
+		F1F1F1A10000000000000015 /* ThirdPartyNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = F1F1F1A10000000000000016 /* ThirdPartyNotices.txt */; };
 		9F574FC324F4DB4BE41D779F /* AIConsent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9774987195AEB92CCD82890 /* AIConsent.swift */; };
 		A8DEFD6028B1AD5A9F8C75B2 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = 45E3C1CD17348250C2572F8B /* FirebaseCore */; };
 		A9CF16D2206FF500083EBDC6 /* feature-flags.json in Resources */ = {isa = PBXBuildFile; fileRef = 11C1F69DF05E9AE74CF34A04 /* feature-flags.json */; };
@@ -75,6 +77,8 @@
 		7086AD8DC988475B47492A97 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		913B89E90870C631E7623A67 /* SuggestionTimingMarker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionTimingMarker.swift; sourceTree = "<group>"; };
 		A1FB7FB815872124737BBD11 /* UserServerAITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserServerAITests.swift; sourceTree = "<group>"; };
+		F1F1F1A10000000000000014 /* OpenSourceNotices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenSourceNotices.swift; sourceTree = "<group>"; };
+		F1F1F1A10000000000000016 /* ThirdPartyNotices.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = ThirdPartyNotices.txt; sourceTree = "<group>"; };
 		A9774987195AEB92CCD82890 /* AIConsent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIConsent.swift; sourceTree = "<group>"; };
 		AC6969E29D3BEF3575FDFFD0 /* SmallnextTimingUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SmallnextTimingUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BEEFE074524634331CB3B0BC /* UserServerAI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserServerAI.swift; sourceTree = "<group>"; };
@@ -132,6 +136,7 @@
 				F1F1F1A10000000000000008 /* FireflyEffects.swift */,
 				D404FD8D96A7865FE4901A10 /* CrashReporting.swift */,
 				23FF829BA7D4678913A15AE8 /* FirebaseClientConfiguration.swift */,
+				F1F1F1A10000000000000014 /* OpenSourceNotices.swift */,
 				DF3E8B07B08AD16D7D946A22 /* SmallnextApp.swift */,
 				F1F1F1A10000000000000010 /* SuggestionReports.swift */,
 				913B89E90870C631E7623A67 /* SuggestionTimingMarker.swift */,
@@ -201,6 +206,7 @@
 			children = (
 				7086AD8DC988475B47492A97 /* Assets.xcassets */,
 				38A65272F03BBBD905A04A37 /* PrivacyInfo.xcprivacy */,
+				F1F1F1A10000000000000016 /* ThirdPartyNotices.txt */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -331,6 +337,7 @@
 			files = (
 				65D57E858C138C0DBE507029 /* Assets.xcassets in Resources */,
 				3F361D6094CD64283432CC6D /* PrivacyInfo.xcprivacy in Resources */,
+				F1F1F1A10000000000000015 /* ThirdPartyNotices.txt in Resources */,
 				A9CF16D2206FF500083EBDC6 /* feature-flags.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -399,6 +406,7 @@
 				F1F1F1A10000000000000007 /* FireflyEffects.swift in Sources */,
 				7FC526E773F035A32359426D /* CrashReporting.swift in Sources */,
 				7A5BE289278F6095E7EF0BCF /* FirebaseClientConfiguration.swift in Sources */,
+				F1F1F1A10000000000000013 /* OpenSourceNotices.swift in Sources */,
 				30A8576C772C36E2E2FC18A4 /* SmallnextApp.swift in Sources */,
 				F1F1F1A10000000000000009 /* SuggestionReports.swift in Sources */,
 				59FAA074D5AE15B56A5C0A42 /* SuggestionTimingMarker.swift in Sources */,

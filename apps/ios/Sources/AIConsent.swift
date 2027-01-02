@@ -162,6 +162,7 @@ struct PrivacyPolicyLink: View {
 struct AIInfoSection: View {
     let consented: Bool
     let withdraw: () -> Void
+    let openLicenses: () -> Void
     /// 동의 없이도 기기의 목표와 기록을 지울 수 있게 한다.
     let deleteLocalData: () throws -> Void
     /// 서버에 익명 계정이 남아 있을 때만 있다.
@@ -183,6 +184,13 @@ struct AIInfoSection: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityFocused($statusFocused)
             PrivacyPolicyLink()
+            Button(action: openLicenses) {
+                koreanText("오픈소스 라이선스")
+                    .underline()
+                    .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .disabled(deleting)
             if consented {
                 Button(role: .destructive) {
                     withdraw()
