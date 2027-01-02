@@ -13,6 +13,7 @@ import check_ios_release as release
 ROOT = Path(__file__).resolve().parents[1]
 INFO = {
     "CFBundleIdentifier": "dev.smallnext.app", "CFBundleSupportedPlatforms": ["iPhoneOS"],
+    "UIDeviceFamily": [1],
     "CFBundleShortVersionString": "1.0.0", "CFBundleVersion": "1",
     "SmallnextAPIBaseURL": "https://api.example.com", "SmallnextSupabaseURL": "https://project.example.com/",
     "SmallnextSupabasePublishableKey": "sb_publishable_test-key",
@@ -57,6 +58,8 @@ class ReleaseAppTests(unittest.TestCase):
         self.assertEqual(len(self.problems(CFBundleIdentifier="dev.smallnext.app.devicecheck")), 1)
         self.assertEqual(len(self.problems(CFBundleSupportedPlatforms=["iPhoneSimulator"])), 1)
         self.assertEqual(len(self.problems(NSAppTransportSecurity={})), 1)
+        for family in ([1, 2], [2], None):
+            self.assertEqual(len(self.problems(UIDeviceFamily=family)), 1, family)
         off = {"flags": [{"key": "ios_core_flow", "default": False}]}
         self.assertEqual(len(self.problems(flags=off)), len(release.REQUIRED_FLAGS))
 
@@ -94,6 +97,14 @@ class ReleaseAppTests(unittest.TestCase):
         self.assertNotIn("NSAppTransportSecurity", plist)
         self.assertIn("NSAppTransportSecurity",
                       plistlib.loads((ROOT / "apps/ios/Config/Debug.plist").read_bytes()))
+
+    def test_project_and_its_generator_build_for_iphone_only(self):
+        spec = (ROOT / "apps/ios/project.yml").read_text()
+        self.assertEqual(re.findall(r"TARGETED_DEVICE_FAMILY: (.+)", spec), ['"1"'])
+        project = (ROOT / "apps/ios/Smallnext.xcodeproj/project.pbxproj").read_text()
+        app = [block for block in re.findall(r"buildSettings = \{(.*?)\n\t\t\t\};", project, re.S)
+               if "PRODUCT_BUNDLE_IDENTIFIER = dev.smallnext.app;" in block]
+        self.assertEqual([re.findall(r"TARGETED_DEVICE_FAMILY = (.+);", block) for block in app], [["1"], ["1"]])
 
     def test_uses_the_patterns_the_app_uses(self):
         sources = "".join((ROOT / "apps/ios/Sources" / name).read_text() for name in
