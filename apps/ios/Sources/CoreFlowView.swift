@@ -572,18 +572,29 @@ struct CoreFlowView: View {
     private var goalContextToggle: some View {
         Button { goalContextExpanded.toggle() } label: {
             HStack(alignment: .firstTextBaseline, spacing: FireflySpacing.compact) {
-                if !goalContextExpanded { FireflyIcon(name: "plus", color: FireflyColor.firefly) }
-                koreanText("정보 더하기")
                 if goalContextExpanded {
-                    secondaryText("선택")
+                    // 한 줄에 들어가지 않는 큰 글꼴에서는 제목을 가르지 않고 `선택`을 아래에 둔다.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: FireflySpacing.compact) { goalContextTitle }
+                        VStack(alignment: .leading, spacing: 0) { goalContextTitle }
+                    }
                     Spacer(minLength: 0)
                     FireflyIcon(name: "chevron.up")
+                } else {
+                    FireflyIcon(name: "plus", color: FireflyColor.firefly)
+                    koreanText("정보 더하기")
                 }
             }
         }
         .buttonStyle(.fireflyQuiet)
         .accessibilityLabel("정보 더하기")
         .accessibilityValue(goalContextExpanded ? "선택, 펼쳐짐" : "선택, 접힘")
+    }
+
+    @ViewBuilder
+    private var goalContextTitle: some View {
+        koreanText("정보 더하기")
+        secondaryText("선택")
     }
 
     private var goalContextFields: some View {
@@ -1134,7 +1145,8 @@ struct CoreFlowView: View {
             if storageFailed { storageFailureText }
             if consent.declined { declinedText }
             // 상태와 `취소`, 힌트가 함께 쓰는 한 줄이다.
-            Group {
+            // `Group`은 내용이 비면 높이를 잡지 않는다. 비어 있을 때도 자리를 지키도록 `ZStack`에 둔다.
+            ZStack(alignment: .leading) {
                 if smallerHintShown { smallerHint } else { smallerLine(smaller) }
             }
             .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
