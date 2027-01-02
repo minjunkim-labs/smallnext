@@ -39,7 +39,8 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           scope="$RUNNER_TEMP/scope.txt"
-          # Like project-checks.yml, a PR runs the base branch's scope script. No readable script means every language.
+          # Like project-checks.yml, a PR runs the base branch's scope script. No readable script selects every project, so
+          # the PR then analyzes Rust and Kotlin too.
           if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
              git show "$BASE_SHA:scripts/ci_scope.py" > "$RUNNER_TEMP/trusted-ci-scope.py"; then
             GITHUB_OUTPUT="$scope" python3 "$RUNNER_TEMP/trusted-ci-scope.py"

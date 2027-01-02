@@ -13,7 +13,7 @@ Repository hygiene의 정책·권한 회귀 테스트와 actionlint는 계속 �
 이 규칙은 `scripts/ci_scope.py`의 `SCOPED_FILES`와 경로 접두어에만 적용합니다. 파일을 더할 때는 그 파일을 읽는 job을 먼저 확인합니다.
 목록에 없는 새 스크립트·워크플로와 공통 CI 선택기·Makefile 변경은 모든 프로젝트를 검사합니다.
 `codeql.yml`도 모든 프로젝트를 선택합니다. CodeQL이 같은 선택기로 언어를 고르므로, 좁히면 CodeQL 변경을 그 PR에서 검사하지 못합니다.
-CodeQL의 Swift 분석은 PR에서 실행하지 않습니다. `codeql.yml`의 Swift 부분을 바꾼 PR은 병합 뒤 main push 분석으로 확인합니다.
+Swift는 PR에서 분석하지 않습니다([저장소 설정](REPOSITORY_SETUP.md)). `codeql.yml`의 Swift 부분을 바꾼 PR을 병합 전에 확인하려면 그 브랜치에서 CodeQL workflow를 수동 실행합니다.
 프로젝트 사이에서 파일을 옮기면 이동 전·후 프로젝트를 모두 검사합니다.
 
 ## 병렬 실행
