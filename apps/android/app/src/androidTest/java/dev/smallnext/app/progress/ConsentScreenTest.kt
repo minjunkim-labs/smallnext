@@ -559,6 +559,26 @@ class ConsentScreenTest {
         compose.onNodeWithText(first.task).assertExists()
     }
 
+    // `오픈소스 라이선스`는 `AI와 내 정보`의 하위 화면이다. 고지 원문이 앱 안에 있고, 뒤로 가면 한 화면씩 돌아온다.
+    @Test
+    fun openSourceLicensesShowTheNoticesAndGoBackToAIInfo() {
+        show(flowWithGoal())
+        waitForText(first.task)
+        openAIInfo()
+        compose.onNodeWithText("오픈소스 라이선스").performScrollTo().assertHeightIsAtLeast(48.dp)
+        click("오픈소스 라이선스")
+        waitForText("supabase-kt")
+        waitUntilFocused("오픈소스 라이선스")
+        assertHeading("Apache License 2.0")
+        compose.onNodeWithText("Copyright (c) 2025 Jan Tennert").assertExists()
+        pressBack()
+        waitForText(notConsented)
+        waitUntilFocused("AI와 내 정보")
+        compose.onNodeWithText("supabase-kt").assertDoesNotExist()
+        pressBack()
+        waitForText("새 목표")
+    }
+
     // 뒤로는 누르는 영역이 48dp이고, 보이는 선의 왼쪽 끝이 본문 왼쪽 끝에 닿는다. 그림 24칸 가운데 왼쪽 8칸은 비어 있다.
     @Test
     fun backLineTouchesTheContentEdge() {

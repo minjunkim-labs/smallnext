@@ -1,5 +1,6 @@
 import XCTest
 import SmallnextCore
+@testable import Smallnext
 
 // The registry ships in the app bundle, so this check stays in the app-hosted tests.
 final class FeatureFlagsBundleTests: XCTestCase {
@@ -13,5 +14,13 @@ final class FeatureFlagsBundleTests: XCTestCase {
     func testBundleResolvesToKorean() {
         XCTAssertEqual(Bundle.main.developmentLocalization, "ko")
         XCTAssertEqual(Bundle.main.preferredLocalizations.first, "ko")
+    }
+
+    /// 배포한 앱 안에 오픈소스 고지가 들어 있어야 한다. 파일이 빠지면 화면이 비어도 앱은 멈추지 않는다.
+    func testBundleCarriesTheOpenSourceNotices() {
+        let blocks = OpenSourceNotices.blocks()
+        XCTAssertTrue(blocks.contains(.init(text: "GRDB.swift", isHeading: true)))
+        XCTAssertTrue(blocks.contains(.init(text: "Copyright (C) 2015-2025 Gwendal Roué", isHeading: false)))
+        XCTAssertEqual(blocks.last { $0.isHeading }?.text, "Apache License 2.0")
     }
 }

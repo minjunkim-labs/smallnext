@@ -101,7 +101,7 @@ class CrashReportScreenTest {
                 CompositionLocalProvider(LocalCrashReports provides reports) {
                     AIInfoSection(
                         granted = false, hasLocalData = false, privacyPolicyUrl = null, uriHandler = LocalUriHandler.current,
-                        withdraw = {}, deleteLocalData = {}, model = model,
+                        withdraw = {}, openLicenses = {}, deleteLocalData = {}, model = model,
                     )
                 }
             }
@@ -128,7 +128,7 @@ class CrashReportScreenTest {
                 CompositionLocalProvider(LocalCrashReports provides reports) {
                     AIInfoSection(
                         granted = true, hasLocalData = true, privacyPolicyUrl = null, uriHandler = LocalUriHandler.current,
-                        withdraw = {}, deleteLocalData = {}, model = model,
+                        withdraw = {}, openLicenses = {}, deleteLocalData = {}, model = model,
                     )
                 }
             }
@@ -146,7 +146,7 @@ class CrashReportScreenTest {
             SmallnextTheme {
                 AIInfoSection(
                     granted = false, hasLocalData = false, privacyPolicyUrl = null, uriHandler = LocalUriHandler.current,
-                    withdraw = {}, deleteLocalData = {}, model = model,
+                    withdraw = {}, openLicenses = {}, deleteLocalData = {}, model = model,
                 )
             }
         }

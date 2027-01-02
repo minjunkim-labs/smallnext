@@ -165,20 +165,24 @@ struct AIConsentSheet: View {
 struct PrivacyPolicyLink: View {
     var body: some View {
         if let url = AIConsent.privacyPolicyURL() {
-            Link(destination: url) {
-                koreanText("개인정보 처리방침")
-                    .underline()
-                    .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
+            Link(destination: url) { linkLabel("개인정보 처리방침") }
         }
     }
+}
+
+@MainActor
+private func linkLabel(_ title: String) -> some View {
+    koreanText(title)
+        .underline()
+        .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
+        .contentShape(Rectangle())
 }
 
 /// `목표` 시트에서 여는 `AI와 내 정보` 화면의 내용이다. 제목은 화면이 보인다. 동의 여부와 관계없이 기록과 익명 계정을 지울 수 있다.
 struct AIInfoSection: View {
     let consented: Bool
     let withdraw: () -> Void
+    let openLicenses: () -> Void
     /// 동의 없이도 기기의 목표와 기록을 지울 수 있게 한다.
     let deleteLocalData: () throws -> Void
     /// 서버에 익명 계정이 남아 있을 때만 있다.
@@ -201,6 +205,8 @@ struct AIInfoSection: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityFocused($statusFocused)
             PrivacyPolicyLink()
+            Button(action: openLicenses) { linkLabel("오픈소스 라이선스") }
+                .disabled(deleting)
             if consented {
                 Button {
                     withdraw()
