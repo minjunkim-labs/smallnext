@@ -69,6 +69,7 @@ final class FeatureFlagsTests: XCTestCase {
             XCTFail("첫 후보는 행동이어야 한다")
             return
         }
+        XCTAssertEqual(action.doneWhen, "파일이 화면에 보여요")
         XCTAssertFalse(action.marksGoalComplete)
         XCTAssertGreaterThanOrEqual(action.estimatedMinutes, 2)
         XCTAssertLessThanOrEqual(action.estimatedMinutes, 15)

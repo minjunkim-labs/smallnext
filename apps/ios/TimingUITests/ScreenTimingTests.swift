@@ -1,4 +1,5 @@
 import Network
+import UIKit
 import XCTest
 import CryptoKit
 
@@ -250,7 +251,7 @@ final class ScreenTimingTests: XCTestCase {
         observe(app, button: "더 작게", kind: "smaller", outcome: "action")
         observe(app, button: "더 작게", kind: "smaller", outcome: "question")
         observe(app, button: "완료", kind: "next_action", outcome: "failed")
-        XCTAssertTrue(app.staticTexts["행동을 준비하지 못했어요"].exists)
+        XCTAssertTrue(app.staticTexts["알맞은 행동을 찾지 못했어요"].exists)
         // `다시 시도` 버튼이 말하는 것을 본문으로 되풀이하지 않는다.
         XCTAssertFalse(app.staticTexts["다시 시도해 주세요."].exists)
     }
@@ -604,10 +605,10 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[goal].exists)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", goal + ",")).count, 0)
         let resume = scrollTo(app, app.buttons["다시 시작: \(first)"])
-        XCTAssertTrue(app.staticTexts["끝나면 ‘\(goal)’ 목표를 마쳤다고 확인한다."].exists)
+        XCTAssertTrue(app.staticTexts["끝나면 ‘\(goal)’ 목표를 다 마쳤어요"].exists)
         XCTAssertTrue(app.staticTexts["나중에 할 행동"].exists)
         XCTAssertFalse(app.staticTexts["다시 시작하면 하던 행동은 나중에 할 행동으로 옮겨요."].exists)
-        XCTAssertTrue(app.staticTexts["끝나면 자료가 화면에 열린다"].exists)
+        XCTAssertTrue(app.staticTexts["끝나면 자료가 화면에 보여요"].exists)
         assertTouchTarget(resume, "다시 시작")
         for label in ["문구 수정", "목표 중단", "목표 삭제"] { assertTouchTarget(scrollTo(app, app.buttons[label]), label) }
         assertTouchTarget(app.buttons["닫기"], "닫기")
@@ -688,7 +689,7 @@ final class ScreenTimingTests: XCTestCase {
         app.buttons["첫 행동 받기"].tap()
         XCTAssertTrue(agree.waitForExistence(timeout: 10))
         agree.tap()
-        XCTAssertTrue(app.staticTexts["지금은 행동 제안을 받을 수 없어요"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["지금은 행동을 받을 수 없어요"].waitForExistence(timeout: 10))
         XCTAssertFalse(title.exists)
 
         openGoalSheet(app)
@@ -727,7 +728,7 @@ final class ScreenTimingTests: XCTestCase {
                 app.buttons["첫 행동 받기"].tap()
                 XCTAssertTrue(app.buttons["동의하고 첫 행동 받기"].waitForExistence(timeout: 10))
                 app.buttons["동의하고 첫 행동 받기"].tap()
-                XCTAssertTrue(app.staticTexts["지금은 행동 제안을 받을 수 없어요"].waitForExistence(timeout: 10))
+                XCTAssertTrue(app.staticTexts["지금은 행동을 받을 수 없어요"].waitForExistence(timeout: 10))
             }
             openGoalSheet(app)
             openAIInfo(app)
@@ -756,7 +757,7 @@ final class ScreenTimingTests: XCTestCase {
         app.terminate()
     }
 
-    /// 시작 경로: 목표 입력의 `첫 행동 받기` → 완료 조건 확인 → 대기 제목 `다음 행동을 찾고 있어요`.
+    /// 시작 경로: 목표 입력의 `첫 행동 받기` → 완료 조건 확인 → 대기 제목 `첫 행동을 찾고 있어요`.
     /// 취소·연결 문제에서는 대기 제목 대신 원인이 제목이고 `다시 시도`가 있다. 버튼이 말하는 것을 본문으로 되풀이하지 않는다.
     func testStartPathTitlesWaitingAndErrors() {
         continueAfterFailure = false
@@ -779,13 +780,16 @@ final class ScreenTimingTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["이대로 시작"].waitForExistence(timeout: 10))
         app.buttons["이대로 시작"].tap()
-        let waiting = "다음 행동을 찾고 있어요"
+        let waiting = "첫 행동을 찾고 있어요"
         XCTAssertTrue(app.staticTexts[waiting].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["첫 행동을 준비하고 있어요."].exists)
+        XCTAssertTrue(app.staticTexts["30초쯤 걸릴 수 있어요"].exists)
+        XCTAssertFalse(app.staticTexts["다음 행동을 찾고 있어요"].exists)
+        // 시스템 진행 표시는 모션 줄이기에서만 보인다. 평소에는 헤매는 반딧불이가 대신한다.
+        XCTAssertEqual(app.activityIndicators.firstMatch.exists, UIAccessibility.isReduceMotionEnabled)
         assertTouchTarget(app.buttons["취소"], "취소")
         XCTAssertNotNil(attach(app, name: "start-waiting"))
         app.buttons["취소"].tap()
-        let cancelled = "행동 제안을 취소했어요"
+        let cancelled = "행동 찾기를 취소했어요"
         XCTAssertTrue(app.staticTexts[cancelled].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["원할 때 다시 시도할 수 있어요."].exists)
         XCTAssertFalse(app.staticTexts[waiting].exists)
@@ -839,8 +843,8 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["보류 중"].exists)
         XCTAssertFalse(app.staticTexts["하나 끝났어요."].exists)
         XCTAssertFalse(app.buttons["완료"].exists)
-        XCTAssertTrue(app.staticTexts["끝나면 자료가 화면에 열린다"].exists)
-        XCTAssertTrue(app.staticTexts["끝나면 생각 한 줄이 남는다"].exists)
+        XCTAssertTrue(app.staticTexts["끝나면 자료가 화면에 보여요"].exists)
+        XCTAssertTrue(app.staticTexts["끝나면 생각 한 줄이 남아요"].exists)
         assertTouchTarget(scrollTo(app, app.buttons["다른 행동 찾기"]), "다른 행동 찾기")
         for task in [first, replacement] { assertTouchTarget(scrollTo(app, app.buttons["다시 시작: \(task)"]), "다시 시작") }
         XCTAssertNotNil(attach(app, name: "state-on-hold"))
@@ -865,7 +869,7 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertNotNil(attach(app, name: "state-stopped-goal"))
     }
 
-    /// 사용 한도(HTTP 429)는 바로 다시 해도 풀리지 않는다. 제목은 원인, 본문은 다시 채워지는 때이고 `다시 시도해 주세요.`를 붙이지 않으며 버튼은 `행동 제안 받기`다.
+    /// 사용 한도(HTTP 429)는 바로 다시 해도 풀리지 않는다. 제목은 원인, 본문은 다시 채워지는 때이고 `다시 시도해 주세요.`를 붙이지 않으며 버튼은 `행동 받기`다.
     func testBudgetLimitTellsWhenItRefillsWithoutRetryWording() throws {
         continueAfterFailure = false
         let server = try StatusServer(status: 429)
@@ -883,7 +887,7 @@ final class ScreenTimingTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["이대로 시작"].waitForExistence(timeout: 10))
         app.buttons["이대로 시작"].tap()
-        let notice = "행동 제안 사용 한도에 도달했어요"
+        let notice = "사용 한도를 다 썼어요"
         XCTAssertTrue(app.staticTexts[notice].waitForExistence(timeout: 20))
         // 원인은 제목, 다시 채워지는 때는 제목 아래의 따로 된 본문이다.
         let refill = app.staticTexts["한도가 다시 채워지면 이어서 받을 수 있어요."]
@@ -891,24 +895,33 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(refill.frame.minY, app.staticTexts[notice].frame.maxY)
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "다시 시도해 주세요")).firstMatch.exists)
         XCTAssertFalse(app.buttons["다시 시도"].exists)
-        assertTouchTarget(app.buttons["행동 제안 받기"], "행동 제안 받기")
+        assertTouchTarget(app.buttons["행동 받기"], "행동 받기")
         XCTAssertNotNil(attach(app, name: "start-budget-limit"))
         // 누를 때만 다시 요청한다. 한도가 그대로면 같은 안내가 다시 나온다.
-        app.buttons["행동 제안 받기"].tap()
+        app.buttons["행동 받기"].tap()
         XCTAssertTrue(app.staticTexts[notice].waitForExistence(timeout: 20))
         XCTAssertGreaterThanOrEqual(server.requests, 2)
     }
 
-    /// 실행 화면: 머리줄 `목표`·`N개 완료`, `약 N분`·`끝나면`, 막대 `완료`·`더 작게`·`나중에`, 글 아래 `되돌리기`, `설명·메모` 시트.
+    /// 실행 화면: 머리줄의 목표 문구(스크린리더 이름은 `목표`)와 `N개 완료`, 빈 병 아래 한 줄, `약 N분`·`끝나면`, 막대 `완료`·`더 작게`·`나중에`, 글 아래 `되돌리기`, `설명·메모` 시트.
     func testLocalCoreFlowActionScreenCompletesSplitsUndoesDefersAndOpensNotes() {
         continueAfterFailure = false
         let app = localApp()
         let first = "목표와 관련된 첫 자료 하나 열기"
         let next = "연 자료에서 지금 할 한 가지를 고르기"
-        startLocalGoal(app, goal: "실행 화면 확인 \(UUID().uuidString)", firstAction: first)
+        let goal = "실행 화면 확인 \(UUID().uuidString)"
+        startLocalGoal(app, goal: goal, firstAction: first)
+        XCTAssertEqual(app.buttons["목표"].value as? String, goal)
+        // 목표 문구가 길어도 완료 수와 겹치거나 화면 밖으로 밀지 않는다.
+        let count = app.staticTexts["완료한 행동 0개"]
+        XCTAssertLessThanOrEqual(app.buttons["목표"].frame.maxX, count.frame.minX)
+        XCTAssertLessThanOrEqual(count.frame.maxX, app.windows.firstMatch.frame.maxX)
+        let emptyJar = app.staticTexts["끝낸 행동이 반딧불이로 모여요"]
+        XCTAssertTrue(emptyJar.waitForExistence(timeout: 10))
+        XCTAssertLessThanOrEqual(emptyJar.frame.maxY, app.staticTexts[first].frame.minY)
         XCTAssertTrue(app.staticTexts["완료한 행동 0개"].exists)
         XCTAssertTrue(app.staticTexts["약 3분"].exists)
-        XCTAssertTrue(app.staticTexts["끝나면 자료가 화면에 열린다"].exists)
+        XCTAssertTrue(app.staticTexts["끝나면 자료가 화면에 보여요"].exists)
         XCTAssertFalse(app.buttons["더 보기"].exists)
         XCTAssertFalse(app.staticTexts["지금 할 행동"].exists)
         XCTAssertNotNil(attach(app, name: "action-empty-jar"))
@@ -925,6 +938,7 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["하나 끝났어요."].exists)
         XCTAssertTrue(app.buttons["완료"].isEnabled)
         XCTAssertTrue(app.staticTexts["완료한 행동 1개"].waitForExistence(timeout: 10))
+        XCTAssertFalse(emptyJar.exists)
         XCTAssertNotNil(attach(app, name: "action-one-done"))
         app.buttons["더 작게"].tap()
         XCTAssertTrue(app.staticTexts["첫 부분만: \(next)"].waitForExistence(timeout: 10))
@@ -959,6 +973,7 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertTrue(action.isHittable)
         XCTAssertGreaterThanOrEqual(action.frame.minY, app.buttons["목표"].frame.maxY)
         XCTAssertLessThan(action.frame.minY, app.windows.firstMatch.frame.maxY)
+        XCTAssertFalse(app.staticTexts["끝낸 행동이 반딧불이로 모여요"].exists)
         XCTAssertNotNil(attach(app, name: "action-largest-text"))
         // 병이 숨은 채 완료하면 연출 중에도 병을 다시 보이지 않는다. `하나 끝났어요.`는 바로 행동 글 자리에 나온다.
         let actionTop = action.frame.minY

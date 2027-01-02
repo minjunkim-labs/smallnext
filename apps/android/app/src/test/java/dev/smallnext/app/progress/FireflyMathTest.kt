@@ -32,16 +32,20 @@ class FireflyMathTest {
         check(184f, 184f, jarSize(width = 720f, space = 200f, unit = 2f))
     }
 
-    // 낮은 병에서도 어깨가 끝나는 곳은 가장 높은 반딧불이보다 위이고, 둥근 바닥이 시작하는 곳보다 위다.
+    // 가장 낮은 병(72)에서도 뚜껑, 목, 어깨, 둥근 바닥이 위에서 아래로 이어지고 윤곽이 뒤집히지 않는다.
+    // 반딧불이는 몸통 안에 있다. 흔들림(6)이 몸통 위 여백(4)보다 커서 어깨 끝으로 2까지 올라간다.
     @Test
-    fun shortJarShouldersStayAboveTheFireflies() {
-        for ((width, height) in listOf(150f to 70f, 150f to 120f, 150f to 188f, 72f to 70f, 92f to 90f)) {
-            val jar = Rect(0f, 2f, width, 2f + height)
-            val shoulder = jar.top + jarNeck(jar, 1f) * 2.6f
-            assertTrue("$width×$height", shoulder <= jar.bottom - 18f)
+    fun shortJarKeepsItsOutlineInOrderAndTheFirefliesInsideTheBody() {
+        for ((width, height) in listOf(150f to 190f, 150f to 120f, 150f to 72f, 90f to 190f, 72f to 72f, 92f to 92f)) {
+            val jar = Rect(0f, 0f, width, height)
+            val neck = jarNeckBottom(jar, 1f)
+            val shoulder = jarBodyTop(jar, 1f)
+            val corner = jarCorner(jar)
+            assertTrue("$width×$height", jar.top + height * .095f < neck && neck < shoulder)
+            assertTrue("$width×$height", shoulder < jar.bottom - corner && corner * 2 < width)
             for (k in 0 until FireflyMotion.JAR_CAP) for (seconds in listOf(0.0, 1.2, 6.9, 12.0, 30.0)) {
                 val at = FireflyMath.roam(jar, k, seconds, amount = 1.0, unit = 1f)
-                assertTrue("$width×$height $k: $at", at.y >= shoulder - .01f && at.x in jar.left..jar.right && at.y <= jar.bottom)
+                assertTrue("$width×$height $k: $at", at.y >= shoulder - 2.01f && at.x in jar.left + 10.99f..jar.right - 10.99f && at.y <= jar.bottom - 11.99f)
             }
         }
     }
@@ -51,7 +55,7 @@ class FireflyMathTest {
         val jar = Rect(0f, 0f, 150f, 190f)
         for (k in 0 until FireflyMotion.JAR_CAP) {
             val at = FireflyMath.roam(jar, k, seconds = 0.0, amount = 0.0, unit = 1f)
-            assertTrue("$k: $at", at.x in jar.left..jar.right && at.y in jar.top + jar.height * .36f..jar.bottom)
+            assertTrue("$k: $at", at.x in jar.left..jar.right && at.y in jarBodyTop(jar, 1f) + 4f..jar.bottom - 18f)
         }
     }
 

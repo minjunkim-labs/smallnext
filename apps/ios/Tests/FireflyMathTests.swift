@@ -11,10 +11,10 @@ final class FireflyMathTests: XCTestCase {
         XCTAssertEqual(FireflyMath.rnd(2, 3, 1), 0.1631054375320673, accuracy: 1e-12)
     }
 
-    func testMovingFirefliesStayInsideShortJarShoulders() {
-        for (width, height) in [(150.0, 70.0), (150, 78), (150, 120), (150, 188), (72, 70), (92, 90)] {
-            let jar = CGRect(x: 0, y: 2, width: width, height: height)
-            let outline = FireflyMath.jarPath(jar)
+    func testMovingFirefliesStayInsideTheJarOutline() {
+        for (width, height) in [(150.0, 72.0), (150, 120), (150, 190), (90, 190), (72, 72), (92, 92)] {
+            let jar = CGRect(x: 0, y: 0, width: width, height: height)
+            let outline = JarShape(jar).body
             for k in 0..<FireflyMotion.jarCap {
                 for seconds in [0.0, 1.2, 6.9, 12.0, 30.0] {
                     let point = FireflyMath.roam(jar: jar, k: k, seconds: seconds, amount: FireflyMotion.roamAmount)
@@ -32,29 +32,85 @@ final class FireflyMathTests: XCTestCase {
         XCTAssertEqual(JarAboveLayout.jarSize(width: 360, space: -20), .zero)
     }
 
+    /// 가장 작은 병에서도 뚜껑, 목, 어깨, 옆면, 바닥이 위에서 아래로 이어지고 상자를 벗어나지 않는다.
+    func testJarShapeKeepsItsOrderInTheSmallestJar() {
+        for (width, height) in [(72.0, 72.0), (90, 190), (150, 190)] {
+            let box = CGRect(x: 10, y: 20, width: width, height: height)
+            let shape = JarShape(box)
+            XCTAssertEqual(shape.lid.minY, box.minY)
+            XCTAssertLessThan(shape.lid.maxY, shape.top)
+            XCTAssertLessThan(shape.top, shape.shoulderTop)
+            XCTAssertLessThan(shape.shoulderTop, shape.bodyTop)
+            XCTAssertLessThan(shape.bodyTop, box.maxY - min(box.width * 0.20, box.height * 0.17))
+            XCTAssertTrue(box.insetBy(dx: -0.01, dy: -0.01).contains(shape.body.boundingRect), "\(width)×\(height)")
+        }
+    }
+
+    /// 빈 병 아래 한 줄은 글 묶음의 첫 줄이라 병을 그만큼 올린다. 병이 숨으면 높이를 차지하지 않는다.
+    func testCaptionSitsBetweenTheJarAndTheText() throws {
+        let plain = JarAboveLayout.plan(width: 340, available: 600, rest: 200, extra: .caption, extraHeight: nil)
+        let captioned = JarAboveLayout.plan(width: 340, available: 600, rest: 200, extra: .caption, extraHeight: 18)
+        let jar = try XCTUnwrap(captioned.jar), caption = try XCTUnwrap(captioned.extra)
+        XCTAssertEqual(jar.maxY, try XCTUnwrap(plain.jar).maxY - 18 - FireflySpacing.command)
+        XCTAssertEqual(caption.minY, jar.maxY + FireflySpacing.content)
+        XCTAssertEqual(captioned.rest.minY, caption.maxY + FireflySpacing.command)
+        XCTAssertEqual(captioned.rest, plain.rest)
+
+        let hidden = JarAboveLayout.plan(width: 340, available: 250, rest: 200, extra: .caption, extraHeight: 18)
+        XCTAssertNil(hidden.jar)
+        XCTAssertEqual(hidden.rest, CGRect(x: 0, y: 0, width: 340, height: 200))
+    }
+
+    /// 헤매는 반딧불이는 병과 글의 자리를 바꾸지 않고 병 위에 뜬다. 병이 숨으면 글 위에 가로 전체로 놓인다.
+    func testWaitingFireflyFloatsAboveTheJarOrTheText() throws {
+        let plain = JarAboveLayout.plan(width: 340, available: 600, rest: 170, extra: .wanderer, extraHeight: nil)
+        let waiting = JarAboveLayout.plan(width: 340, available: 600, rest: 170, extra: .wanderer, extraHeight: 96)
+        XCTAssertEqual(waiting.jar, plain.jar)
+        XCTAssertEqual(waiting.rest, plain.rest)
+        let jar = try XCTUnwrap(waiting.jar)
+        XCTAssertEqual(waiting.extra, CGRect(x: 50, y: jar.minY - 8 - 96, width: 240, height: 96))
+
+        let hidden = JarAboveLayout.plan(width: 340, available: 200, rest: 170, extra: .wanderer, extraHeight: 96)
+        XCTAssertNil(hidden.jar)
+        XCTAssertEqual(hidden.extra, CGRect(x: 0, y: 0, width: 340, height: 96))
+        XCTAssertEqual(hidden.rest.minY, 96 + FireflySpacing.content)
+    }
+
+    func testEmptyJarHintShowsOnlyBeforeTheFirstCompletion() {
+        XCTAssertTrue(EmptyJarHint.shows(completed: 0, largeText: false))
+        XCTAssertFalse(EmptyJarHint.shows(completed: 1, largeText: false))
+        XCTAssertFalse(EmptyJarHint.shows(completed: 0, largeText: true))
+    }
+
+    func testWaitingTitlesNameWhatIsBeingLookedFor() {
+        XCTAssertEqual(SuggestionStage.goal.waitingTitle, "목표를 정리하고 있어요")
+        XCTAssertEqual(SuggestionStage.firstAction.waitingTitle, "첫 행동을 찾고 있어요")
+        XCTAssertEqual(SuggestionStage.nextAction.waitingTitle, "다음 행동을 찾고 있어요")
+    }
+
     func testStillFirefliesStayInsideTheJarBody() {
         let jar = CGRect(x: 0, y: 0, width: 150, height: 190)
         for k in 0..<FireflyMotion.jarCap {
             let at = FireflyMath.roam(jar: jar, k: k, seconds: 0, amount: 0)
-            XCTAssertTrue((jar.minX...jar.maxX).contains(at.x) && (jar.minY + jar.height * 0.36...jar.maxY).contains(at.y), "\(k): \(at)")
+            XCTAssertTrue((jar.minX...jar.maxX).contains(at.x) && (JarShape(jar).bodyTop...jar.maxY).contains(at.y), "\(k): \(at)")
         }
     }
 
-    /// 옆면, 바닥, 뚜껑 선은 병 상자의 가장자리를 지난다. 바깥쪽 절반이 잘리면 이 선들만 얇게 보인다.
+    /// 옆면과 바닥 선은 병 상자의 가장자리를 지난다. 바깥쪽 절반이 잘리면 이 선들만 얇게 보인다. 뚜껑은 상자의 맨 위에서 시작한다.
     @MainActor
     func testJarOutlineKeepsItsFullWidthAtTheEdges() throws {
         let jar = CGSize(width: 120, height: 160)
         let alpha = try drawnAlpha(completed: 0, jar: jar)
-        // 선의 불투명도는 50%이고 병 안의 빛은 12% 이하다. 선 두께 1.5는 4배에서 6픽셀이다.
+        // 선의 불투명도는 62%이고 유리와 빛을 겹쳐도 약 30%다. 선 두께 2는 4배에서 8픽셀이다.
         func line(_ near: Int, _ pixel: (Int) -> Int) -> Int {
             ((near - 3) * Self.scale..<(near + 3) * Self.scale).filter { alpha[pixel($0)] > 90 }.count
         }
         let left = (Self.side - Int(jar.width)) / 2, top = (Self.side - Int(jar.height)) / 2
         let pixels = Self.side * Self.scale, middle = pixels / 2
-        XCTAssertGreaterThanOrEqual(line(left) { middle * pixels + $0 }, 5, "왼쪽")
-        XCTAssertGreaterThanOrEqual(line(left + Int(jar.width)) { middle * pixels + $0 }, 5, "오른쪽")
-        XCTAssertGreaterThanOrEqual(line(top) { $0 * pixels + middle }, 5, "뚜껑")
-        XCTAssertGreaterThanOrEqual(line(top + Int(jar.height)) { $0 * pixels + middle }, 5, "바닥")
+        XCTAssertGreaterThanOrEqual(line(left) { middle * pixels + $0 }, 7, "왼쪽")
+        XCTAssertGreaterThanOrEqual(line(left + Int(jar.width)) { middle * pixels + $0 }, 7, "오른쪽")
+        XCTAssertGreaterThanOrEqual(line(top) { $0 * pixels + middle }, 11, "뚜껑")
+        XCTAssertGreaterThanOrEqual(line(top + Int(jar.height)) { $0 * pixels + middle }, 7, "바닥")
     }
 
     /// 자리가 모자라면 `JarAboveLayout`이 병에 크기 0을 준다.
@@ -225,7 +281,7 @@ final class FireflyMathTests: XCTestCase {
         XCTAssertEqual(KoreanWords.joined("AI에 3분 정리"), "AI\u{2060}에 3\u{2060}분 정\u{2060}리")
         XCTAssertEqual(KoreanWords.joined("https://example.com"), "https://example.com")
         XCTAssertEqual(KoreanWords.joined("‘할 일’을 (AI)로 써요"), "‘할 일’\u{2060}을 (AI)\u{2060}로 써\u{2060}요")
-        let text = "‘이력서 정리하기’를 마쳤다고 확인한다."
+        let text = "‘이력서 정리하기’를 다 마쳤어요"
         XCTAssertEqual(KoreanWords.joined(text).replacingOccurrences(of: "\u{2060}", with: ""), text)
     }
 

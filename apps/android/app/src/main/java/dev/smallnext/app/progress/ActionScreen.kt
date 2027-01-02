@@ -26,7 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -84,6 +83,10 @@ internal const val NOTES_HANDLE = "notesHandle"
 /** 병이 보이는 가장 작은 높이다. 공간이 이보다 작으면 병을 숨긴다(DESIGN 큰 글꼴). */
 private val JAR_MIN_HEIGHT = 72.dp
 
+/** 헤매는 반딧불이가 움직이는 자리의 크기다. 병이 숨으면 너비는 가로 전체다. */
+private val WANDERER_WIDTH = 240.dp
+internal val WANDERER_HEIGHT = 96.dp
+
 /**
  * 실행 화면이다. 위에서 아래로 병 자리, 행동 글, `약 N분`·`끝나면`·`원래`, `되돌리기`와 `설명·메모`가 온다.
  * 막대가 본문에 있으면 [dismissHint]가 있는 동안 한 번만 보이는 `더 작게` 힌트가 명령 위에 온다.
@@ -127,7 +130,15 @@ internal fun ActionContent(
     LaunchedEffect(card.id) {
         if (draftText != card.draft) lastSave[0] = saveDraft(draftText, card.id)
     }
-    JarAbove(availableHeight, jar = { FireflyJar(completed, reduceMotion, anchors.jarMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }) }) {
+    // 완료를 누르면 사라지는 이 화면의 완료 수도 늘어난다. 그때 안내가 먼저 빠져 병이 움직이지 않게 처음 값으로 정한다.
+    val startedEmpty = remember(card.id) { completed == 0 }
+    JarAbove(
+        availableHeight,
+        jar = { FireflyJar(completed, reduceMotion, anchors.jarMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }) },
+        // 완료한 행동이 없을 때만 빈 병이 무엇인지 알린다. 큰 글꼴에서는 행동 글의 자리를 먼저 둔다.
+        hint = if (startedEmpty && !isLargeText()) ({ EmptyJarHint() }) else null,
+        onHintHeight = { anchors.hintHeights[card.id] = it },
+    ) {
         Column(Modifier.onSizeChanged { anchors.contentHeights[card.id] = it.height }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val quiet = card.origin != null
             Text(
@@ -208,27 +219,79 @@ internal fun ActionContent(
     }
 }
 
+/** 빈 병 아래 한 줄이다. */
+@Composable
+private fun EmptyJarHint() {
+    Text(
+        stringResource(R.string.empty_jar_hint),
+        Modifier.fillMaxWidth(),
+        style = MaterialTheme.typography.bodySmall,
+        color = FireflyColors.inkSecondary,
+        textAlign = TextAlign.Center,
+    )
+}
+
 /**
  * [content] 위에 병을 둔다. 병은 [availableHeight]에서 [content]를 뺀 남는 공간의 가운데 아래쪽에 놓인다.
  * 크기는 [jarSize]가 정하고, 높이가 [JAR_MIN_HEIGHT]보다 작으면 병을 숨긴다.
+ *
+ * [hint]는 병과 [content] 사이의 한 줄이다. 병과 이 줄이 함께 들어가지 않으면 둘 다 숨긴다.
+ * 차지한 높이(아래 간격 포함, 없으면 0)는 [onHintHeight]로 알린다.
+ * [wanderer]는 병 위쪽에 겹치는 장식이라 자리를 차지하지 않는다. 병이 숨으면 [content] 맨 위에 가로 전체로 놓인다.
  */
 @Composable
-internal fun JarAbove(availableHeight: Dp, jar: @Composable (Modifier) -> Unit, content: @Composable () -> Unit) {
-    Layout(content = { Box { jar(Modifier.fillMaxSize()) }; Box { content() } }) { measurables, constraints ->
+internal fun JarAbove(
+    availableHeight: Dp,
+    jar: @Composable (Modifier) -> Unit,
+    hint: (@Composable () -> Unit)? = null,
+    onHintHeight: (Int) -> Unit = {},
+    wanderer: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    Layout(
+        content = {
+            Box { jar(Modifier.fillMaxSize()) }
+            Box { content() }
+            Box { hint?.invoke() }
+            Box { wanderer?.invoke() }
+        },
+    ) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val rest = measurables[1].measure(loose)
         val gap = 16.dp.roundToPx()
-        val space = availableHeight.roundToPx() - rest.height - gap
-        val size = jarSize(constraints.maxWidth.toFloat(), space.toFloat(), density)
+        val spaceAbove = { below: Int -> availableHeight.roundToPx() - below - gap }
+        val jarFor = { below: Int -> jarSize(constraints.maxWidth.toFloat(), spaceAbove(below).toFloat(), density) }
+        val fits = { below: Int -> jarFor(below).height.toInt() >= JAR_MIN_HEIGHT.roundToPx() }
+        // 이 줄이 있으면 그 높이까지 넣고 병이 들어가는지 본다. 함께 들어가지 않으면 병과 이 줄을 모두 숨긴다(iOS `JarAboveLayout.plan`과 같음).
+        val hintSpace = if (hint == null) 0 else measurables[2].minIntrinsicHeight(constraints.maxWidth) + 12.dp.roundToPx()
+        val hinted = hintSpace > 0 && fits(rest.height + hintSpace)
+        // 보이지 않는 줄은 재거나 놓지 않아 접근성 트리에도 없다.
+        val hintPlaceable = if (hinted) measurables[2].measure(loose) else null
+        onHintHeight(if (hinted) hintSpace else 0)
+        val below = rest.height + if (hinted) hintSpace else 0
+        val space = spaceAbove(below)
+        val size = jarFor(below)
         val jarHeight = size.height.toInt()
         val jarWidth = size.width.toInt()
-        val shown = jarHeight >= JAR_MIN_HEIGHT.roundToPx()
+        val shown = fits(rest.height + hintSpace)
         // 숨긴 병도 크기 0으로 놓아 자리 보고가 null로 바뀌게 한다.
         val jarPlaceable = measurables[0].measure(if (shown) Constraints.fixed(jarWidth, jarHeight) else Constraints.fixed(0, 0))
-        val top = if (shown) space + gap else 0
-        layout(constraints.maxWidth, top + rest.height) {
+        val wandererHeight = WANDERER_HEIGHT.roundToPx()
+        val wandererPlaceable = if (wanderer == null) null else measurables[3].measure(
+            Constraints.fixed(if (shown) WANDERER_WIDTH.roundToPx() else constraints.maxWidth, wandererHeight),
+        )
+        val top = when {
+            shown -> space + gap
+            wandererPlaceable != null -> wandererHeight + gap
+            else -> 0
+        }
+        layout(constraints.maxWidth, top + below) {
             jarPlaceable.placeRelative(if (shown) (constraints.maxWidth - jarWidth) / 2 else 0, if (shown) space - jarHeight else 0)
-            rest.placeRelative(0, top)
+            hintPlaceable?.placeRelative(0, top)
+            rest.placeRelative(0, top + below - rest.height)
+            wandererPlaceable?.let {
+                it.placeRelative((constraints.maxWidth - it.width) / 2, if (shown) space - jarHeight - 8.dp.roundToPx() - it.height else 0)
+            }
         }
     }
 }
@@ -411,7 +474,7 @@ private fun SmallerLine(status: SmallerStatus?, cancel: () -> Unit, enabled: Boo
         SmallerStatus.Waiting -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val message = stringResource(R.string.preparing_smaller)
             Row(Modifier.weight(1f).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(24.dp))
+                InlineProgress()
                 Text(message, style = MaterialTheme.typography.bodyMedium)
             }
             TextButton(cancel, Modifier.heightIn(min = FireflySpacing.touchMin), enabled) { Text(stringResource(R.string.cancel), color = FireflyColors.ink) }
@@ -476,6 +539,8 @@ internal fun CompletionStage(completion: Completion, arrived: Boolean, available
     }
     if (!completion.jar) return text()
     JarAbove(availableHeight, jar = { FireflyJar(count, reduceMotion, anchors.jarMotion, it.testTag(FIREFLY_JAR).reportBounds { r -> anchors.jar = r }, rise = false, sparkle = sparkle) }) {
-        Box(Modifier.heightIn(min = with(LocalDensity.current) { completion.contentHeight.toDp() })) { text() }
+        with(LocalDensity.current) {
+            Box(Modifier.padding(top = completion.hintHeight.toDp()).heightIn(min = completion.contentHeight.toDp())) { text() }
+        }
     }
 }

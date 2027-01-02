@@ -140,6 +140,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -319,6 +320,7 @@ internal fun CoreFlowScreen(
                 completion = Completion(
                     old.id, anchors.text, shownCompleted, reduced() || anchors.jar == null,
                     jar = anchors.jar != null, contentHeight = if (barReturns) 0 else anchors.contentHeights[old.id] ?: 0,
+                    hintHeight = if (barReturns) 0 else anchors.hintHeights[old.id] ?: 0,
                 )
             } else {
                 if (old != null && new != null && old.id != new.id) {
@@ -474,6 +476,9 @@ internal fun CoreFlowScreen(
     // 나가는 행동 화면이 본문 명령을 그려 병이 숨고, 완료 연출이 병 없이 시작된다.
     val pinned = (screen is ProgressScreen.CurrentAction || shown is ProgressScreen.CurrentAction || completion != null) &&
         !largeText && !asking
+    // 행동을 기다리는 화면은 실행 화면과 같은 병과 바탕을 쓴다. 윤곽 버튼 `취소`는 그러데이션이 어두운 아래쪽에 온다.
+    // 큰 글꼴과 낮은 화면(가로)에서는 병이 숨고 `취소`가 위로 올라오므로 단색 밤을 쓴다(iOS `waitsWithJar`와 같음).
+    val awaitingAction = screen.isWaitingForSuggestion && (screen is ProgressScreen.AwaitingFirstAction || screen is ProgressScreen.AwaitingNextAction)
     val scroll = rememberScrollState()
     val currentCardId = (screen as? ProgressScreen.CurrentAction)?.card?.id
     // 누른 카드의 ID를 넘겨 그사이 바뀐 카드에는 실행하지 않는다.
@@ -496,9 +501,9 @@ internal fun CoreFlowScreen(
     // 모든 기록을 지우면 올라가 목표 입력란을 새로 만든다. 지운 입력이 화면에 남아 다음 명령에서 다시 저장되지 않게 한다.
     var inputGeneration by rememberSaveable { mutableStateOf(0) }
     Scaffold(
-        // 하단 막대가 고정된 실행 화면과 완료 연출에만 밤 그러데이션을 깐다. 나머지는 단색 밤이다(테마 참고).
+        // 하단 막대가 고정된 실행 화면과 완료 연출, 행동을 기다리는 화면에만 밤 그러데이션을 깐다. 나머지는 단색 밤이다(테마 참고).
         // 답 입력란이나 윤곽 버튼이 본문에 있으면 그러데이션 위에서 테두리의 대비가 3:1보다 낮아 이때도 단색 밤이다.
-        Modifier.then(if (pinned) Modifier.background(nightGradient) else Modifier),
+        Modifier.then(if (pinned || (awaitingAction && !largeText && !compactHeight)) Modifier.background(nightGradient) else Modifier),
         containerColor = Color.Transparent,
         bottomBar = {
             if (pinned) {
@@ -537,7 +542,7 @@ internal fun CoreFlowScreen(
             Modifier.fillMaxSize().verticalScroll(scroll).centeredContent().padding(FireflySpacing.screenX),
             Arrangement.spacedBy(FireflySpacing.sectionGap),
         ) {
-            Box(Modifier.onSizeChanged { headerHeight = it.height }) { Header(completed, { showingGoals = true }) }
+            Box(Modifier.onSizeChanged { headerHeight = it.height }) { Header(state.goal?.statement, completed, { showingGoals = true }) }
             // 상태별 화면을 위쪽에 맞춰 교체한다. 이동 없이 투명도 전환만 쓴다.
             CompositionLocalProvider(LocalScreenDrafts provides screenDrafts, LocalConsentGate provides consentGate) {
                 AnimatedContent(
@@ -567,7 +572,7 @@ internal fun CoreFlowScreen(
                             }
                         }
                         is ProgressScreen.PreparingGoal -> PreparingGoalContent(target, state.goal, state.suggestionInput, flow, run, save, reduced())
-                        is ProgressScreen.AwaitingFirstAction -> WaitingStatus(target.problem, reduced(), flow, run)
+                        is ProgressScreen.AwaitingFirstAction -> AwaitingActionContent(R.string.first_action_title, target.problem, completed ?: 0, bodyHeight, reduced(), anchors, flow, run)
                         is ProgressScreen.CurrentAction -> ActionContent(
                             target.card,
                             smallerStatus = target.smaller,
@@ -594,7 +599,7 @@ internal fun CoreFlowScreen(
                             draftInputs = draftInputs,
                             anchors = anchors,
                         ) { completeCard(target.card.id) }
-                        is ProgressScreen.AwaitingNextAction -> WaitingStatus(target.problem, reduced(), flow, run)
+                        is ProgressScreen.AwaitingNextAction -> AwaitingActionContent(R.string.next_action_title, target.problem, completed ?: 0, bodyHeight, reduced(), anchors, flow, run)
                         is ProgressScreen.OnHold -> OnHoldContent(target, reduced(), flow, run, resume)
                         is ProgressScreen.InsufficientInfo -> InsufficientInfoContent(
                             target, state, flow, run, announce,
@@ -1008,6 +1013,9 @@ internal const val PINNED_COMMANDS = "pinnedCommands"
 internal const val ANNOUNCEMENT = "announcement"
 internal const val WAITING_FIREFLY = "waitingFirefly"
 
+/** 행동을 기다리는 화면의 병이다. 화면이 바뀌는 동안 실행 화면의 병과 함께 있을 수 있어 이름을 나눈다. */
+internal const val WAITING_JAR = "waitingJar"
+
 /**
  * [reserve]와 [content] 중 큰 높이를 차지한다. [reserve]는 투명하고 의미 트리에서 지워 보이지도 읽히지도 않는다.
  * [reserve]의 버튼은 꺼서 초점과 입력을 받지 않게 한다. iOS는 숨긴 뷰를 겹쳐 같은 효과를 얻는다(`hidden()`).
@@ -1038,7 +1046,7 @@ internal fun SmallerSection(
             SmallerStatus.Waiting -> {
                 val message = stringResource(R.string.preparing_smaller)
                 Row(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(FireflySpacing.commandGap), Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(FireflySpacing.progressSize))
+                    InlineProgress()
                     Text(message, style = MaterialTheme.typography.bodyLarge)
                 }
                 CommandButton(R.string.cancel, prominent = false, minHeight = minHeight, paused = paused, onClick = cancel)
@@ -1260,23 +1268,33 @@ private val ProgressScreen.key: String
     }
 
 /**
- * 머리줄이다. 왼쪽에 `목표`와 시트가 열린다는 뜻의 아래 화살표, 오른쪽에 선택한 목표의 `N개 완료`가 있다. 최종 목표 문구는 보이지 않는다.
- * `N개 완료`는 목표 완료로 읽히지 않도록 `완료한 행동 N개`로 읽힌다. 한 줄에 들어가지 않으면 세로로 쌓는다.
- * 글꼴 배율만으로 정하지 않고 글자와 화살표의 실제 너비를 잰다. 어느 쪽이든 버튼 글자가 줄바꿈되거나 잘리지 않는다.
+ * 머리줄이다. 왼쪽에 선택한 목표의 문구(없으면 `목표`)와 시트가 열린다는 뜻의 아래 화살표, 오른쪽에 그 목표의 `N개 완료`가 있다.
+ * 버튼은 늘 `목표`로 읽히고 목표 문구는 그 값으로 읽힌다. `N개 완료`는 목표 완료로 읽히지 않도록 `완료한 행동 N개`로 읽힌다.
+ * 목표 문구는 한 줄만 보이고, 길면 `N개 완료`를 밀지 않고 줄어들어 끝을 `…`로 자른다.
+ * 줄어든 문구가 [HEADER_GOAL_MIN]만큼도 들어가지 않으면 세로로 쌓는다. 글꼴 배율만으로 정하지 않고 실제 너비를 잰다.
  */
 @Composable
-private fun Header(completed: Int?, onShowGoals: () -> Unit) {
+private fun Header(goal: String?, completed: Int?, onShowGoals: () -> Unit) {
     val gap = with(LocalDensity.current) { FireflySpacing.compact.roundToPx() }
+    val heading = stringResource(R.string.goal_heading)
     Layout(
         content = {
             TextButton(
                 onShowGoals,
-                Modifier.heightIn(min = FireflySpacing.touchMin),
+                Modifier.heightIn(min = FireflySpacing.touchMin).then(if (goal != null) Modifier.semantics { stateDescription = goal } else Modifier),
                 colors = ButtonDefaults.textButtonColors(contentColor = FireflyColors.ink),
                 contentPadding = PaddingValues(0.dp),
             ) {
                 Row(Modifier.widthIn(min = ButtonDefaults.MinWidth), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-                    Text(stringResource(R.string.goal_heading), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        goal ?: heading,
+                        Modifier.weight(1f, fill = false)
+                            .then(if (goal != null) Modifier.clearAndSetSemantics { text = AnnotatedString(heading) } else Modifier),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     DecorativeIcon(R.drawable.ic_chevron_down, size = 14.sp)
                 }
             }
@@ -1292,8 +1310,12 @@ private fun Header(completed: Int?, onShowGoals: () -> Unit) {
         },
     ) { measurables, constraints ->
         val width = constraints.maxWidth
-        val inRow = measurables.sumOf { it.maxIntrinsicWidth(Constraints.Infinity) } + gap <= width
-        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val button = measurables.first()
+        val count = measurables.drop(1).firstOrNull()?.measure(loose)
+        val rest = if (count == null) width else width - count.width - gap
+        val inRow = rest >= minOf(button.maxIntrinsicWidth(Constraints.Infinity), HEADER_GOAL_MIN.roundToPx())
+        val placeables = listOfNotNull(button.measure(if (inRow) loose.copy(maxWidth = rest) else loose), count)
         if (inRow) {
             // 버튼은 앞에, 완료 수는 끝에 붙인다.
             val height = placeables.maxOf { it.height }
@@ -1313,6 +1335,9 @@ private fun Header(completed: Int?, onShowGoals: () -> Unit) {
         }
     }
 }
+
+/** 머리줄의 목표 문구가 `N개 완료` 옆에서 줄어드는 가장 작은 너비다. 글자 네댓 개와 화살표가 들어간다. */
+private val HEADER_GOAL_MIN = 96.sp
 
 /** TalkBack 상태 안내다. 초점을 옮기지 않고 라이브 영역으로 읽힌다. 스크롤과 관계없이 화면 안에 둔다. */
 @Composable
@@ -1659,7 +1684,6 @@ private fun PreparingGoalContent(
     // 이전 요청의 초안은 받지 않는다. 진행 흐름도 요청 ID로 늦은 입력을 거부한다.
     val autosave = { text: String -> input?.let { save { flow.updateSuggestionInput(text, it.requestId) } } }
     Column(verticalArrangement = Arrangement.spacedBy(FireflySpacing.contentGap)) {
-        IconText(goal?.statement.orEmpty()) { DecorativeIcon(R.drawable.ic_flag) }
         val question = screen.question
         val criteria = screen.completionCriteria
         when {
@@ -1727,7 +1751,7 @@ internal fun ResultSection(@StringRes title: Int, results: List<ActionResult>) {
 }
 
 /**
- * 기다리는 화면의 제목과 상태다. 기다리면 제목 `다음 행동을 찾고 있어요`와 헤매는 반딧불이, 이름이 붙은 진행 표시, `취소`가 보인다.
+ * 목표 정리와 보류 화면의 대기, 그리고 모든 대기 화면의 오류다. 기다리면 제목, 걸리는 시간 한 줄, 헤매는 반딧불이, `취소`가 보인다.
  * 제안 실패·연결 문제가 있으면 대기 제목 대신 원인을 짧은 제목으로 둔다. 버튼이 말하지 않는 것이 있을 때만 그 아래에 본문을 두고, 그 아래에 `다시 시도`가 온다.
  * [preparingGoal]이면 행동이 아니라 목표 정리라고 말한다.
  */
@@ -1747,18 +1771,63 @@ private fun WaitingStatus(problem: SuggestionProblem?, reduceMotion: Boolean, fl
             SuggestionButton(label) { run(flow::retrySuggestion) }
         } else {
             val title = if (preparingGoal) R.string.preparing_goal else R.string.next_action_title
-            val message = stringResource(title)
             Heading(title, MaterialTheme.typography.titleLarge)
-            WaitingFirefly(reduceMotion, Modifier.fillMaxWidth().height(96.dp).testTag(WAITING_FIREFLY))
-            // 진행 표시만으로 상태를 알리지 않는다. 제목과 같은 문장을 진행 표시의 이름으로도 붙인다.
-            CircularProgressIndicator(Modifier.semantics { contentDescription = message })
+            WaitingHint(title, reduceMotion)
+            WaitingFirefly(reduceMotion, Modifier.fillMaxWidth().height(WANDERER_HEIGHT).testTag(WAITING_FIREFLY))
             CommandButton(R.string.cancel, prominent = false) { run(flow::cancelSuggestion) }
         }
     }
 }
 
-private fun waitingTitle(resources: Resources, problem: SuggestionProblem?, consentMissing: Boolean): String =
-    problem?.let { problemTitle(resources, it, consentMissing) } ?: resources.getString(R.string.next_action_title)
+/**
+ * 첫 행동이나 다음 행동을 기다리는 화면이다. 실행 화면과 같은 자리에 병을 두어 병이 사라졌다가 다시 나타나지 않는다.
+ * 헤매는 반딧불이는 병 위쪽을 날고, 병이 숨으면(큰 글꼴이나 낮은 화면) 제목 위에 온다. 오류는 병 없이 [WaitingStatus]가 그린다.
+ */
+@Composable
+private fun AwaitingActionContent(
+    @StringRes title: Int,
+    problem: SuggestionProblem?,
+    completed: Int,
+    availableHeight: Dp,
+    reduceMotion: Boolean,
+    anchors: EffectAnchors,
+    flow: ProgressFlow,
+    run: (suspend () -> Unit) -> Unit,
+) {
+    if (problem != null) return WaitingStatus(problem, reduceMotion, flow, run)
+    JarAbove(
+        availableHeight,
+        jar = { FireflyJar(completed, reduceMotion, anchors.jarMotion, it.testTag(WAITING_JAR), rise = false) },
+        wanderer = { WaitingFirefly(reduceMotion, Modifier.fillMaxSize().testTag(WAITING_FIREFLY)) },
+    ) {
+        Column {
+            Heading(title, MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(12.dp))
+            WaitingHint(title, reduceMotion)
+            Spacer(Modifier.height(48.dp))
+            CommandButton(R.string.cancel, prominent = false) { run(flow::cancelSuggestion) }
+        }
+    }
+}
+
+/** 기다리는 화면의 제목 아래 한 줄이다. 모션 줄이기면 헤매는 반딧불이 대신 [title]로 읽히는 작은 진행 표시가 왼쪽에 보인다. */
+@Composable
+private fun WaitingHint(@StringRes title: Int, reduceMotion: Boolean) {
+    val message = stringResource(title)
+    Row(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.compact), verticalAlignment = Alignment.CenterVertically) {
+        if (reduceMotion) InlineProgress(Modifier.semantics { contentDescription = message })
+        Text(stringResource(R.string.waiting_hint), style = MaterialTheme.typography.bodyMedium, color = FireflyColors.inkSecondary)
+    }
+}
+
+/** 글 한 줄 옆에 두는 작은 진행 표시다. 뜻은 옆 글이 전한다. */
+@Composable
+internal fun InlineProgress(modifier: Modifier = Modifier) {
+    CircularProgressIndicator(modifier.size(FireflySpacing.inlineProgressSize), color = FireflyColors.firefly, strokeWidth = 2.dp)
+}
+
+private fun waitingTitle(resources: Resources, problem: SuggestionProblem?, consentMissing: Boolean, @StringRes waiting: Int = R.string.next_action_title): String =
+    problem?.let { problemTitle(resources, it, consentMissing) } ?: resources.getString(waiting)
 
 /** 사용 한도는 바로 다시 해도 풀리지 않는다. 이때만 `다시 시도` 대신 한도가 다시 채워지는 때와 요청 버튼을 보인다. */
 private val SuggestionProblem.isBudgetLimit get() = this is SuggestionProblem.Failure && failure == SuggestionFailure.BUDGET_LIMIT
@@ -2014,7 +2083,7 @@ internal fun announcement(
                 )
             }
             // 화면 제목과 같은 문장을 읽는다.
-            is ProgressScreen.AwaitingFirstAction -> add(waitingTitle(resources, new.problem, consentMissing))
+            is ProgressScreen.AwaitingFirstAction -> add(waitingTitle(resources, new.problem, consentMissing, R.string.first_action_title))
             is ProgressScreen.AwaitingNextAction -> add(waitingTitle(resources, new.problem, consentMissing))
             // 질문은 초점을 옮겨 읽힌다. iOS는 초점을 옮기지 않고 질문을 안내한다.
             is ProgressScreen.PreparingGoal -> if (new.problem != null || new.question == null) add(
