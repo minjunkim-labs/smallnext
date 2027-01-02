@@ -62,7 +62,8 @@ struct CoreFlowView: View {
     /// 실행·대기 화면과 완료 연출의 병이 함께 쓰는 움직임 시계다.
     @State private var jarMotion = JarMotion()
     /// 이 목표의 대기 화면이 병을 이미 보였는지다. 그 병이 실행 화면으로 이어지므로 빈 병이 사라졌다가 다시 떠오르지 않게 한다.
-    @State private var jarWaited = false
+    /// 행동을 기다리는 화면이 병을 이미 보인 목표다. 그 목표의 실행 화면에서는 병이 다시 떠오르지 않는다(Android `waitedGoal`과 같음).
+    @State private var waitedGoal: Int64?
     /// 되돌린 원래 행동이다. 이 행동이 현재 행동인 동안 작은 행동이 보류로 간 것을 알린다.
     @State private var undoneActionID: Int64?
     @AppStorage(SmallerHint.key) private var smallerHintSeen = false
@@ -186,7 +187,6 @@ struct CoreFlowView: View {
             goalContextExpanded = false
             // 이전 목표의 문구 수정이 다른 목표에 남지 않는다.
             editingGoal = false
-            jarWaited = false
             // 다른 목표로 옮기거나 목표를 중단·삭제하면 이전 목표의 연출을 끝낸다.
             endCompletion()
             heldAnnouncement = nil
@@ -984,7 +984,7 @@ struct CoreFlowView: View {
     /// 대상 설명·자료·결과·결과 메모는 `설명·메모` 시트에 있다. 병은 행동 글과 겹치지 않게 남는 공간에 맞춰 줄고, 모자라면 숨는다.
     private func actionScreen(_ card: ActionCard, smaller: SmallerStatus?) -> some View {
         JarAboveLayout(available: jarAvailable) {
-            FireflyJar(completed: completedCount ?? 0, motion: $jarMotion, rise: !jarWaited)
+            FireflyJar(completed: completedCount ?? 0, motion: $jarMotion, rise: waitedGoal != flow.goalDetails?.id)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { reportJar($0) }
             if EmptyJarHint.shows(completed: completedCount ?? 0, largeText: dynamicTypeSize.isAccessibilitySize) {
                 emptyJarHint(visible: jarFrame != nil)
@@ -1425,7 +1425,7 @@ struct CoreFlowView: View {
                     .padding(.top, 48)
             }
         }
-        .onAppear { jarWaited = true }
+        .onAppear { waitedGoal = flow.goalDetails?.id }
     }
 
     /// 기다리는 화면의 제목과 걸리는 시간 한 줄이다. 시스템 진행 표시는 반딧불이가 움직이지 않는 모션 줄이기에서만 보인다.

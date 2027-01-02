@@ -190,7 +190,7 @@ struct JarMotion {
 struct FireflyJar: View {
     let completed: Int
     @Binding var motion: JarMotion
-    /// 새 목표의 빈 병이 어둠에서 떠오를지다. 완료 연출과 대기 화면의 병, 대기 화면에서 이어진 병은 떠오르지 않는다.
+    /// 새 목표의 빈 병이 어둠에서 떠오를지다. 첫 행동을 기다리는 화면의 병은 떠오르고, 완료 연출과 다음 행동 대기의 병, 대기 화면에서 이어진 병은 떠오르지 않는다.
     var rise = true
     /// 상한을 넘긴 완료에서 병 안의 무리가 한 번 함께 반짝인다.
     var sparkle = false
