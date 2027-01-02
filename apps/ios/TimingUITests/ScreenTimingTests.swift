@@ -110,6 +110,38 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertEqual(actionFrame(hintSeen: false), actionFrame(hintSeen: true))
     }
 
+    /// 가로 화면에서도 `완료`·`더 작게`·`나중에`가 스크롤하지 않아도 아래 한 줄에 있다.
+    func testLandscapePinsTheThreeCommandsInOneRow() {
+        continueAfterFailure = false
+        // 완료하거나 미룬 행동이 남아 있으면 힌트가 나오지 않는다.
+        deleteLocalData()
+        let app = localApp()
+        startLocalGoal(app, goal: "보고서 쓰기", firstAction: "목표와 관련된 첫 자료 하나 열기")
+        let hint = app.buttons["힌트 닫기"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 10))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        // 버튼은 세로 화면에도 있으므로 화면이 가로로 바뀐 것을 먼저 기다린다.
+        let window = app.windows.firstMatch
+        let deadline = Date().addingTimeInterval(10)
+        while window.frame.width <= window.frame.height, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        XCTAssertGreaterThan(window.frame.width, window.frame.height)
+        XCTAssertTrue(hint.waitForNonExistence(timeout: 10))
+        let complete = app.buttons["완료"]
+        for title in ["완료", "더 작게", "나중에"] {
+            let button = app.buttons[title]
+            XCTAssertTrue(button.isHittable, title)
+            XCTAssertEqual(button.frame.minY, complete.frame.minY, accuracy: 1, title)
+            XCTAssertEqual(button.frame.height, 52, accuracy: 1, title)
+        }
+        XCTAssertEqual(complete.frame.width / app.buttons["나중에"].frame.width, 1.6, accuracy: 0.05)
+        XCTAssertNotNil(attach(app, name: "action-landscape"))
+        XCUIDevice.shared.orientation = .portrait
+        // 보이지 않은 힌트는 본 것으로 치지 않아 세로 화면에서 다시 나온다.
+        XCTAssertTrue(hint.waitForExistence(timeout: 10))
+    }
+
     func testLocalCoreFlowPreservesProgressDuringGoalManagement() throws {
         continueAfterFailure = false
         let app = localApp()

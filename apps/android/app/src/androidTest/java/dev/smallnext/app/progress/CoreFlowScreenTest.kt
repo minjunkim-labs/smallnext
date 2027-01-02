@@ -14,7 +14,9 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -1897,6 +1900,70 @@ class CoreFlowScreenTest {
         compose.onNodeWithText(message).assertExists()
         assertFullyLaidOut(message, unmerged = true)
         compose.onNodeWithText("삭제").assertHeightIsAtLeast(48.dp)
+    }
+
+    // 낮은 창(가로 화면)에서도 버튼 세 개가 스크롤 없이 아래 한 줄에 보인다. 손잡이와 힌트는 자리를 차지하지 않는다.
+    // 더 작게를 기다리는 동안 상태 줄이 버튼 위에 나와도 버튼은 움직이지 않는다.
+    @Test
+    fun shortWindowPinsTheCommandsInOneRow() {
+        compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        compose.waitUntil(10_000) { compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        val (flow, provider) = gatedFlowWithCard(Action(small))
+        show(flow, fontScale = 1f, smallerHint = SmallerHint(hintPreferences))
+        waitForText(first.task)
+        compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
+        compose.onNodeWithTag(NOTES_HANDLE, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText(hintText).assertDoesNotExist()
+        // 보이지 않은 힌트는 본 것으로 치지 않는다.
+        assertFalse(SmallerHint(hintPreferences).seen)
+        // 윤곽 버튼이 하단 막대에 있으므로 바탕은 세로 화면과 같은 그러데이션이다.
+        assertNotEquals(FireflyColors.night.toArgb(), backgroundColor())
+        val labels = listOf("완료", "더 작게", "나중에")
+        val before = labels.map(::bounds)
+        for ((label, box) in labels.zip(before)) {
+            assertFullyVisible(label)
+            assertEquals(label, before[0].top.value, box.top.value, 1f)
+            assertEquals(label, 52f, (box.bottom - box.top).value, 1f)
+        }
+        assertEquals(1.6f, (before[0].right - before[0].left) / (before[1].right - before[1].left), .02f)
+        // 행동 글과 `설명·메모`는 막대 위 본문에서 볼 수 있다.
+        compose.onNodeWithText(first.task).assertIsDisplayed()
+        compose.onNode(hasText("설명·메모") and hasClickAction()).performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithText("더 작게").performClick()
+        waitForText("더 쉬운 행동을 준비하고 있어요.")
+        assertFullyVisible("취소")
+        assertEquals(before, labels.map(::bounds))
+        provider.release()
+        waitForText(small.task)
+        assertEquals(before, labels.map(::bounds))
+    }
+
+    // 좁고 낮은 창(접이식 커버 화면, 창 나누기)에서도 막대 버튼의 글자가 한 줄로 온전히 보인다.
+    @Test
+    fun narrowShortWindowKeepsPinnedLabelsOnOneLine() {
+        val flow = flowWithCard(first)
+        compose.setContent {
+            val density = LocalDensity.current
+            val window = object : WindowInfo {
+                override val isWindowFocused = true
+                override val containerSize = with(density) { IntSize(320.dp.roundToPx(), 400.dp.roundToPx()) }
+            }
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1f), LocalWindowInfo provides window) {
+                SmallnextTheme { Box(Modifier.requiredWidth(320.dp)) { CoreFlowScreen(flow, true) } }
+            }
+        }
+        waitForText(first.task)
+        compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
+        compose.onNodeWithTag(NOTES_HANDLE, useUnmergedTree = true).assertDoesNotExist()
+        for (label in listOf("완료", "더 작게", "나중에")) assertFullyLaidOut(label, unmerged = true, singleLine = true)
+    }
+
+    /** 화면이나 스크롤 영역에 가려진 부분이 없다. `boundsInRoot`는 가려진 부분을 뺀 크기다. */
+    private fun assertFullyVisible(text: String) {
+        val node = compose.onNode(hasText(text) and hasClickAction()).fetchSemanticsNode()
+        assertEquals(text, node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+        assertEquals(text, node.size.width.toFloat(), node.boundsInRoot.width, 1f)
     }
 
     // 낮은 창(가로 화면)에서는 목표 시트가 처음부터 끝까지 펼쳐져 '중단'과 '삭제'를 온전히 볼 수 있다. 반만 펼치면 제목이 화면 절반 아래에 있다.

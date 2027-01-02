@@ -1138,18 +1138,24 @@ struct CoreFlowView: View {
     /// 하단 고정 막대다. `완료`(약 1.6배 넓게), `더 작게`, `나중에`가 한 줄에 있다.
     /// 더 작게를 기다리거나 실패하면 막대 위 줄에 상태와 `취소`가 나온다. 한 줄 높이를 미리 잡아 버튼이 움직이지 않고 `취소`가 `더 작게` 자리에 오지 않는다(#64). 한 번 보이는 힌트도 이 줄에 나온다.
     /// 막대 위 손잡이를 끌어올리면 `설명·메모` 시트가 열린다. 같은 시트는 보이는 `설명·메모` 버튼으로도 연다.
+    /// 낮은 화면(가로)에서는 행동 글이 보일 자리를 남기려고 버튼 한 줄만 둔다. 손잡이와 힌트는 없고, 상태 줄은 기다리거나 실패한 동안에만 버튼 위에 나온다.
     private func actionBar(_ smaller: SmallerStatus?) -> some View {
-        VStack(alignment: .leading, spacing: FireflySpacing.compact) {
-            notesHandle.disabled(effectRunning)
+        let short = verticalSizeClass == .compact
+        return VStack(alignment: .leading, spacing: FireflySpacing.compact) {
+            if !short { notesHandle.disabled(effectRunning) }
             // 누른 버튼 가까이에 실패를 보여준다.
             if storageFailed { storageFailureText }
             if consent.declined { declinedText }
-            // 상태와 `취소`, 힌트가 함께 쓰는 한 줄이다.
-            // `Group`은 내용이 비면 높이를 잡지 않는다. 비어 있을 때도 자리를 지키도록 `ZStack`에 둔다.
-            ZStack(alignment: .leading) {
-                if smallerHintShown { smallerHint } else { smallerLine(smaller) }
+            if short {
+                smallerLine(smaller)
+            } else {
+                // 상태와 `취소`, 힌트가 함께 쓰는 한 줄이다.
+                // `Group`은 내용이 비면 높이를 잡지 않는다. 비어 있을 때도 자리를 지키도록 `ZStack`에 둔다.
+                ZStack(alignment: .leading) {
+                    if smallerHintShown { smallerHint } else { smallerLine(smaller) }
+                }
+                .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
             WeightedRowLayout {
                 barButton("완료", kind: .primary) { try complete() }
                 barButton("더 작게", kind: .outline, asksAI: true) { try flow.makeSmaller() }
@@ -1159,6 +1165,8 @@ struct CoreFlowView: View {
             .fireflyPaused(effectRunning)
         }
         .padding(.horizontal, FireflySpacing.screenX)
+        // 손잡이가 없으면 스크롤하는 본문이 버튼에 붙지 않게 위를 띄운다.
+        .padding(.top, short ? FireflySpacing.compact : 0)
         .padding(.bottom, FireflySpacing.command)
         .frame(maxWidth: FireflySpacing.contentMaxWidth)
         .frame(maxWidth: .infinity)
@@ -1240,9 +1248,9 @@ struct CoreFlowView: View {
     }
 
     /// 행동 글 길이와 관계없이 '완료'·'더 작게'·'나중에'를 화면 아래에 둔다(#61).
-    /// 답 입력은 높아서, 접근성 글자 크기와 가로 화면은 막대가 화면을 가려서 본문에 둔다.
+    /// 답 입력은 높아서, 접근성 글자 크기는 막대가 화면을 가려서 본문에 둔다. 낮은 화면(가로)에서는 막대를 버튼 한 줄로 줄여 고정한다.
     private func pinsCommands(_ smaller: SmallerStatus?) -> Bool {
-        if dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact { return false }
+        if dynamicTypeSize.isAccessibilitySize { return false }
         if case .question = smaller { return false }
         return true
     }

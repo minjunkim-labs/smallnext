@@ -341,11 +341,13 @@ private fun SmallerHintRow(dismiss: () -> Unit) {
  * 더 작게를 기다리거나 실패하면 막대 위 줄에 상태와 `취소`가 나온다. 그 줄의 높이를 미리 잡아 버튼이 움직이지 않고, `취소`는 `더 작게` 자리에 오지 않는다(#64).
  * 같은 줄에 [dismissHint]가 있는 동안 한 번만 보이는 `더 작게` 힌트가 나온다. 힌트가 사라져도 버튼과 병은 움직이지 않는다.
  * 막대 위 손잡이를 끌어올리면 `설명·메모` 시트가 열린다. 같은 시트는 화면의 `설명·메모` 버튼으로도 연다.
+ * 낮은 창([compact])에서는 행동 글이 보일 자리를 남기려고 버튼 한 줄만 둔다. 손잡이와 힌트는 없고, 상태 줄은 기다리거나 실패한 동안에만 버튼 위에 나온다.
  */
 @Composable
 internal fun ActionBar(
     smallerStatus: SmallerStatus?,
     dismissHint: (() -> Unit)?,
+    compact: Boolean,
     storageFailed: Boolean,
     enabled: Boolean = true,
     complete: () -> Unit,
@@ -354,12 +356,18 @@ internal fun ActionBar(
     defer: () -> Unit,
     openNotes: () -> Unit,
 ) {
-    Column(Modifier.padding(horizontal = FireflySpacing.screenX).padding(bottom = 12.dp).alpha(if (enabled) 1f else .4f), Arrangement.spacedBy(8.dp)) {
-        NotesHandle { if (enabled) openNotes() }
+    // 손잡이가 없으면 스크롤하는 본문이 버튼에 붙지 않게 위를 띄운다.
+    val edges = Modifier.padding(horizontal = FireflySpacing.screenX).padding(top = if (compact) 8.dp else 0.dp, bottom = 12.dp)
+    Column(edges.alpha(if (enabled) 1f else .4f), Arrangement.spacedBy(8.dp)) {
+        if (!compact) NotesHandle { if (enabled) openNotes() }
         if (storageFailed) StorageFailure()
         val gate = LocalConsentGate.current
         if (gate.declined) ConsentDeclined()
-        ReservingHeight({ SmallerLine(SmallerStatus.Waiting, {}, enabled = false) }) { if (dismissHint != null) SmallerHintRow(dismissHint) else SmallerLine(smallerStatus, cancel) }
+        if (compact) {
+            SmallerLine(smallerStatus, cancel)
+        } else {
+            ReservingHeight({ SmallerLine(SmallerStatus.Waiting, {}, enabled = false) }) { if (dismissHint != null) SmallerHintRow(dismissHint) else SmallerLine(smallerStatus, cancel) }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(complete, Modifier.weight(1.6f).heightIn(min = FireflySpacing.barButton), enabled, shape = FireflyShapes.button, colors = primaryButtonColors(paused = true)) {
                 Text(stringResource(R.string.complete))
