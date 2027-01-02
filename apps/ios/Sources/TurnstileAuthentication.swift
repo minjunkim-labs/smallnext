@@ -105,7 +105,7 @@ struct TurnstileSheet: View {
     var body: some View {
         NavigationStack {
             TurnstileWebView(request: request) { challenge.finish(id: request.id, result: $0) }
-                .navigationTitle("익명 로그인 확인")
+                .navigationTitle("사람인지 확인할게요")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(FireflyColor.night, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
@@ -135,7 +135,7 @@ struct TurnstileWebView: UIViewRepresentable {
         configuration.userContentController.add(context.coordinator, name: "turnstile")
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
-        view.accessibilityLabel = "익명 로그인 확인"
+        view.accessibilityLabel = "사람인지 확인할게요"
         // 페이지를 읽기 전과 끌어당긴 자리에 흰 바탕이 비치지 않게 한다.
         let night = UIColor(FireflyColor.night)
         view.isOpaque = false

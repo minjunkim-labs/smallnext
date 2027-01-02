@@ -56,7 +56,7 @@
     <string name="request_goal_preparation">목표 정리 요청</string>
     <string name="cancel">취소</string>
     <!-- 신규 익명 가입의 CAPTCHA 화면 제목. iOS TurnstileSheet와 같다. -->
-    <string name="captcha_title">익명 로그인 확인</string>
+    <string name="captcha_title">사람인지 확인할게요</string>
     <string name="done_when">끝나면 %1$s</string>
     <string name="estimate_label">약</string>
     <string name="minutes_value">%1$d분</string>
@@ -158,7 +158,7 @@
 
     <!-- 앱이 꺼진 뒤 오류 기록을 보낼지 묻는 창과 설정이다. iOS CrashReporting과 같은 문구다. -->
     <string name="crash_report_title">오류 기록을 보낼까요?</string>
-    <string name="crash_report_message">지난번에 앱이 갑자기 꺼졌어요. 문제가 난 위치와 오류 메시지, 기기 정보, 앱 설치 식별자를 Google(Firebase)에 보내 고치는 데 써요. 목표와 답은 따로 담지 않아요.\n\n다음 오류부터는 묻지 않고 보내요. ‘목표’의 ‘AI와 내 정보’에서 언제든 끌 수 있어요.</string>
+    <string name="crash_report_message">지난번에 앱이 갑자기 꺼졌어요. 문제가 난 위치와 오류 메시지, 기기 정보, 앱 설치 식별자를 Google(Firebase)에 보내 고치는 데 써요. 목표와 답은 따로 담지 않아요.\n\n‘보내기’를 고르면 다음부터 묻지 않고 보내요. ‘목표’의 ‘AI와 내 정보’에서 언제든 끌 수 있어요.</string>
     <string name="crash_report_send">보내기</string>
     <string name="crash_report_decline">보내지 않기</string>
     <string name="crash_report_on">앱에 문제가 생기면 오류 기록을 보내요</string>

@@ -303,7 +303,7 @@ Debug 빌드에서만 실행 인텐트 extra로 로컬 확인용 ON을 지정할
 `android_server_ai`를 켜고 로컬 설정이 유효하면 사용자 서버 `POST /v1/suggestions` 공급자(`ServerSuggestionProvider`)를 씁니다. 토큰은 Supabase 익명 계정의 access token입니다.
 설정이 없거나 잘못되면 익명 계정을 만들지 않고 제안은 `사용 불가`입니다.
 CAPTCHA 설정(`SMALLNEXT_AUTH_CAPTCHA_URL`, `SMALLNEXT_TURNSTILE_SITE_KEY`)은 iOS와 같은 검사를 거칩니다. 둘 다 없으면 CAPTCHA 없이 가입하고, 하나만 있거나 형식이 틀리면 `사용 불가`입니다.
-CAPTCHA를 켜면 신규 익명 가입 직전에만 전체 화면 '익명 로그인 확인'이 `/auth/captcha/` 페이지를 WebView로 엽니다. 세션 갱신은 이 화면을 열지 않습니다.
+CAPTCHA를 켜면 신규 익명 가입 직전에만 전체 화면 '사람인지 확인할게요'가 `/auth/captcha/` 페이지를 WebView로 엽니다. 세션 갱신은 이 화면을 열지 않습니다.
 WebView는 그 페이지 밖으로 이동하지 않습니다. JavaScript 다리 `smallnextTurnstile`(androidx.webkit `WebMessageListener`)는 그 원점의 frame에만 들어가고, main frame·정확한 페이지·nonce가 맞는 토큰 메시지 하나만 받습니다.
 '취소'·뒤로 가기·페이지 실패·120초 초과는 가입 요청을 보내지 않고 기존 `사용 불가` 문구로 끝납니다. 이 다리를 지원하지 않는 WebView도 같습니다. 토큰·페이지 query·UID는 로그에 남기지 않습니다.
 회전 등 설정 변경은 실패가 아닙니다. 같은 요청을 다시 열고 120초 제한은 이어집니다. 화면을 닫으면 WebView의 쿠키·웹 저장소·캐시를 지웁니다.

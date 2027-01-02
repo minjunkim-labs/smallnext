@@ -124,7 +124,7 @@ extension View {
             Button("보내기") { reports?.answer(true) }
             Button("보내지 않기", role: .cancel) { reports?.answer(false) }
         } message: {
-            Text("지난번에 앱이 갑자기 꺼졌어요. 문제가 난 위치와 오류 메시지, 기기 정보, 앱 설치 식별자를 Google(Firebase)에 보내 고치는 데 써요. 목표와 답은 따로 담지 않아요.\n\n다음 오류부터는 묻지 않고 보내요. ‘목표’의 ‘AI와 내 정보’에서 언제든 끌 수 있어요.")
+            Text("지난번에 앱이 갑자기 꺼졌어요. 문제가 난 위치와 오류 메시지, 기기 정보, 앱 설치 식별자를 Google(Firebase)에 보내 고치는 데 써요. 목표와 답은 따로 담지 않아요.\n\n‘보내기’를 고르면 다음부터 묻지 않고 보내요. ‘목표’의 ‘AI와 내 정보’에서 언제든 끌 수 있어요.")
         }
     }
 }
