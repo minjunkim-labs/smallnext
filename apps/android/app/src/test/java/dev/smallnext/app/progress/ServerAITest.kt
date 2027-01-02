@@ -2,9 +2,18 @@ package dev.smallnext.app.progress
 
 import dev.smallnext.app.FeatureFlags
 import dev.smallnext.app.auth.SessionStore
+import dev.smallnext.app.auth.StoreSessionManager
 import dev.smallnext.app.auth.SupabaseAnonymousIdentity
 import dev.smallnext.app.auth.TurnstileConfiguration
+import io.github.jan.supabase.auth.user.UserInfo
+import io.github.jan.supabase.auth.user.UserSession
+import java.net.UnknownHostException
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.runBlocking
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -73,6 +82,53 @@ class ServerAITest {
         assertEquals(2, creations)
         assertEquals("https://captcha.example.invalid", captcha?.origin)
         assertEquals("synthetic-site", captcha?.siteKey)
+    }
+
+    /** 토큰을 받는 동안 철회하면 서버로 아무것도 보내지 않는다. 동의가 남아 있으면 한 번 보낸다. */
+    @Test
+    fun consentWithdrawnWhileObtainingTheTokenSendsNothing() = runBlocking {
+        val session = StoreSessionManager.encode(
+            UserSession(
+                accessToken = "synthetic-token",
+                refreshToken = "synthetic-refresh",
+                expiresIn = 3600,
+                tokenType = "bearer",
+                user = UserInfo(aud = "authenticated", id = "00000000-0000-0000-0000-000000000001", isAnonymous = true),
+                expiresAt = Clock.System.now() + 3600.seconds,
+            ),
+        )
+        for (withdraws in listOf(false, true)) {
+            val consents = MemoryConsentStore().apply { value = true }
+            val sessions = object : SessionStore {
+                @Volatile var reads = 0
+
+                // 세션은 토큰을 얻을 때만 읽는다. 그 사이에 사용자가 철회한 것과 같다.
+                override fun read(): String {
+                    reads += 1
+                    if (withdraws) consents.value = false
+                    return session
+                }
+
+                override fun write(value: String) = Unit
+                override fun delete() = Unit
+            }
+            val sent = CopyOnWriteArrayList<String>()
+            val offline = Interceptor { chain ->
+                sent += chain.request().url.encodedPath
+                throw UnknownHostException("offline")
+            }
+            val provider = ServerAI.provider(
+                true, valid, AIConsent(consents), { OkHttpClient.Builder().addInterceptor(offline).build() },
+            ) { url, key, _ -> SupabaseAnonymousIdentity.create(url, key, sessions) }
+            try {
+                provider!!.suggest(SuggestionRequest(SuggestionKind.FIRST_ACTION, "정리"))
+                error("must fail")
+            } catch (error: SuggestionException) {
+                assertEquals(if (withdraws) SuggestionFailure.UNAVAILABLE else SuggestionFailure.CONNECTION_LOST, error.failure)
+            }
+            assertTrue(sessions.reads > 0)
+            assertEquals(if (withdraws) emptyList<String>() else listOf("/v1/suggestions"), sent.toList())
+        }
     }
 
     /** `android_server_ai`만 공급자를 고른다. iOS `user_server_ai` 값과 무관하다. */

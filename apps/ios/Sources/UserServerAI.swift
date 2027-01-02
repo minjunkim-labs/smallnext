@@ -7,7 +7,7 @@ import Security
 enum UserServerAI {
     @MainActor
     static func configured(
-        bundle: Bundle = .main, defaults: UserDefaults = .standard,
+        bundle: Bundle = .main, defaults: UserDefaults = .standard, session: URLSession = .shared,
         identityFactory: (URL, String, TurnstileConfiguration?) -> SupabaseAnonymousIdentity = { url, key, captcha in
             SupabaseAnonymousIdentity(projectURL: url, publishableKey: key, captcha: captcha)
         }
@@ -37,7 +37,13 @@ enum UserServerAI {
         do { captcha = try TurnstileConfiguration.load(info: bundle.infoDictionary ?? [:]) }
         catch { return (UnavailableSuggestionProvider(), nil) }
         let identity = identityFactory(projectURL, key, captcha)
-        return (ConsentGatedProvider(base: HTTPActionSuggestionProvider.server(baseURL: url, token: { try await identity.idToken() })),
+        let server = HTTPActionSuggestionProvider.server(baseURL: url, token: {
+            let token = try await identity.idToken()
+            // 가입·갱신을 기다리는 동안 철회할 수 있어 보내기 직전에 다시 확인한다.
+            guard UserDefaults.standard.bool(forKey: AIConsent.key) else { throw SuggestionFailure.unavailable }
+            return token
+        }, session: session)
+        return (ConsentGatedProvider(base: server),
                 AnonymousAccount(baseURL: url, identity: identity))
     }
 }
