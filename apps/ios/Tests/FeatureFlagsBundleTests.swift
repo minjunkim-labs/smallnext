@@ -1,5 +1,6 @@
 import XCTest
 import SmallnextCore
+@testable import Smallnext
 
 // The registry ships in the app bundle, so this check stays in the app-hosted tests.
 final class FeatureFlagsBundleTests: XCTestCase {
