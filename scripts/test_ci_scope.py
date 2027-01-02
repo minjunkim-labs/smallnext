@@ -98,7 +98,7 @@ class ScopeTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(self.selected([path])["ios"])
 
-    def test_codeql_workflow_analyzes_every_language_on_its_own_pr(self):
+    def test_codeql_workflow_selects_every_project_on_its_own_pr(self):
         self.assertEqual(self.selected([".github/workflows/codeql.yml"]), ALL)
 
     def test_api_change_with_account_wizard_does_not_wait_for_ios(self):
