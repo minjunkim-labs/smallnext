@@ -64,7 +64,7 @@ Smallnext는 큰 목표에서 지금 할 수 있는 작은 행동 하나를 찾�
 | 스토어 | 설정하는 곳 |
 | --- | --- |
 | App Store | App Store Connect의 앱 > `Pricing and Availability` > `App Availability` > `Specific Countries or Regions`에서 대한민국만 고르고, 새 국가를 자동으로 더하는 상자는 켜지 않습니다 |
-| Play | Play Console의 `Test and release` > `Production` > `Countries / regions`에서 대한민국만 더합니다. 비공개 테스트의 국가는 프로덕션을 따릅니다 |
+| Play | Play Console의 `Test and release` > `Production` > `Countries / regions`에서 대한민국만 더합니다. 비공개 테스트의 국가는 기본으로 프로덕션을 따릅니다 |
 | 원스토어 | 상품의 `배포정보`에서 대한민국만 고릅니다 |
 | 갤럭시 스토어 | Seller Portal의 `Country/Region & Price`에서 대한민국만 고릅니다 |
 
