@@ -71,6 +71,8 @@ enum FireflyType {
     case fieldLabel
     /// 설명·힌트·메타 줄의 이름과 값이다. 값(`metaValue`)만 굵다.
     case secondary, metaValue
+    /// 동의 시트에서 보내는 것의 첫 줄과 `AI와 내 정보`의 상태 문장이다.
+    case itemValue
 
     fileprivate var base: (size: CGFloat, style: Font.TextStyle)? {
         switch self {
@@ -80,6 +82,7 @@ enum FireflyType {
         case .screenTitle: (28, .title)
         case .sheetTitle: (24, .title2)
         case .fieldLabel: (14, .subheadline)
+        case .itemValue: (16, .callout)
         case .secondary, .metaValue: nil
         }
     }
@@ -99,6 +102,7 @@ private struct FireflyFont: ViewModifier {
         switch type {
         case .secondary: content.font(.subheadline)
         case .metaValue: content.font(.subheadline.weight(.semibold))
+        case .itemValue: content.font(.system(size: size, weight: .semibold))
         case .fieldLabel: content.font(.system(size: size, weight: .semibold)).foregroundStyle(FireflyColor.inkSecondary)
         default: content.font(.system(size: size, weight: .bold))
         }
@@ -169,8 +173,14 @@ private struct FireflyFieldFocused: PreferenceKey {
 /// 글 앞이나 버튼 안에 두는 장식 아이콘이다. 뜻은 옆 글자가 전하므로 스크린리더가 건너뛴다. 글자 크기를 따라 커진다.
 struct FireflyIcon: View {
     let name: String
-    var color = FireflyColor.inkSecondary
-    @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 20
+    let color: Color
+    @ScaledMetric private var width: CGFloat
+
+    init(name: String, color: Color = FireflyColor.inkSecondary, size: CGFloat = 20) {
+        self.name = name
+        self.color = color
+        _width = ScaledMetric(wrappedValue: size, relativeTo: .subheadline)
+    }
 
     var body: some View {
         Image(systemName: name)

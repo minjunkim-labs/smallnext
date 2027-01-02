@@ -104,6 +104,8 @@ object FireflyType {
     val sheetTitle = bold.copy(fontSize = 24.sp, lineHeight = 32.sp)
     /** 입력란·구역의 이름이다. */
     val fieldLabel = bold.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+    /** 동의 시트에서 보내는 것의 첫 줄과 `AI와 내 정보`의 상태 문장이다. */
+    val itemValue = bold.copy(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
 }
 
 /**
