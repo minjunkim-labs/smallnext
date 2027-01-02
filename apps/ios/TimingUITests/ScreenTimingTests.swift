@@ -182,7 +182,7 @@ final class ScreenTimingTests: XCTestCase {
         continueAfterFailure = false
         let url = try XCTUnwrap(ProcessInfo.processInfo.environment["SMALLNEXT_TIMING_TEST_URL"])
         let app = XCUIApplication()
-        app.launchArguments = ["-ios_core_flow", "YES", "-development_ai_url", url, "-suggestion_timing", "NO"]
+        app.launchArguments = ["-ios_core_flow", "YES", "-user_server_ai", "NO", "-development_ai_url", url, "-suggestion_timing", "NO"]
         app.launch()
         // 매 실행 새 목표를 사용한다. 기존 목표와 완료 기록은 지우지 않는다.
         newGoal(app)
@@ -193,7 +193,7 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertEqual(markers(app).count, 0)
         attach(app, name: "OFF-goal-summary")
         app.terminate()
-        app.launchArguments = ["-ios_core_flow", "YES", "-development_ai_url", url, "-suggestion_timing", "YES"]
+        app.launchArguments = ["-ios_core_flow", "YES", "-user_server_ai", "NO", "-development_ai_url", url, "-suggestion_timing", "YES"]
         app.launch()
         observe(app, button: "이대로 시작", kind: "first_action", outcome: "action")
         observe(app, button: "더 작게", kind: "smaller", outcome: "action")
@@ -210,7 +210,7 @@ final class ScreenTimingTests: XCTestCase {
         continueAfterFailure = false
         let url = try XCTUnwrap(ProcessInfo.processInfo.environment["SMALLNEXT_TIMING_TEST_URL"])
         let app = XCUIApplication()
-        app.launchArguments = ["-ios_core_flow", "YES", "-development_ai_url", url, "-suggestion_timing", "NO"]
+        app.launchArguments = ["-ios_core_flow", "YES", "-user_server_ai", "NO", "-development_ai_url", url, "-suggestion_timing", "NO"]
         app.launch()
         newGoal(app)
         app.textFields["목표 한 문장"].tap()
@@ -218,7 +218,7 @@ final class ScreenTimingTests: XCTestCase {
         app.buttons["첫 행동 받기"].tap()
         XCTAssertTrue(app.buttons["이대로 시작"].waitForExistence(timeout: 10))
         app.terminate()
-        app.launchArguments = ["-ios_core_flow", "YES", "-development_ai_url", url, "-suggestion_timing", "YES"]
+        app.launchArguments = ["-ios_core_flow", "YES", "-user_server_ai", "NO", "-development_ai_url", url, "-suggestion_timing", "YES"]
         app.launch()
         observe(app, button: "이대로 시작", kind: "first_action", outcome: "action",
                 budget: 60, expectedAction: "펜 다섯 개 정리하기")

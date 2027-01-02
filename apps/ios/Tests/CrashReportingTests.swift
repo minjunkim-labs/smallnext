@@ -27,7 +27,8 @@ final class CrashReportingTests: XCTestCase {
     }
 
     func testOffAndInvalidSettingsNeverInitializeFirebase() {
-        XCTAssertNil(FirebaseApp.app())
+        // 개발 설정이 있으면 호스트 앱이 이미 시작했을 수 있다.
+        let started = FirebaseApp.app()
         XCTAssertNil(CrashReporting.reports(enabled: false, info: validInfo))
         for key in validInfo.keys {
             for invalid: Any in ["", "$(UNSET)", "invalid value", 123] {
@@ -47,7 +48,7 @@ final class CrashReportingTests: XCTestCase {
             info[key] = value
             XCTAssertNil(CrashReporting.reports(enabled: true, info: info), key)
         }
-        XCTAssertNil(FirebaseApp.app())
+        XCTAssertTrue(FirebaseApp.app() === started)
     }
 
     func testReportsNeedTheScreenThatTurnsThemOff() {

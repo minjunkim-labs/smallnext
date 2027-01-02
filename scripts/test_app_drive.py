@@ -33,7 +33,8 @@ class AppDriveTests(unittest.TestCase):
     def test_launch_turns_flags_on_and_rejects_unknown_keys(self):
         self.assertEqual(app_drive.android_launch_command(["android_core_flow"])[-3:],
                          ["--ez", "android_core_flow", "true"])
-        self.assertEqual(app_drive.ios_launch_command(["ios_core_flow"])[-2:], ["-ios_core_flow", "YES"])
+        self.assertEqual(app_drive.ios_launch_command(["ios_core_flow"], ["user_server_ai"])[-4:],
+                         ["-ios_core_flow", "YES", "-user_server_ai", "NO"])
         with self.assertRaisesRegex(ValueError, "Unknown flag"):
             app_drive.android_launch_command(["android_core_flw"])
 

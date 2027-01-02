@@ -14,8 +14,7 @@
 
 첫 기능 검증 플랫폼은 iOS입니다.
 Android는 기본 실행과 저장 검증을 함께 수행합니다.
-현재 두 앱에는 시작 화면과 DB 초기화만 있습니다.
-iOS 핵심 흐름과 개발 AI 연결은 기본 OFF로 구현했습니다.
+두 앱에 같은 핵심 흐름이 있습니다. 기본값은 iOS가 ON, Android가 OFF입니다. 개발 AI 연결은 기본 OFF입니다.
 사용자용 서버 AI와 Supabase 익명 인증의 설정·검증은 [SERVER_AI](SERVER_AI.md)를 따릅니다.
 iOS·Android Crashlytics의 로컬 실행과 iOS 심볼 업로드는 [CRASHLYTICS](CRASHLYTICS.md)를 따릅니다.
 Supabase DB·인증의 로컬 연결은 확인했습니다. 실제 앱·서버 전체 경로·API 평가·동기화·배포는 별도 작업입니다.
@@ -131,7 +130,7 @@ Codex 로그인 파일을 복사하지 않습니다. 개발자 본인만 이 경
 
 ```sh
 xcrun simctl launch booted dev.smallnext.app \
-  -ios_core_flow YES -development_ai_url http://127.0.0.1:8080
+  -user_server_ai NO -development_ai_url http://127.0.0.1:8080
 ```
 
 `POST /development/suggestions`는 ON일 때만 등록됩니다. OFF면 404입니다.
@@ -147,7 +146,7 @@ xcrun simctl launch booted dev.smallnext.app \
 실기기는 `.env`의 `API_BIND_ADDRESS`를 명시적 LAN 주소로 바꿉니다.
 `DEVELOPMENT_AI_TOKEN`이 없으면 LAN 개발 서버 시작을 거부합니다.
 로컬 토큰은 `openssl rand -hex 32`로 생성합니다. `.env`와 로컬 Xcode scheme의 실행 인자에만 보관합니다.
-Debug 앱의 Arguments에 `-development_ai_url http://Mac의LAN주소:8080`과 `-development_ai_token 로컬토큰`을 넣습니다.
+Debug 앱의 Arguments에 `-user_server_ai NO`, `-development_ai_url http://Mac의LAN주소:8080`과 `-development_ai_token 로컬토큰`을 넣습니다.
 앱은 `Authorization: Bearer`로 토큰을 전달합니다. localhost에도 토큰을 설정하면 인증을 요구합니다.
 LAN 평문 HTTP는 신뢰하는 개발 네트워크에서 본인 검증에만 사용합니다.
 Release는 HTTP 공급자와 설정 코드를 제외합니다. 평문 HTTP 허용 설정도 Debug에만 넣습니다.
@@ -219,15 +218,16 @@ xcodegen generate --spec apps/ios/project.yml
 앱 화면은 사용자 안내만 표시합니다.
 DB는 Application Support에 저장하며 시작 시 마이그레이션을 적용합니다.
 
-핵심 흐름은 `ios_core_flow` 플래그 뒤에 있습니다. 앱은 번들에 넣은 [등록 파일](../config/feature-flags.json)을 읽습니다.
-Debug 빌드에서만 실행 인자로 로컬 확인용 ON을 지정할 수 있습니다. Release 빌드는 실행 인자를 읽지 않습니다.
+핵심 흐름(`ios_core_flow`)과 서버 AI(`user_server_ai`)는 기본 ON입니다. 앱은 번들에 넣은 [등록 파일](../config/feature-flags.json)을 읽습니다.
+Debug 빌드에서만 실행 인자로 플래그를 바꿀 수 있습니다. Release 빌드는 실행 인자를 읽지 않습니다.
+인자 없이 실행한 Debug 앱은 서버 설정이 없으면 제안이 `사용 불가`입니다. 서버 없이 화면을 볼 때는 서버 AI를 끕니다.
 
 ```sh
-xcrun simctl launch booted dev.smallnext.app -ios_core_flow YES
+xcrun simctl launch booted dev.smallnext.app -user_server_ai NO
 ```
 
-Debug 빌드는 서버 주소가 없으면 고정 제안 공급자를 사용합니다. 서버 주소가 있으면 위 HTTP 공급자를 사용합니다.
-사용자용 서버 AI가 OFF인 Release 빌드는 `사용 불가`를 반환합니다.
+서버 AI를 끈 Debug 빌드는 개발 서버 주소가 없으면 고정 제안 공급자를 사용합니다. 주소가 있으면 위 HTTP 공급자를 사용합니다.
+운영 설정이 빠졌거나 서버 AI가 OFF인 Release 빌드는 `사용 불가`를 반환합니다.
 사용자용 서버 AI의 별도 플래그와 HTTPS·Supabase 설정은 [SERVER_AI](SERVER_AI.md)를 따릅니다.
 
 실행 화면에서 `설명·메모`를 누르거나 하단 막대 위 손잡이를 끌어올리면 시트가 열립니다.
