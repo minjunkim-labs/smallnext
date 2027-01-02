@@ -439,7 +439,8 @@ class CoreFlowScreenTest {
         }
         show(flow)
         waitForText("이대로 시작")
-        compose.onNodeWithText("정리하기").assertExists()
+        // 목표 문구는 머리줄에 있고 `목표` 버튼의 값으로 읽힌다.
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "정리하기")).assertExists()
         compose.onNodeWithText("현재 상태").assertDoesNotExist()
         runBlocking {
             flow.startNewGoal()
