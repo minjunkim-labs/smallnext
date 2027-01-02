@@ -110,6 +110,26 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertEqual(actionFrame(hintSeen: false), actionFrame(hintSeen: true))
     }
 
+    /// 가로 화면에서도 `완료`·`더 작게`·`나중에`가 스크롤하지 않아도 아래 한 줄에 있다.
+    func testLandscapePinsTheThreeCommandsInOneRow() {
+        continueAfterFailure = false
+        let app = localApp()
+        startLocalGoal(app, goal: "가로 화면 검증 \(UUID().uuidString)", firstAction: "목표와 관련된 첫 자료 하나 열기")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let complete = app.buttons["완료"]
+        XCTAssertTrue(complete.waitForExistence(timeout: 10))
+        for title in ["완료", "더 작게", "나중에"] {
+            let button = app.buttons[title]
+            XCTAssertTrue(button.isHittable, title)
+            XCTAssertEqual(button.frame.minY, complete.frame.minY, accuracy: 1, title)
+            XCTAssertEqual(button.frame.height, 52, accuracy: 1, title)
+        }
+        XCTAssertEqual(complete.frame.width / app.buttons["나중에"].frame.width, 1.6, accuracy: 0.05)
+        XCTAssertFalse(app.buttons["힌트 닫기"].exists)
+        XCTAssertNotNil(attach(app, name: "action-landscape"))
+    }
+
     func testLocalCoreFlowPreservesProgressDuringGoalManagement() throws {
         continueAfterFailure = false
         let app = localApp()

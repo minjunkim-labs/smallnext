@@ -178,7 +178,7 @@ internal fun arrivedNextAction(sameGoal: Boolean, shown: ProgressScreen, shownDe
 /** iOS 접근성 글꼴 크기(AX1 이상)에 대응하는 글꼴 배율이다. 이 배율부터 머리 영역을 쌓고 고정 버튼을 본문으로 옮긴다. */
 internal const val LARGE_FONT_SCALE = 1.5f
 
-/** iOS의 세로 compact 크기에 대응한다. 가로 화면에서는 고정 막대가 화면을 가린다. */
+/** iOS의 세로 compact 크기에 대응한다. 이보다 낮은 창에서는 고정 막대를 버튼 한 줄로 줄이고, 시트를 낮은 높이에 맞춘다. */
 private const val COMPACT_HEIGHT = 480
 
 /**
@@ -315,7 +315,7 @@ internal fun CoreFlowScreen(
                 Haptics.complete(view)
                 // 병이 숨은 동안(큰 글꼴)에는 연출 중에도 병을 숨기고, 모션 줄이기처럼 불티 없이 문구와 햅틱만 남긴다(DESIGN 큰 글꼴).
                 // 질문이 본문에 있었으면 연출과 함께 막대가 다시 나와 남는 공간이 달라진다. 이때는 높이를 남기지 않는다.
-                val barReturns = !largeText && !compactHeight && (shown as? ProgressScreen.CurrentAction)?.smaller is SmallerStatus.Question
+                val barReturns = !largeText && (shown as? ProgressScreen.CurrentAction)?.smaller is SmallerStatus.Question
                 completion = Completion(
                     old.id, anchors.text, shownCompleted, reduced() || anchors.jar == null,
                     jar = anchors.jar != null, contentHeight = if (barReturns) 0 else anchors.contentHeights[old.id] ?: 0,
@@ -473,7 +473,7 @@ internal fun CoreFlowScreen(
     // 화면 값이 바뀐 뒤 위 효과가 `completion`을 정하기 전까지는 직전 화면(`shown`)으로 본다. 그 틈에 고정을 풀면
     // 나가는 행동 화면이 본문 명령을 그려 병이 숨고, 완료 연출이 병 없이 시작된다.
     val pinned = (screen is ProgressScreen.CurrentAction || shown is ProgressScreen.CurrentAction || completion != null) &&
-        !largeText && !compactHeight && !asking
+        !largeText && !asking
     val scroll = rememberScrollState()
     val currentCardId = (screen as? ProgressScreen.CurrentAction)?.card?.id
     // 누른 카드의 ID를 넘겨 그사이 바뀐 카드에는 실행하지 않는다.
@@ -511,8 +511,9 @@ internal fun CoreFlowScreen(
                         ActionBar(
                             current?.smaller,
                             dismissHint.takeIf { current != null },
+                            compact = compactHeight,
                             // 시트가 열려 있으면 실패 문구는 시트 안에 있다.
-                            storageFailed && id != null && notesFor != id,
+                            storageFailed = storageFailed && id != null && notesFor != id,
                             // 완료·더 작게 연출이 도는 동안 잠시 누를 수 없고 투명도 0.4로 보인다(DESIGN).
                             enabled = id != null && scatter == null,
                             complete = { id?.let { completeCard(it) } },
