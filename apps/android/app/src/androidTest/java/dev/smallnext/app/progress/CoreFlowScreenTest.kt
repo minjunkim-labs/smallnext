@@ -55,6 +55,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.IntSize
@@ -672,6 +673,40 @@ class CoreFlowScreenTest {
                 }
             }
         }
+    }
+
+    /** 화면에 그린 글자의 크기(sp)와 굵기다. */
+    private fun textStyle(text: String): Pair<Float, FontWeight?> {
+        val results = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        return results.single().layoutInput.style.let { it.fontSize.value to it.fontWeight }
+    }
+
+    // 폭 320dp, 보통 글꼴에서 막대 버튼의 글자는 한 줄이고 높이는 52dp다. 완료 조건은 `약 N분`보다 크고, 글 아래 버튼은 막대 버튼보다 작고 가늘다.
+    @Test
+    fun barLabelsStayOnOneLineAt320dpAndTheDoneConditionOutranksQuietButtons() {
+        val flow = flowWithCard(first)
+        val scale = mutableStateOf(1f)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, scale.value)) {
+                SmallnextTheme { Box(Modifier.requiredWidth(320.dp)) { CoreFlowScreen(flow, true) } }
+            }
+        }
+        waitForText(first.task)
+        compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
+        for (label in listOf("완료", "더 작게", "나중에")) {
+            assertFullyLaidOut(label, unmerged = true, singleLine = true)
+            assertEquals(label, 52f, bounds(label).run { bottom - top }.value, 1f)
+            assertEquals(label, 16f to FontWeight.SemiBold, textStyle(label))
+        }
+        assertEquals(15f to FontWeight.Medium, textStyle("설명·메모"))
+        assertEquals(17f, textStyle("끝나면 ${first.doneWhen}").first)
+        assertEquals(15f, textStyle("약 ${first.estimatedMinutes}분").first)
+        // 배율 1.3에서도 띄어쓰기가 없는 `나중에`는 갈라지지 않는다.
+        scale.value = 1.3f
+        compose.waitForIdle()
+        assertFullyLaidOut("나중에", unmerged = true, singleLine = true)
     }
 
     // 넓은 창(태블릿, 펼친 접이식)에서 본문과 하단 막대의 내용은 좌우 여백을 포함해 560dp를 넘지 않고 가운데에 놓인다. 그보다 좁으면 창 폭을 다 쓴다.
@@ -1408,7 +1443,12 @@ class CoreFlowScreenTest {
         // 답 입력란의 테두리 대비를 위해 그러데이션 대신 단색 밤을 깐다(WCAG 1.4.11).
         assertEquals(FireflyColors.night.toArgb(), backgroundColor())
         assertHeading(question)
-        compose.onNode(hasSetTextAction() and hasText("가장 먼저 막히는 지점")).performTextInput("자료 위치를 모름")
+        assertEquals(18f to FontWeight.Bold, textStyle(question))
+        // 질문과 같은 말인 이름은 보이지 않고 입력란의 접근성 이름으로만 남는다.
+        val field = compose.onNode(hasSetTextAction() and hasText("가장 먼저 막히는 지점"))
+        compose.onAllNodes(hasText("가장 먼저 막히는 지점") and !hasSetTextAction(), useUnmergedTree = true).assertCountEquals(0)
+        assertEquals(12f, (field.getUnclippedBoundsInRoot().top - bounds(question).bottom).value, 1f)
+        field.performTextInput("자료 위치를 모름")
         compose.waitUntil(5_000) { flow.state.value.suggestionInput?.text == "자료 위치를 모름" }
         compose.onNodeWithText("답하기").assertHeightIsAtLeast(48.dp).performScrollTo().clickAfterTyping()
         waitForText("더 쉬운 행동을 준비하고 있어요.")

@@ -30,6 +30,7 @@ class KoreanLineBreakTest {
     fun everyTextStyleBreaksKoreanAtSpaces() {
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
         val layouts = mutableMapOf<String, TextLayoutResult>()
+        var styleCount = 0
         compose.setContent {
             SmallnextTheme {
                 val type = MaterialTheme.typography
@@ -38,6 +39,7 @@ class KoreanLineBreakTest {
                     "actionQuiet" to FireflyType.actionQuiet,
                     "completion" to FireflyType.completion,
                     "sheetTitle" to FireflyType.sheetTitle,
+                    "question" to FireflyType.question,
                     "fieldLabel" to FireflyType.fieldLabel,
                     "titleLarge" to type.titleLarge,
                     "titleMedium" to type.titleMedium,
@@ -46,6 +48,7 @@ class KoreanLineBreakTest {
                     "bodySmall" to type.bodySmall,
                     "labelLarge" to type.labelLarge,
                 )
+                styleCount = styles.size
                 Column {
                     for ((name, style) in styles) {
                         // 글자 크기에 맞춰 여러 줄이 되도록 폭을 좁힌다.
@@ -55,7 +58,8 @@ class KoreanLineBreakTest {
             }
         }
         compose.waitForIdle()
-        assertEquals(11, layouts.size)
+        assertTrue(styleCount > 0)
+        assertEquals(styleCount, layouts.size)
         for ((name, layout) in layouts) {
             assertTrue("$name: 여러 줄이어야 한다", layout.lineCount > 1)
             for (line in 0 until layout.lineCount - 1) {

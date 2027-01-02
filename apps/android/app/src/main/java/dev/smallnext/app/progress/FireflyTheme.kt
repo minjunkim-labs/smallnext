@@ -105,6 +105,8 @@ object FireflyType {
     val completion = bold.copy(fontSize = 26.sp, lineHeight = 36.sp)
     val screenTitle = bold.copy(fontSize = 28.sp, lineHeight = 37.sp)
     val sheetTitle = bold.copy(fontSize = 24.sp, lineHeight = 32.sp)
+    /** 본문 안에서 묻는 질문(`더 작게`)이다. 화면 제목인 질문은 [screenTitle]이다. */
+    val question = bold.copy(fontSize = 18.sp, lineHeight = 26.sp)
     /** 입력란·구역의 이름이다. */
     val fieldLabel = bold.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
 }
@@ -145,7 +147,8 @@ private val fireflyTypography = Typography().let { base ->
         bodyLarge = base.bodyLarge.copy(fontFamily = sans, fontSize = 17.sp, lineHeight = 25.sp).koreanWords(),
         bodyMedium = base.bodyMedium.copy(fontFamily = sans, fontSize = 15.sp, lineHeight = 22.sp).koreanWords(),
         bodySmall = base.bodySmall.copy(fontFamily = sans, fontSize = 13.sp, lineHeight = 19.sp).koreanWords(),
-        labelLarge = base.labelLarge.copy(fontFamily = sans, fontSize = 15.sp).koreanWords(),
+        // 주·윤곽·삭제·글자 버튼이 함께 쓰는 버튼 글자다.
+        labelLarge = base.labelLarge.copy(fontFamily = sans, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold).koreanWords(),
         headlineLarge = FireflyType.action,
     )
 }

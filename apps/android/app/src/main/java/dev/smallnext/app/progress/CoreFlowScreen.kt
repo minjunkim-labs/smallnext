@@ -134,6 +134,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -1177,7 +1178,10 @@ private fun ActionQuestionContent(
     }
 }
 
-/** 행동 요청의 확인 질문 하나다. 나타나면 초점을 질문으로 옮긴다. 더 작게의 답은 막힘 원인으로 저장된다. [isTitle]이면 질문이 화면 제목이고 입력란 이름은 읽히기만 한다. */
+/**
+ * 행동 요청의 확인 질문 하나다. 나타나면 초점을 질문으로 옮긴다. 더 작게의 답은 막힘 원인으로 저장된다. [isTitle]이면 질문이 화면 제목이다.
+ * 질문이 입력란의 이름을 대신하므로 이름([prompt])은 읽히기만 한다.
+ */
 @Composable
 internal fun QuestionAnswer(
     question: String,
@@ -1195,7 +1199,7 @@ internal fun QuestionAnswer(
         Text(
             question,
             Modifier.focusRequester(focus).focusable().semantics { heading() },
-            style = if (isTitle) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+            style = if (isTitle) MaterialTheme.typography.titleLarge else FireflyType.question,
         )
         LaunchedEffect(question) {
             // 고정 막대가 본문으로 옮겨져 배치된 다음에 스크롤한다. 질문과 답 입력란이 함께 보이게 한다.
@@ -1212,7 +1216,7 @@ internal fun QuestionAnswer(
             }
             // 이동·답 보내기 전에 이 답을 저장하도록 보고한다. 질문의 요청 ID를 함께 보고해 다른 질문의 답으로 저장하지 않는다.
             if (input != null) ReportDrafts { it.copy(answer = answer.text.toString(), requestId = input.requestId) }
-            LabeledField(stringResource(prompt), answer, placeholder = stringResource(example), labelShown = !isTitle)
+            LabeledField(stringResource(prompt), answer, placeholder = stringResource(example), labelShown = false)
             SuggestionButton(R.string.answer, enabled = answer.text.isNotBlank()) {
                 val text = answer.text.toString()
                 // 누른 순간 보던 질문의 요청 ID를 넘긴다. 그사이 다음 질문이 적용됐으면 이 답은 저장하지 않는다(#424).
@@ -1513,7 +1517,7 @@ private fun GoalField(@StringRes label: Int, @StringRes example: Int, state: Tex
 /**
  * 레이블을 입력란 위에 둔다(iOS `goalField`). 떠 있는 레이블은 큰 글꼴에서 테두리와 겹친다.
  * 레이블 위치는 `TextFieldState` 입력란만 정할 수 있다. 레이블은 입력란의 이름으로 읽히고 입력한 글자는 그대로 읽힌다.
- * 화면 제목이 이름을 대신하면 [labelShown]을 꺼 이름을 읽히기만 한다. [placeholder]는 예시라 이름으로 읽히지 않게 접근성 트리에서 뺀다.
+ * 화면 제목이나 질문이 이름을 대신하면 [labelShown]을 꺼 이름을 읽히기만 한다. [placeholder]는 예시라 이름으로 읽히지 않게 접근성 트리에서 뺀다.
  * [problem]은 입력란 바로 아래에 보이고, TalkBack은 이 입력란의 오류로 읽는다.
  */
 @Composable
@@ -1538,7 +1542,7 @@ internal fun LabeledField(
         placeholder = placeholder?.let { { Text(it, Modifier.clearAndSetSemantics {}) } },
         trailingIcon = trailingIcon,
         // 같은 문장은 입력란의 오류로 읽힌다. 두 번 읽히지 않게 보이는 글자는 접근성 트리에서 뺀다.
-        supportingText = problem?.let { { Text(it, Modifier.clearAndSetSemantics {}) } },
+        supportingText = problem?.let { { Text(it, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium) } },
         isError = problem != null,
         keyboardOptions = keyboardOptions,
         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = minLines),
@@ -1582,12 +1586,19 @@ internal fun scaledIcon(size: TextUnit): Dp = with(LocalDensity.current) { size.
 
 /** 아이콘과 이름([label])·값([value]) 한 줄이다. 한 문장으로 읽힌다. [strong]이면 값을 밝고 굵게 보인다. */
 @Composable
-internal fun MetaRow(label: String, value: String, strong: Boolean = true, icon: @Composable () -> Unit) = IconText(
+internal fun MetaRow(
+    label: String,
+    value: String,
+    strong: Boolean = true,
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+    icon: @Composable () -> Unit,
+) = IconText(
     buildAnnotatedString {
         append("$label ")
         withStyle(if (strong) SpanStyle(FireflyColors.ink, fontWeight = FontWeight.SemiBold) else SpanStyle()) { append(value) }
     },
     icon,
+    style,
 )
 
 @Composable
@@ -1595,8 +1606,7 @@ private fun IconText(text: String, icon: @Composable () -> Unit) = IconText(Anno
 
 /** 여러 줄이면 아이콘은 첫 줄에 맞춘다. */
 @Composable
-private fun IconText(text: AnnotatedString, icon: @Composable () -> Unit) {
-    val style = MaterialTheme.typography.bodyMedium
+private fun IconText(text: AnnotatedString, icon: @Composable () -> Unit, style: TextStyle = MaterialTheme.typography.bodyMedium) {
     Row(horizontalArrangement = Arrangement.spacedBy(FireflySpacing.compact)) {
         with(LocalDensity.current) {
             Box(Modifier.width(20.sp.toDp()).heightIn(min = style.lineHeight.toDp()), Alignment.Center) { icon() }
@@ -1616,7 +1626,8 @@ internal fun Chip(text: String, modifier: Modifier = Modifier, @DrawableRes icon
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = FireflySpacing.compact),
     ) {
         if (icon != null) DecorativeIcon(icon, Modifier.padding(end = FireflySpacing.compact), tint = FireflyColors.firefly)
-        Text(text, if (icon != null) Modifier.weight(1f) else Modifier)
+        // 칩은 버튼보다 조용하게 15 그대로 둔다(iOS 칩과 같은 크기).
+        Text(text, if (icon != null) Modifier.weight(1f) else Modifier, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
     }
 }
 

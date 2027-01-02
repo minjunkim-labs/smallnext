@@ -139,7 +139,7 @@ internal fun ActionContent(
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 MetaRow(stringResource(R.string.estimate_label), stringResource(R.string.minutes_value, card.estimatedMinutes)) { DecorativeIcon(R.drawable.ic_clock) }
-                MetaRow(stringResource(R.string.done_when_label), card.doneWhen) { DecorativeIcon(R.drawable.ic_flag) }
+                MetaRow(stringResource(R.string.done_when_label), card.doneWhen, style = MaterialTheme.typography.bodyLarge) { DecorativeIcon(R.drawable.ic_flag) }
                 // 남은 범위는 원래 행동 옆의 작은 빛으로 남는다. 되돌리거나 완료할 때까지 켜져 있다.
                 card.origin?.let { MetaRow(stringResource(R.string.split_origin), it.task, strong = false) { RemainingLight() } }
             }
@@ -313,13 +313,21 @@ private fun Secondary(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = FireflyColors.inkSecondary)
 }
 
-/** 테두리 없는 글자 버튼이다. 행동 글 근처는 그러데이션이 밝아 선 색 테두리가 3:1을 못 지키므로 테두리를 두지 않는다. */
+/**
+ * 테두리 없는 글자 버튼이다. 행동 글 근처는 그러데이션이 밝아 선 색 테두리가 3:1을 못 지키므로 테두리를 두지 않는다.
+ * 완료 조건보다 눈에 띄지 않게 다른 버튼보다 작고 가는 글자를 쓴다.
+ */
 @Composable
 private fun QuietButton(@StringRes title: Int, @DrawableRes icon: Int, onClick: () -> Unit) {
     // 아이콘의 왼쪽을 행동 글과 맞춘다.
     TextButton(onClick, Modifier.heightIn(min = FireflySpacing.touchMin), contentPadding = PaddingValues(end = 12.dp)) {
         DecorativeIcon(icon)
-        Text(stringResource(title), Modifier.padding(start = 8.dp), color = FireflyColors.ink)
+        Text(
+            stringResource(title),
+            Modifier.padding(start = 8.dp),
+            color = FireflyColors.ink,
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+        )
     }
 }
 
@@ -388,8 +396,8 @@ private fun BarOutline(@StringRes title: Int, modifier: Modifier, enabled: Boole
         shape = FireflyShapes.button,
         colors = outlineButtonColors(paused = paused),
         border = outlineButtonBorder,
-        // 좁은 화면(320dp)에서도 글자가 잘리지 않게 좌우 여백을 줄인다. 모자라면 줄바꿈하고 버튼이 높아진다.
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        // 좁은 화면(320dp)과 글꼴 배율 1.3에서도 `나중에`가 낱말 가운데에서 갈라지지 않게 좌우 여백을 줄인다. 모자라면 줄바꿈하고 버튼이 높아진다.
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
     ) { Text(stringResource(title), textAlign = TextAlign.Center) }
 }
 

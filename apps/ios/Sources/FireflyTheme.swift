@@ -69,6 +69,8 @@ enum Motion {
 /// 굵은 역할은 DESIGN의 크기를 기준으로 사용자의 글꼴 크기 설정에 맞춰 늘어난다.
 enum FireflyType {
     case action, actionQuiet, completion, screenTitle, sheetTitle
+    /// 본문 안에서 묻는 질문(`더 작게`)이다. 화면 제목인 질문은 `screenTitle`이다.
+    case question
     /// 입력란 이름과 시트의 구역 이름이다. 늘 보조 글자 색이다.
     case fieldLabel
     /// 설명·힌트·메타 줄의 이름과 값이다. 값(`metaValue`)만 굵다.
@@ -81,6 +83,7 @@ enum FireflyType {
         case .completion: (26, .title)
         case .screenTitle: (28, .title)
         case .sheetTitle: (24, .title2)
+        case .question: (18, .headline)
         case .fieldLabel: (14, .subheadline)
         case .secondary, .metaValue: nil
         }
