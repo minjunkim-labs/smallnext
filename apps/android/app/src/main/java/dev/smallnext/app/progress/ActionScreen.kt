@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import dev.smallnext.app.R
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -140,7 +141,7 @@ internal fun ActionContent(
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 MetaRow(stringResource(R.string.estimate_label), stringResource(R.string.minutes_value, card.estimatedMinutes)) { DecorativeIcon(R.drawable.ic_clock) }
-                MetaRow(stringResource(R.string.done_when_label), card.doneWhen) { DecorativeIcon(R.drawable.ic_flag) }
+                MetaRow(stringResource(R.string.done_when_label), card.doneWhen, style = MaterialTheme.typography.bodyLarge) { DecorativeIcon(R.drawable.ic_flag) }
                 // 남은 범위는 원래 행동 옆의 작은 빛으로 남는다. 되돌리거나 완료할 때까지 켜져 있다.
                 card.origin?.let { MetaRow(stringResource(R.string.split_origin), it.task, strong = false) { RemainingLight() } }
             }
@@ -314,13 +315,21 @@ private fun Secondary(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = FireflyColors.inkSecondary)
 }
 
-/** 테두리 없는 글자 버튼이다. 행동 글 근처는 그러데이션이 밝아 선 색 테두리가 3:1을 못 지키므로 테두리를 두지 않는다. */
+/**
+ * 테두리 없는 글자 버튼이다. 행동 글 근처는 그러데이션이 밝아 선 색 테두리가 3:1을 못 지키므로 테두리를 두지 않는다.
+ * 완료 조건보다 눈에 띄지 않게 다른 버튼보다 작고 가는 글자를 쓴다.
+ */
 @Composable
 private fun QuietButton(@StringRes title: Int, @DrawableRes icon: Int, onClick: () -> Unit) {
     // 아이콘의 왼쪽을 행동 글과 맞춘다.
     TextButton(onClick, Modifier.heightIn(min = FireflySpacing.touchMin), contentPadding = PaddingValues(end = 12.dp)) {
         DecorativeIcon(icon)
-        Text(stringResource(title), Modifier.padding(start = 8.dp), color = FireflyColors.ink)
+        Text(
+            stringResource(title),
+            Modifier.padding(start = 8.dp),
+            color = FireflyColors.ink,
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+        )
     }
 }
 
@@ -343,11 +352,13 @@ private fun SmallerHintRow(dismiss: () -> Unit) {
  * 더 작게를 기다리거나 실패하면 막대 위 줄에 상태와 `취소`가 나온다. 그 줄의 높이를 미리 잡아 버튼이 움직이지 않고, `취소`는 `더 작게` 자리에 오지 않는다(#64).
  * 같은 줄에 [dismissHint]가 있는 동안 한 번만 보이는 `더 작게` 힌트가 나온다. 힌트가 사라져도 버튼과 병은 움직이지 않는다.
  * 막대 위 손잡이를 끌어올리면 `설명·메모` 시트가 열린다. 같은 시트는 화면의 `설명·메모` 버튼으로도 연다.
+ * 낮은 창([compact])에서는 행동 글이 보일 자리를 남기려고 버튼 한 줄만 둔다. 손잡이와 힌트는 없고, 상태 줄은 기다리거나 실패한 동안에만 버튼 위에 나온다.
  */
 @Composable
 internal fun ActionBar(
     smallerStatus: SmallerStatus?,
     dismissHint: (() -> Unit)?,
+    compact: Boolean,
     storageFailed: Boolean,
     enabled: Boolean = true,
     complete: () -> Unit,
@@ -356,12 +367,18 @@ internal fun ActionBar(
     defer: () -> Unit,
     openNotes: () -> Unit,
 ) {
-    Column(Modifier.padding(horizontal = FireflySpacing.screenX).padding(bottom = 12.dp).alpha(if (enabled) 1f else .4f), Arrangement.spacedBy(8.dp)) {
-        NotesHandle { if (enabled) openNotes() }
+    // 손잡이가 없으면 스크롤하는 본문이 버튼에 붙지 않게 위를 띄운다.
+    val edges = Modifier.padding(horizontal = FireflySpacing.screenX).padding(top = if (compact) 8.dp else 0.dp, bottom = 12.dp)
+    Column(edges.alpha(if (enabled) 1f else .4f), Arrangement.spacedBy(8.dp)) {
+        if (!compact) NotesHandle { if (enabled) openNotes() }
         if (storageFailed) StorageFailure()
         val gate = LocalConsentGate.current
         if (gate.declined) ConsentDeclined()
-        ReservingHeight({ SmallerLine(SmallerStatus.Waiting, {}, enabled = false) }) { if (dismissHint != null) SmallerHintRow(dismissHint) else SmallerLine(smallerStatus, cancel) }
+        if (compact) {
+            SmallerLine(smallerStatus, cancel)
+        } else {
+            ReservingHeight({ SmallerLine(SmallerStatus.Waiting, {}, enabled = false) }) { if (dismissHint != null) SmallerHintRow(dismissHint) else SmallerLine(smallerStatus, cancel) }
+        }
         // 한 버튼의 글자가 두 줄이 돼도 세 버튼의 높이가 같다.
         Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
             Button(complete, Modifier.weight(1.6f).heightIn(min = FireflySpacing.barButton).fillMaxHeight(), enabled, shape = FireflyShapes.button, colors = primaryButtonColors(paused = true)) {
@@ -382,8 +399,8 @@ private fun BarOutline(@StringRes title: Int, modifier: Modifier, enabled: Boole
         shape = FireflyShapes.button,
         colors = outlineButtonColors(paused = paused),
         border = outlineButtonBorder,
-        // 좁은 화면(320dp)에서도 글자가 잘리지 않게 좌우 여백을 줄인다. 모자라면 줄바꿈하고 버튼이 높아진다.
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        // 좁은 화면(320dp)과 글꼴 배율 1.3에서도 `나중에`가 낱말 가운데에서 갈라지지 않게 좌우 여백을 줄인다. 모자라면 줄바꿈하고 버튼이 높아진다.
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
     ) { Text(stringResource(title), textAlign = TextAlign.Center) }
 }
 
@@ -432,15 +449,19 @@ private fun RemainingLight() {
 }
 
 /**
- * 완료 직후의 화면이다. 행동 글 자리에 `하나 끝났어요.`가 바로 페이드로 나온다. 병이 숨어 있었으면 병 없이 문구만 보인다.
+ * 완료 직후의 화면이다. 행동 글 자리에 `하나 끝났어요.`가 불티가 옅어진 뒤 페이드로 나온다. 병이 숨어 있었으면 병 없이 문구만 보인다.
  * 병은 불티가 닿기 전까지 누르기 전의 수를, 닿은 뒤([arrived])에는 하나 더한 수를 보인다.
- * 모션 줄이기에서는 문구가 바로 보이고 병에 새 점이 바로 나타난다.
+ * 불티가 없으면([reduceMotion]) 문구가 바로 보이고 병에 새 점이 바로 나타난다.
  */
 @Composable
 internal fun CompletionStage(completion: Completion, arrived: Boolean, availableHeight: Dp, reduceMotion: Boolean, anchors: EffectAnchors) {
     val alpha = remember(completion) { Animatable(if (reduceMotion) 1f else 0f) }
     LaunchedEffect(completion) {
-        if (!reduceMotion) alpha.animateTo(1f, tween(FireflyMotion.TEXT_FADE_MILLIS))
+        if (!reduceMotion) {
+            // 불티와 연출 종료는 실제 시간을 쓴다. tween의 지연은 애니메이터 배율을 따라 늘어나 문구가 연출이 끝난 뒤에 나올 수 있다.
+            delay((FireflyMotion.COMPLETE_MILLIS * FireflyMotion.COMPLETE_TEXT).toLong())
+            alpha.animateTo(1f, tween(FireflyMotion.TEXT_FADE_MILLIS))
+        }
     }
     val count = completion.completedBefore + if (arrived) 1 else 0
     // 상한을 넘긴 완료는 보이는 수가 그대로이고 병 안의 무리가 한 번 함께 반짝인다.

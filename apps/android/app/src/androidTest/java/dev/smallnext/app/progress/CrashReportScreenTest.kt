@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
@@ -21,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -113,6 +115,28 @@ class CrashReportScreenTest {
         tap("오류 기록 보내기 끄기")
         compose.onNodeWithText(off).assertExists()
         assertEquals(false, stored)
+    }
+
+    // 철회, 오류 기록 설정, 삭제 순서다. 삭제 버튼은 위 묶음과 24dp 떨어져 철회와 붙어 보이지 않는다.
+    @Test
+    fun aiInfoSeparatesDeletionFromWithdrawal() {
+        stored = true
+        val reports = launch(crashed = false)
+        val model = ConsentModel(CoroutineScope(SupervisorJob() + Dispatchers.Main))
+        compose.setContent {
+            SmallnextTheme {
+                CompositionLocalProvider(LocalCrashReports provides reports) {
+                    AIInfoSection(
+                        granted = true, hasLocalData = true, privacyPolicyUrl = null, uriHandler = LocalUriHandler.current,
+                        withdraw = {}, deleteLocalData = {}, model = model,
+                    )
+                }
+            }
+        }
+        val (withdraw, setting, delete) = listOf("AI 전송 동의 철회", "오류 기록 보내기 끄기", "이 기기의 목표와 기록 삭제")
+            .map { compose.onNodeWithText(it).assertHeightIsAtLeast(48.dp).getUnclippedBoundsInRoot() }
+        assertTrue(withdraw.bottom < setting.top)
+        assertEquals(24f, (delete.top - setting.bottom).value, 1f)
     }
 
     @Test

@@ -123,6 +123,62 @@ final class FireflyMathTests: XCTestCase {
         XCTAssertEqual(Embers.completion(text, jar: jar, 5, 0.1).1, 1)
     }
 
+    /// 완료 문구는 불티가 옅어진 뒤 나온다. 병으로 가는 0번은 뺀다. 기대값은 Android `FireflyMathTest`와 같다.
+    func testCompletionEmbersAreFaintWhenTheDoneTextAppears() {
+        let text = CGRect(x: 20, y: 300, width: 300, height: 60)
+        for i in 1..<Embers.count(text) {
+            let drawn = { (t: Double) in Embers.completion(text, jar: CGPoint(x: 200, y: 120), i, t).1 * Embers.completionOpacity }
+            XCTAssertLessThan(drawn(FireflyMotion.completeText), 0.3, "\(i)")
+            XCTAssertGreaterThan(drawn(0.45), 0.3, "\(i)")
+        }
+    }
+
+    /// 낱말 폭으로 줄 수를 세는 가짜 글로 폭 찾기를 본다. 한 줄 높이는 40이다.
+    func testBalancedWidthKeepsTheHeightAndNeverSplitsWords() {
+        func height(_ words: [CGFloat], _ width: CGFloat) -> CGFloat {
+            var lines = 1, x: CGFloat = 0
+            for word in words {
+                if x > 0, x + 10 + word > width { lines += 1; x = word } else { x += (x > 0 ? 10 : 0) + word }
+            }
+            return CGFloat(lines) * 40
+        }
+        func balanced(_ words: [CGFloat], _ full: CGFloat) -> (width: CGFloat, measured: Int) {
+            var measured = 0
+            let width = BalancedTextLayout.balancedWidth(full, longestWord: words.max() ?? 0) { measured += 1; return height(words, $0) }
+            return (width, measured)
+        }
+        // 한 줄이면 그대로다.
+        XCTAssertEqual(balanced([60, 60], 300).width, 300)
+        // 셋과 하나로 나뉘던 낱말 넷은 둘씩 나뉜다.
+        XCTAssertEqual(balanced([60, 60, 60, 60], 230).width, 130, accuracy: 1)
+        // 가장 긴 낱말보다 좁아지지 않고, 낱말이 전체 폭보다 길면 그대로다.
+        XCTAssertGreaterThanOrEqual(balanced([30, 200, 50], 240).width, 200)
+        XCTAssertEqual(balanced([300, 50], 240).width, 240)
+        let samples: [[CGFloat]] = [[60, 60, 60, 60], [80, 30, 120, 50, 90], [30, 200, 50], [40, 70, 20, 90, 60, 110, 30]]
+        for words in samples {
+            for full in stride(from: CGFloat(210), through: 512, by: 7) {
+                let result = balanced(words, full)
+                XCTAssertLessThanOrEqual(result.width, full)
+                XCTAssertEqual(height(words, result.width), height(words, full), "\(words) \(full)")
+                XCTAssertLessThanOrEqual(result.measured, 10)
+            }
+        }
+    }
+
+    /// 실제 글도 줄 수는 그대로이고 가장 긴 줄이 짧아진다.
+    @MainActor
+    func testBalancedTextNarrowsTheLongestLineWithoutAddingLines() throws {
+        func size(_ view: some View) throws -> CGSize {
+            let renderer = ImageRenderer(content: view.font(.system(size: 32, weight: .bold)))
+            renderer.proposedSize = ProposedViewSize(width: 225, height: nil)
+            return try XCTUnwrap(renderer.uiImage).size
+        }
+        let text = "가나 다라 마바 사아"
+        let plain = try size(koreanText(text)), balanced = try size(BalancedText(text: text))
+        XCTAssertEqual(balanced.height, plain.height, accuracy: 1)
+        XCTAssertLessThan(balanced.width, plain.width - 30)
+    }
+
     /// 예시 칩은 폭을 넘으면 다음 줄로 넘어가고 서로 겹치지 않는다.
     func testWrapLayoutMovesChipsThatDoNotFitToTheNextRow() {
         let sizes = [CGSize(width: 100, height: 48), CGSize(width: 90, height: 48), CGSize(width: 120, height: 60)]

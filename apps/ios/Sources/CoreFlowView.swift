@@ -102,17 +102,21 @@ struct CoreFlowView: View {
                 actionBar(smaller)
             }
         }
-        // 막대와 상태 표시줄 뒤까지 바탕 하나가 이어진다.
-        .background { nightBackground.ignoresSafeArea() }
-        // 불티 층은 화면 위에 겹치지만 터치를 받지 않고 스크린리더가 건너뛴다.
-        .overlay {
+        // 완료 불티는 글자를 덮지 않게 바탕과 글 사이에 그린다. 불티 층은 터치를 받지 않고 스크린리더가 건너뛴다.
+        .background {
             if let completion, !completion.reduced {
                 EmberLayer(key: completion.id) { context, seconds in
                     context.drawCompletion(completion, jar: jarFrame, seconds: seconds)
                 }
                 // 완료는 애니메이션 안에서 시작한다. 불티는 페이드 없이 바로 나온다.
                 .transition(.identity)
-            } else if let scatter {
+            }
+        }
+        // 막대와 상태 표시줄 뒤까지 바탕 하나가 이어진다.
+        .background { nightBackground.ignoresSafeArea() }
+        // 더 작게 불티는 화면 위에 겹친다.
+        .overlay {
+            if let scatter {
                 EmberLayer(key: scatter.id) { context, seconds in context.drawScatter(scatter, seconds: seconds) }
             }
         }
@@ -221,8 +225,15 @@ struct CoreFlowView: View {
                 VStack(alignment: .leading, spacing: FireflySpacing.section) {
                     // 머리줄은 최종 목표 문구를 보이지 않는다. 목표 문구는 `목표` 시트에서만 본다.
                     headerLayout {
-                        Button("목표") { showingGoals = true }
-                            .buttonStyle(.fireflyLeading)
+                        Button { showingGoals = true } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                koreanText("목표").font(.subheadline.weight(.semibold))
+                                // 시트가 열린다는 뜻의 장식이다.
+                                FireflyIcon(name: "chevron.down", size: 14).font(.caption2.weight(.semibold))
+                            }
+                        }
+                        .buttonStyle(.fireflyLeading)
+                        .accessibilityLabel("목표")
                         if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                         if let completedCount {
                             // 목표 완료로 읽히지 않게 스크린리더에는 행동 수로 읽힌다.
@@ -527,7 +538,7 @@ struct CoreFlowView: View {
                 .fireflyField()
             if let problem {
                 koreanText(problem)
-                    .font(.footnote)
+                    .font(.subheadline)
                     .foregroundStyle(FireflyColor.danger)
                     .fixedSize(horizontal: false, vertical: true)
                     // 입력란의 이름과 함께 읽히므로 두 번 읽지 않게 한다.
@@ -698,7 +709,7 @@ struct CoreFlowView: View {
         HStack(spacing: FireflySpacing.compact) {
             Group {
                 if showingAIInfo {
-                    Button { showingAIInfo = false } label: { FireflyIcon(name: "chevron.left", color: FireflyColor.ink) }
+                    Button { showingAIInfo = false } label: { Image(systemName: "chevron.left") }
                         .buttonStyle(.fireflyLeading)
                         .accessibilityLabel("뒤로")
                 } else {
@@ -871,8 +882,8 @@ struct CoreFlowView: View {
             Button {
                 goalStatement = goal.statement
                 editingGoal = true
-            } label: { FireflyIcon(name: "pencil", color: FireflyColor.ink) }
-            .buttonStyle(.fireflyQuiet)
+            } label: { Image(systemName: "pencil") }
+            .buttonStyle(.fireflyQuietTrailing)
             .accessibilityLabel("문구 수정")
         }
     }
@@ -957,17 +968,16 @@ struct CoreFlowView: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { reportJar($0) }
             VStack(alignment: .leading, spacing: FireflySpacing.command) {
                 let quiet = card.origin != nil
-                koreanText(card.task)
+                BalancedText(text: card.task)
                     .fireflyFont(quiet ? .actionQuiet : .action)
                     // 행동 글의 빛 번짐은 약하게 둔다. 원래 행동이 함께 보일 때는 두지 않는다.
                     .shadow(color: FireflyColor.firefly.opacity(quiet ? 0 : 0.28), radius: 9)
-                    .fixedSize(horizontal: false, vertical: true)
+                    // 불티가 출발하는 자리는 고른 글의 폭이 아니라 본문 폭 전체다(Android와 같음).
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { textFrame = $0 }
                 VStack(alignment: .leading, spacing: 6) {
                     metaRow("clock", "약", "\(card.estimatedMinutes)분")
-                    metaRow("flag", "끝나면", card.doneWhen)
+                    metaRow("flag", "끝나면", card.doneWhen, font: .body)
                     if let origin = card.origin {
                         // 남은 범위는 원래 행동 앞의 작은 빛으로 남는다. 되돌리거나 완료할 때까지 켜져 있다.
                         HStack(alignment: .firstTextBaseline, spacing: FireflySpacing.compact) {
@@ -1022,23 +1032,27 @@ struct CoreFlowView: View {
     }
 
     /// 아이콘, 보조 글자 이름, 굵은 값이 한 줄이다. 이름과 값은 한 글로 이어져 읽히고 함께 줄을 바꾼다.
-    private func metaRow(_ icon: String, _ name: String, _ value: String) -> some View {
+    private func metaRow(_ icon: String, _ name: String, _ value: String, font: Font = .subheadline) -> some View {
         let label = KoreanWords.text(name + " ").foregroundStyle(FireflyColor.inkSecondary)
         let text = KoreanWords.text(value).fontWeight(.semibold)
         return HStack(alignment: .firstTextBaseline, spacing: FireflySpacing.compact) {
             FireflyIcon(name: icon)
-            (label + text).fixedSize(horizontal: false, vertical: true)
+            (label + text).font(font)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("\(name) \(value)")
         }
+        // 글자 크기가 달라도 아이콘 크기는 줄마다 같다.
         .fireflyFont(.secondary)
     }
 
+    /// 행동 글 아래의 조용한 버튼이다. 완료 조건보다 눈에 띄지 않게 다른 글자 버튼보다 작고 가는 글자를 쓴다.
     private func iconButton(_ title: String, icon: String, action: @escaping @MainActor () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: FireflySpacing.compact) {
                 FireflyIcon(name: icon)
                 koreanText(title)
             }
+            .font(.subheadline.weight(.medium))
         }
         .buttonStyle(.fireflyQuiet)
         .accessibilityLabel(title)
@@ -1138,18 +1152,24 @@ struct CoreFlowView: View {
     /// 하단 고정 막대다. `완료`(약 1.6배 넓게), `더 작게`, `나중에`가 한 줄에 있다.
     /// 더 작게를 기다리거나 실패하면 막대 위 줄에 상태와 `취소`가 나온다. 한 줄 높이를 미리 잡아 버튼이 움직이지 않고 `취소`가 `더 작게` 자리에 오지 않는다(#64). 한 번 보이는 힌트도 이 줄에 나온다.
     /// 막대 위 손잡이를 끌어올리면 `설명·메모` 시트가 열린다. 같은 시트는 보이는 `설명·메모` 버튼으로도 연다.
+    /// 낮은 화면(가로)에서는 행동 글이 보일 자리를 남기려고 버튼 한 줄만 둔다. 손잡이와 힌트는 없고, 상태 줄은 기다리거나 실패한 동안에만 버튼 위에 나온다.
     private func actionBar(_ smaller: SmallerStatus?) -> some View {
-        VStack(alignment: .leading, spacing: FireflySpacing.compact) {
-            notesHandle.disabled(effectRunning)
+        let short = verticalSizeClass == .compact
+        return VStack(alignment: .leading, spacing: FireflySpacing.compact) {
+            if !short { notesHandle.disabled(effectRunning) }
             // 누른 버튼 가까이에 실패를 보여준다.
             if storageFailed { storageFailureText }
             if consent.declined { declinedText }
-            // 상태와 `취소`, 힌트가 함께 쓰는 한 줄이다.
-            // `Group`은 내용이 비면 높이를 잡지 않는다. 비어 있을 때도 자리를 지키도록 `ZStack`에 둔다.
-            ZStack(alignment: .leading) {
-                if smallerHintShown { smallerHint } else { smallerLine(smaller) }
+            if short {
+                smallerLine(smaller)
+            } else {
+                // 상태와 `취소`, 힌트가 함께 쓰는 한 줄이다.
+                // `Group`은 내용이 비면 높이를 잡지 않는다. 비어 있을 때도 자리를 지키도록 `ZStack`에 둔다.
+                ZStack(alignment: .leading) {
+                    if smallerHintShown { smallerHint } else { smallerLine(smaller) }
+                }
+                .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, minHeight: FireflySpacing.touchMin, alignment: .leading)
             WeightedRowLayout {
                 barButton("완료", kind: .primary) { try complete() }
                 barButton("더 작게", kind: .outline, asksAI: true) { try flow.makeSmaller() }
@@ -1159,6 +1179,8 @@ struct CoreFlowView: View {
             .fireflyPaused(effectRunning)
         }
         .padding(.horizontal, FireflySpacing.screenX)
+        // 손잡이가 없으면 스크롤하는 본문이 버튼에 붙지 않게 위를 띄운다.
+        .padding(.top, short ? FireflySpacing.compact : 0)
         .padding(.bottom, FireflySpacing.command)
         .frame(maxWidth: FireflySpacing.contentMaxWidth)
         .frame(maxWidth: .infinity)
@@ -1240,9 +1262,9 @@ struct CoreFlowView: View {
     }
 
     /// 행동 글 길이와 관계없이 '완료'·'더 작게'·'나중에'를 화면 아래에 둔다(#61).
-    /// 답 입력은 높아서, 접근성 글자 크기와 가로 화면은 막대가 화면을 가려서 본문에 둔다.
+    /// 답 입력은 높아서, 접근성 글자 크기는 막대가 화면을 가려서 본문에 둔다. 낮은 화면(가로)에서는 막대를 버튼 한 줄로 줄여 고정한다.
     private func pinsCommands(_ smaller: SmallerStatus?) -> Bool {
-        if dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact { return false }
+        if dynamicTypeSize.isAccessibilitySize { return false }
         if case .question = smaller { return false }
         return true
     }
@@ -1306,20 +1328,14 @@ struct CoreFlowView: View {
         suggestionButton("더 작게", prominent: false, command: barCommand { try flow.makeSmaller() })
     }
 
-    /// `asTitle`이면 질문이 화면 제목이다. VoiceOver는 입력란의 이름으로 `label`을 읽고, 없으면 질문을 읽는다.
+    /// `asTitle`이면 질문이 화면 제목이다. 질문이 이름을 대신하므로 입력란 위에 이름을 보이지 않는다. VoiceOver는 입력란의 이름으로 `label`을 읽고, 없으면 질문을 읽는다.
     private func questionAnswer(_ question: String, label: String? = nil, prompt: String, asTitle: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: FireflySpacing.command) {
-            Group {
-                if asTitle {
-                    koreanText(question).fireflyFont(.screenTitle)
-                } else {
-                    koreanText(question).font(.headline)
-                }
-            }
+            koreanText(question)
+                .fireflyFont(asTitle ? .screenTitle : .question)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($questionFocused)
-            if let label { koreanText(label).fireflyFont(.fieldLabel) }
             TextField(label ?? question, text: suggestionBinding($answerText), prompt: fireflyPrompt(prompt), axis: .vertical)
                 .font(.body)
                 .accessibilityLabel(label ?? question)
@@ -1627,7 +1643,7 @@ struct CoreFlowView: View {
         try flow.complete()
         guard completedCount == completedBefore + 1 else { return }
         completionArrived = false
-        // 완료를 누른 직후 햅틱과 `하나 끝났어요.`를 바로 낸다. 병에 닿는 순간은 병의 새 점만 켠다.
+        // 완료를 누른 직후 햅틱을 낸다. `하나 끝났어요.`는 불티가 옅어진 뒤 나온다. 병에 닿는 순간은 병의 새 점만 켠다.
         Haptics.complete()
         // 질문이 본문에 있었으면 연출과 함께 막대가 다시 나와 남는 공간이 달라진다. 이때는 높이를 남기지 않는다.
         let barReturns = pinsCommands(nil) && !pinsCommands(smaller)

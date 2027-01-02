@@ -66,6 +66,9 @@ internal data class Scatter(val actionId: Long, val text: Rect?)
  * 진행은 0..1이고 [unit]은 1dp의 픽셀 수다.
  */
 internal object Embers {
+    /** 완료 불티의 밝기에 곱하는 투명도다. 병으로 가는 0번 한 마리에는 쓰지 않는다. */
+    const val COMPLETION_OPACITY = .8
+
     /** 글자 상자에서 뽑는 불티 수다. 표본 간격 `sample-step`의 격자 칸 수를 6으로 나누고 `max-particles`로 자른다. */
     fun count(text: Rect, unit: Float): Int {
         val step = FireflyMotion.sampleStep.value * unit
@@ -149,7 +152,7 @@ internal fun DrawScope.drawCompletion(completion: Completion, jarNow: Rect?, sec
     for (i in 0 until n) {
         val (at, alpha) = Embers.completion(text, mouth, i, t, density)
         if (alpha <= 0) continue
-        if (i == 0) firefly(at, alpha, 1.0) else fireflyDot(at, 1.4f * density, FireflyColors.firefly, alpha * .8)
+        if (i == 0) firefly(at, alpha, 1.0) else fireflyDot(at, 1.4f * density, FireflyColors.firefly, alpha * Embers.COMPLETION_OPACITY)
     }
 }
 

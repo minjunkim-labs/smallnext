@@ -1,5 +1,6 @@
 package dev.smallnext.app.progress
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.runBlocking
@@ -51,6 +52,17 @@ class FireflyMathTest {
         for (k in 0 until FireflyMotion.JAR_CAP) {
             val at = FireflyMath.roam(jar, k, seconds = 0.0, amount = 0.0, unit = 1f)
             assertTrue("$k: $at", at.x in jar.left..jar.right && at.y in jar.top + jar.height * .36f..jar.bottom)
+        }
+    }
+
+    // 완료 문구는 불티가 옅어진 뒤 나온다. 병으로 가는 0번은 뺀다. 기대값은 iOS `FireflyMathTests`와 같다.
+    @Test
+    fun completionEmbersAreFaintWhenTheDoneTextAppears() {
+        val text = Rect(20f, 300f, 320f, 360f)
+        for (i in 1 until Embers.count(text, 1f)) {
+            val drawn = { t: Double -> Embers.completion(text, Offset(200f, 120f), i, t, 1f).second * Embers.COMPLETION_OPACITY }
+            assertTrue("$i", drawn(FireflyMotion.COMPLETE_TEXT.toDouble()) < .3)
+            assertTrue("$i", drawn(.45) > .3)
         }
     }
 
