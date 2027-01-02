@@ -221,8 +221,15 @@ struct CoreFlowView: View {
                 VStack(alignment: .leading, spacing: FireflySpacing.section) {
                     // 머리줄은 최종 목표 문구를 보이지 않는다. 목표 문구는 `목표` 시트에서만 본다.
                     headerLayout {
-                        Button("목표") { showingGoals = true }
-                            .buttonStyle(.fireflyLeading)
+                        Button { showingGoals = true } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                koreanText("목표").font(.subheadline.weight(.semibold))
+                                // 시트가 열린다는 뜻의 장식이다.
+                                FireflyIcon(name: "chevron.down", size: 14).font(.caption2.weight(.semibold))
+                            }
+                        }
+                        .buttonStyle(.fireflyLeading)
+                        .accessibilityLabel("목표")
                         if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                         if let completedCount {
                             // 목표 완료로 읽히지 않게 스크린리더에는 행동 수로 읽힌다.
@@ -698,7 +705,7 @@ struct CoreFlowView: View {
         HStack(spacing: FireflySpacing.compact) {
             Group {
                 if showingAIInfo {
-                    Button { showingAIInfo = false } label: { FireflyIcon(name: "chevron.left", color: FireflyColor.ink) }
+                    Button { showingAIInfo = false } label: { Image(systemName: "chevron.left") }
                         .buttonStyle(.fireflyLeading)
                         .accessibilityLabel("뒤로")
                 } else {
@@ -871,8 +878,8 @@ struct CoreFlowView: View {
             Button {
                 goalStatement = goal.statement
                 editingGoal = true
-            } label: { FireflyIcon(name: "pencil", color: FireflyColor.ink) }
-            .buttonStyle(.fireflyQuiet)
+            } label: { Image(systemName: "pencil") }
+            .buttonStyle(.fireflyQuietTrailing)
             .accessibilityLabel("문구 수정")
         }
     }

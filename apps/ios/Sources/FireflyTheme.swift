@@ -169,8 +169,14 @@ private struct FireflyFieldFocused: PreferenceKey {
 /// 글 앞이나 버튼 안에 두는 장식 아이콘이다. 뜻은 옆 글자가 전하므로 스크린리더가 건너뛴다. 글자 크기를 따라 커진다.
 struct FireflyIcon: View {
     let name: String
-    var color = FireflyColor.inkSecondary
-    @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 20
+    let color: Color
+    @ScaledMetric private var width: CGFloat
+
+    init(name: String, color: Color = FireflyColor.inkSecondary, size: CGFloat = 20) {
+        self.name = name
+        self.color = color
+        _width = ScaledMetric(wrappedValue: size, relativeTo: .subheadline)
+    }
 
     var body: some View {
         Image(systemName: name)
@@ -347,6 +353,8 @@ extension ButtonStyle where Self == FireflyTextButtonStyle {
     /// 왼쪽 가장자리의 `목표`·`닫기`와 오른쪽 가장자리의 글자 버튼이다.
     static var fireflyLeading: FireflyTextButtonStyle { FireflyTextButtonStyle(color: FireflyColor.ink, alignment: .leading) }
     static var fireflyTrailing: FireflyTextButtonStyle { FireflyTextButtonStyle(alignment: .trailing) }
+    /// 오른쪽 가장자리의 아이콘 버튼(`문구 수정`)이다.
+    static var fireflyQuietTrailing: FireflyTextButtonStyle { FireflyTextButtonStyle(color: FireflyColor.ink, alignment: .trailing) }
 }
 
 private extension Color {

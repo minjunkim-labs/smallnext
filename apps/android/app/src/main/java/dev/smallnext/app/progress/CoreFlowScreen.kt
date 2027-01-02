@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -632,7 +631,7 @@ internal fun CoreFlowScreen(
             state,
             screen,
             storageFailed || withdrawalFailed,
-            compactHeight,
+            opensFully = compactHeight || largeText,
             flow,
             goalCommand,
             run,
@@ -715,7 +714,7 @@ internal fun CoreFlowScreen(
  * 그 아래로 선택한 목표(문구 보기·수정, 완료 수, 완료 조건, `중단`·`삭제`), `나중에 할 행동`과 `다시 시작`, `다른 목표`, `AI와 내 정보`가 온다.
  * `AI와 내 정보`는 시트 안의 하위 화면([aiInfo])을 연다. 하위 화면이 없으면 [policyLink]만 보인다. 뒤로 가기는 하위 화면에서 목록으로 돌아온다.
  * 모든 기록과 계정을 지우는 동안([deleting])에는 결과를 볼 때까지 돌아가거나 시트를 닫지 않는다.
- * 낮은 창([compactHeight])에서는 반만 펼치면 `중단`·`삭제`가 화면 밖에 있어 처음부터 끝까지 펼친다.
+ * 낮은 창과 큰 글꼴([opensFully])에서는 반만 펼치면 `중단`·`삭제`가 화면 밖에 있거나 잘려 처음부터 끝까지 펼친다.
  * 삭제는 확인 대화상자를 거친다. 시스템 뒤로 가기는 대화상자를 먼저, 그다음 시트를 닫고 진행 상태를 바꾸지 않는다.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -724,7 +723,7 @@ private fun GoalSheet(
     state: ProgressState,
     screen: ProgressScreen,
     storageFailed: Boolean,
-    compactHeight: Boolean,
+    opensFully: Boolean,
     flow: ProgressFlow,
     goalCommand: (suspend () -> Unit) -> Unit,
     run: (suspend () -> Unit) -> Unit,
@@ -742,11 +741,11 @@ private fun GoalSheet(
     var confirmingDeletion by rememberSaveable(goal?.id) { mutableStateOf(false) }
     var openedInfo by rememberSaveable { mutableStateOf(false) }
     val showingInfo = openedInfo && aiInfo != null
-    // 창 높이가 기준을 넘나들면 상태를 새로 만든다. 반만 펼친 상태를 그 값이 없는 시트에 되살리지 않는다.
-    val sheet = key(compactHeight) {
+    // 창 높이나 글꼴 배율이 기준을 넘나들면 상태를 새로 만든다. 반만 펼친 상태를 그 값이 없는 시트에 되살리지 않는다.
+    val sheet = key(opensFully) {
         rememberBottomSheetState(
             SheetValue.Hidden,
-            if (compactHeight) setOf(SheetValue.Hidden, SheetValue.Expanded) else setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded),
+            if (opensFully) setOf(SheetValue.Hidden, SheetValue.Expanded) else setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded),
         )
     }
     ModalBottomSheet(
@@ -782,9 +781,7 @@ private fun GoalSheet(
                             } else {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(goal.statement, Modifier.weight(1f).semantics { heading() }, style = FireflyType.sheetTitle)
-                                    IconButton({ editing = true }, Modifier.size(FireflySpacing.touchMin)) {
-                                        Icon(painterResource(R.drawable.ic_pencil), stringResource(R.string.edit_statement), Modifier.size(scaledIcon(20.sp)), FireflyColors.ink)
-                                    }
+                                    EdgeIconButton(R.drawable.ic_pencil, R.string.edit_statement, 20.sp, blank = 4, atEnd = true) { editing = true }
                                 }
                             }
                             state.goals.firstOrNull { it.id == goal.id }?.let { CompletedCount(it) }
@@ -869,9 +866,7 @@ private fun GoalSheetBar(showingInfo: Boolean, enabled: Boolean, back: () -> Uni
         Alignment.CenterVertically,
     ) {
         if (showingInfo) {
-            IconButton(back, Modifier.size(FireflySpacing.touchMin), enabled) {
-                Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back), Modifier.size(scaledIcon(24.sp)))
-            }
+            EdgeIconButton(R.drawable.ic_back, R.string.back, 24.sp, blank = 8, enabled, onClick = back)
         } else {
             EdgeTextButton(R.string.close, enabled, FireflyColors.ink, onClick = close)
         }
@@ -895,6 +890,37 @@ internal fun EdgeTextButton(@StringRes title: Int, enabled: Boolean = true, colo
         colors = ButtonDefaults.textButtonColors(contentColor = color),
         contentPadding = PaddingValues(0.dp),
     ) { Text(stringResource(title), Modifier.widthIn(min = ButtonDefaults.MinWidth), textAlign = if (atEnd) TextAlign.End else TextAlign.Start) }
+}
+
+/**
+ * 아이콘만 있는 버튼이다. 누르는 영역은 48dp 그대로 두고 보이는 선을 앞쪽(기본)이나 끝쪽([atEnd]) 가장자리에 맞춘다.
+ * [blank]는 24칸 그림에서 그 가장자리와 선 사이의 빈칸 수다. 그만큼 더 옮겨야 선이 여백에 닿는다.
+ */
+@Composable
+private fun EdgeIconButton(
+    @DrawableRes icon: Int,
+    @StringRes label: Int,
+    size: TextUnit,
+    blank: Int,
+    enabled: Boolean = true,
+    atEnd: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val side = scaledIcon(size)
+    val shift = side * (blank / 24f)
+    TextButton(
+        onClick,
+        Modifier.size(FireflySpacing.touchMin),
+        enabled,
+        // 기본 모양은 원이라 가장자리에 붙인 선이 잘린다.
+        shape = FireflyShapes.button,
+        colors = ButtonDefaults.textButtonColors(contentColor = FireflyColors.ink),
+        contentPadding = PaddingValues(0.dp),
+    ) {
+        Box(Modifier.fillMaxWidth(), if (atEnd) Alignment.CenterEnd else Alignment.CenterStart) {
+            Icon(painterResource(icon), stringResource(label), Modifier.offset(x = if (atEnd) shift else -shift).size(side))
+        }
+    }
 }
 
 @Composable
@@ -1214,16 +1240,26 @@ private val ProgressScreen.key: String
     }
 
 /**
- * 머리줄이다. 왼쪽에 `목표`, 오른쪽에 선택한 목표의 `N개 완료`가 있다. 최종 목표 문구는 보이지 않는다.
+ * 머리줄이다. 왼쪽에 `목표`와 시트가 열린다는 뜻의 아래 화살표, 오른쪽에 선택한 목표의 `N개 완료`가 있다. 최종 목표 문구는 보이지 않는다.
  * `N개 완료`는 목표 완료로 읽히지 않도록 `완료한 행동 N개`로 읽힌다. 한 줄에 들어가지 않으면 세로로 쌓는다.
- * 글꼴 배율만으로 정하지 않고 글자의 실제 너비를 잰다. 어느 쪽이든 버튼 글자가 줄바꿈되거나 잘리지 않는다.
+ * 글꼴 배율만으로 정하지 않고 글자와 화살표의 실제 너비를 잰다. 어느 쪽이든 버튼 글자가 줄바꿈되거나 잘리지 않는다.
  */
 @Composable
 private fun Header(completed: Int?, onShowGoals: () -> Unit) {
     val gap = with(LocalDensity.current) { FireflySpacing.compact.roundToPx() }
     Layout(
         content = {
-            EdgeTextButton(R.string.goal_heading, color = FireflyColors.ink, onClick = onShowGoals)
+            TextButton(
+                onShowGoals,
+                Modifier.heightIn(min = FireflySpacing.touchMin),
+                colors = ButtonDefaults.textButtonColors(contentColor = FireflyColors.ink),
+                contentPadding = PaddingValues(0.dp),
+            ) {
+                Row(Modifier.widthIn(min = ButtonDefaults.MinWidth), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+                    Text(stringResource(R.string.goal_heading), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    DecorativeIcon(R.drawable.ic_chevron_down, size = 14.sp)
+                }
+            }
             if (completed != null) {
                 val label = stringResource(R.string.completed_actions, completed)
                 Text(

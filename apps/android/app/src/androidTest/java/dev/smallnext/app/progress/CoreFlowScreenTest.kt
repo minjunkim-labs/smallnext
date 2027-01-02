@@ -30,6 +30,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build
@@ -577,6 +579,11 @@ class CoreFlowScreenTest {
         assertEquals(FireflyColors.night.toArgb(), backgroundColor())
         // 이 화면 폭에서 한 줄이든 쌓든 서로 겹치지 않는지를 본다. 배치 선택은 아래 폭 테스트가 본다.
         assertTrue(apart(bounds("목표"), bounds("0개 완료")))
+        // '목표' 오른쪽에 간격 4와 글꼴을 따라 커진 화살표가 온전히 들어간다. 화살표는 읽히지 않아 버튼과 글자의 오른쪽 끝으로 잰다.
+        // Android는 큰 글꼴을 비례로 키우지 않으므로 화면과 같은 Density로 크기를 구한다.
+        val goalText = compose.onNode(hasText("목표"), useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val arrow = with(Density(compose.activity.resources.displayMetrics.density, 2f)) { 14.sp.toDp() }
+        assertEquals((4.dp + arrow).value, (bounds("목표").right - goalText.right).value, 1f)
         for (text in listOf(first.task, "끝나면 ${first.doneWhen}", "약 3분")) {
             assertFullyLaidOut(text)
         }
@@ -1971,6 +1978,17 @@ class CoreFlowScreenTest {
     fun shortWindowOpensTheGoalSheetFullySoItsCommandsAreReachable() {
         compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         compose.waitUntil(10_000) { compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        assertGoalSheetOpensFully()
+    }
+
+    // 높은 창이라도 큰 글꼴이면 반만 펼친 시트에서 '중단'과 '삭제'가 잘린다. 처음부터 끝까지 펼친다.
+    @Test
+    fun largestFontOpensTheGoalSheetFullySoItsCommandsAreReachable() {
+        compose.activity.setFontScale(2f)
+        assertGoalSheetOpensFully()
+    }
+
+    private fun assertGoalSheetOpensFully() {
         val flow = flowWithTwoGoals()
         show(flow)
         waitForText(third.task)
@@ -1984,6 +2002,20 @@ class CoreFlowScreenTest {
             assertEquals(command, node.size.height.toFloat(), node.boundsInRoot.height, 1f)
             assertEquals(command, node.size.width.toFloat(), node.boundsInRoot.width, 1f)
         }
+    }
+
+    // 연필은 누르는 영역이 48dp이고, 보이는 선의 오른쪽 끝이 본문 오른쪽 끝에 닿는다. 그림 24칸 가운데 오른쪽 4칸은 비어 있다.
+    @Test
+    fun pencilLineTouchesTheContentEdge() {
+        show(flowWithTwoGoals())
+        waitForText(third.task)
+        openGoalView()
+        val button = compose.onNode(hasContentDescription("문구 수정") and hasClickAction())
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).getUnclippedBoundsInRoot()
+        val icon = compose.onNodeWithContentDescription("문구 수정", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val line = icon.right - (icon.right - icon.left) * (4 / 24f)
+        assertEquals(button.right.value, line.value, 1f)
+        assertEquals(compose.onNodeWithContentDescription("목표 삭제").getUnclippedBoundsInRoot().right.value, line.value, 1f)
     }
 
     // 목표 시트의 '닫기'는 iOS 시트와 같다. 48dp 이상이고 누르면 시트만 닫으며 진행 상태를 바꾸지 않는다.
