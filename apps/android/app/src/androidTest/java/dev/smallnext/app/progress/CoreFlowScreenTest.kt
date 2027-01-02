@@ -55,6 +55,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import android.os.Build
 import android.view.KeyEvent
 import android.view.View
@@ -1839,6 +1840,22 @@ class CoreFlowScreenTest {
         compose.onNodeWithText(message).assertExists()
         assertFullyLaidOut(message, unmerged = true)
         compose.onNodeWithText("삭제").assertHeightIsAtLeast(48.dp)
+    }
+
+    // 최대 글꼴: 아이콘만 있는 버튼의 아이콘도 글자처럼 두 배로 커진다. 시트는 처음부터 펼쳐져 스크롤하거나 끌지 않아도 `목표 삭제`가 보인다.
+    @Test
+    fun largestFontScalesIconOnlyButtonsAndOpensTheGoalSheetExpanded() {
+        val flow = flowWithCard(first)
+        compose.activity.setFontScale(2f)
+        show(flow, smallerHint = SmallerHint(hintPreferences))
+        waitForText(hintText)
+        // 합치지 않은 트리에서는 48dp 버튼이 아니라 그 안의 아이콘이 잡힌다.
+        fun iconWidth(name: String) = compose.onNodeWithContentDescription(name, useUnmergedTree = true).getUnclippedBoundsInRoot().width
+        assertEquals(40f, iconWidth("힌트 닫기").value, 1f)
+        openGoalView()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("문구 수정")).fetchSemanticsNodes().size == 1 }
+        assertEquals(40f, iconWidth("문구 수정").value, 1f)
+        compose.onNodeWithContentDescription("목표 삭제").assertIsDisplayed()
     }
 
     // 목표 시트의 '닫기'는 iOS 시트와 같다. 48dp 이상이고 누르면 시트만 닫으며 진행 상태를 바꾸지 않는다.

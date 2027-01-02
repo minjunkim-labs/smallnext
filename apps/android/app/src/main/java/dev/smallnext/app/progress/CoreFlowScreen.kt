@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,11 +45,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -70,6 +72,9 @@ import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -489,13 +494,15 @@ internal fun CoreFlowScreen(
     // 모든 기록을 지우면 올라가 목표 입력란을 새로 만든다. 지운 입력이 화면에 남아 다음 명령에서 다시 저장되지 않게 한다.
     var inputGeneration by rememberSaveable { mutableStateOf(0) }
     Scaffold(
-        // 입력란이 없는 실행 화면에만 밤 그러데이션을 깐다. 나머지는 단색 밤이다(테마 참고).
-        // `더 작게`의 확인 질문은 답 입력란을 본문에 둔다. 그러데이션 위에서는 입력란 테두리의 대비가 3:1보다 낮아 이때도 단색 밤이다.
-        Modifier.then(if (screen is ProgressScreen.CurrentAction && !asking) Modifier.background(nightGradient) else Modifier),
+        // 하단 막대가 고정된 실행 화면과 완료 연출에만 밤 그러데이션을 깐다. 나머지는 단색 밤이다(테마 참고).
+        // 답 입력란이나 윤곽 버튼이 본문에 있으면 그러데이션 위에서 테두리의 대비가 3:1보다 낮아 이때도 단색 밤이다.
+        Modifier.then(if (pinned) Modifier.background(nightGradient) else Modifier),
         containerColor = Color.Transparent,
         bottomBar = {
             if (pinned) {
-                Box(Modifier.testTag(PINNED_COMMANDS).navigationBarsPadding().centeredContent()) {
+                // 본문과 같은 좌우 여백을 쓴다. 가로 화면에서 카메라 구멍이 한쪽에 있어도 막대와 본문의 왼쪽이 맞는다.
+                val insets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                Box(Modifier.testTag(PINNED_COMMANDS).windowInsetsPadding(insets).centeredContent()) {
                     val current = (screen as? ProgressScreen.CurrentAction)?.takeIf { completion == null }
                     val id = current?.card?.id
                     CompositionLocalProvider(LocalConsentGate provides consentGate) {
@@ -731,6 +738,8 @@ private fun GoalSheet(
     val showingInfo = openedInfo && aiInfo != null
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        // 낮은 화면과 큰 글꼴에서도 `중단`·`삭제`가 보이게 처음부터 끝까지 펼친다.
+        sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
         sheetGesturesEnabled = !deleting,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !deleting, shouldDismissOnClickOutside = !deleting),
     ) {
@@ -762,7 +771,7 @@ private fun GoalSheet(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(goal.statement, Modifier.weight(1f).semantics { heading() }, style = FireflyType.sheetTitle)
                                     IconButton({ editing = true }, Modifier.size(FireflySpacing.touchMin)) {
-                                        Icon(painterResource(R.drawable.ic_pencil), stringResource(R.string.edit_statement), Modifier.size(20.dp), FireflyColors.ink)
+                                        Icon(painterResource(R.drawable.ic_pencil), stringResource(R.string.edit_statement), Modifier.size(scaledIcon(20.sp)), FireflyColors.ink)
                                     }
                                 }
                             }
@@ -849,7 +858,7 @@ private fun GoalSheetBar(showingInfo: Boolean, enabled: Boolean, back: () -> Uni
     ) {
         if (showingInfo) {
             IconButton(back, Modifier.size(FireflySpacing.touchMin), enabled) {
-                Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back), Modifier.size(24.dp))
+                Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back), Modifier.size(scaledIcon(24.sp)))
             }
         } else {
             EdgeTextButton(R.string.close, enabled, FireflyColors.ink, onClick = close)
@@ -1471,6 +1480,7 @@ internal fun LabeledField(
         state,
         Modifier.fillMaxWidth().then(modifier).then(if (labelShown) Modifier else Modifier.fieldName(label)).semantics { if (problem != null) error(problem) },
         labelPosition = TextFieldLabelPosition.Above(),
+        shape = FireflyShapes.button,
         // Material은 위에 둔 레이블을 4dp 들여 쓴다. 입력란의 왼쪽 끝에 맞춘다.
         label = if (labelShown) ({ Text(label, Modifier.offset(x = (-4).dp), style = FireflyType.fieldLabel, color = if (problem == null) FireflyColors.inkSecondary else Color.Unspecified) }) else null,
         placeholder = placeholder?.let { { Text(it, Modifier.clearAndSetSemantics {}) } },
@@ -1511,8 +1521,12 @@ private fun TwoColumns(first: @Composable () -> Unit, second: @Composable () -> 
 /** 뜻은 옆 글이 전하는 장식 아이콘이다. 읽지 않는다. 크기는 옆 글처럼 글꼴 배율을 따른다. */
 @Composable
 internal fun DecorativeIcon(@DrawableRes icon: Int, modifier: Modifier = Modifier, size: TextUnit = 20.sp, tint: Color = FireflyColors.inkSecondary) {
-    Icon(painterResource(icon), contentDescription = null, modifier.size(with(LocalDensity.current) { size.toDp() }), tint)
+    Icon(painterResource(icon), contentDescription = null, modifier.size(scaledIcon(size)), tint)
 }
+
+/** 글꼴 배율을 따라 커지는 아이콘 크기다. 아이콘만 있는 버튼도 쓴다. */
+@Composable
+internal fun scaledIcon(size: TextUnit): Dp = with(LocalDensity.current) { size.toDp() }
 
 /** 아이콘과 이름([label])·값([value]) 한 줄이다. 한 문장으로 읽힌다. [strong]이면 값을 밝고 굵게 보인다. */
 @Composable
