@@ -72,7 +72,7 @@ Cargo.lock과 `cargo metadata --locked`의 패키지 메타데이터를 확인�
 
 ## 앱 안의 고지
 
-앱의 `목표` > `AI와 내 정보` > `오픈소스 라이선스`에서 고지 원문을 보입니다.
+앱의 `목표` > `AI와 내 정보` > `오픈소스 라이선스`에서 고지 원문을 보입니다. `AI와 내 정보`는 서버 AI를 켠 앱에만 있으므로, 서버 AI를 끈 채 배포하려면 이 화면을 여는 자리를 따로 만듭니다.
 
 - iOS: `apps/ios/Resources/ThirdPartyNotices.txt`. 연결한 제품이 실제로 쓰는 패키지를 각 `Package.swift`의 잠긴 커밋에서 확인했습니다(2027-01-02). `Package.resolved`에 있지만 앱에 들어가지 않는 패키지는 `scripts/test_third_party_notices.py`에 적습니다. 이 테스트가 새로 들어온 패키지를 알립니다.
 - Android: `apps/android/app/src/main/res/raw/third_party_notices.txt`. `gradle/verification-metadata.xml`에서 앱이 실행할 때 쓰는 라이브러리를 골랐습니다. 출시 빌드의 `releaseRuntimeClasspath`와는 아직 대조하지 않았습니다. Google Play services는 AAR 안에 든 고지도 확인해야 합니다.
