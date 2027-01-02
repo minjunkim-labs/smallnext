@@ -310,7 +310,7 @@ internal fun CoreFlowScreen(
             }
             if (completing) {
                 arrived = false
-                // 완료를 누른 직후 햅틱과 `하나 끝났어요.`를 바로 낸다. 병에 닿는 순간은 병의 새 점만 켠다.
+                // 완료를 누른 직후 햅틱을 낸다. `하나 끝났어요.`는 불티가 옅어진 뒤 나온다. 병에 닿는 순간은 병의 새 점만 켠다.
                 Haptics.complete(view)
                 // 병이 숨은 동안(큰 글꼴)에는 연출 중에도 병을 숨기고, 모션 줄이기처럼 불티 없이 문구와 햅틱만 남긴다(DESIGN 큰 글꼴).
                 // 질문이 본문에 있었으면 연출과 함께 막대가 다시 나와 남는 공간이 달라진다. 이때는 높이를 남기지 않는다.
@@ -527,6 +527,8 @@ internal fun CoreFlowScreen(
         },
     ) { padding ->
         Announcement(announcement, Modifier.padding(padding))
+        // 완료 불티는 글자를 덮지 않게 바탕과 글 사이에 그린다. 불티 층은 터치를 받지 않고 접근성 트리에서 빠진다.
+        completion?.takeIf { !it.reduced }?.let { running -> EmberLayer(running) { seconds, origin -> drawCompletion(running, anchors.jar, seconds, origin) } }
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
         // 머리줄 아래 보이는 높이다. 실행 화면의 병은 이 안에서 행동 글과 겹치지 않게 자리를 잡는다.
         val bodyHeight = maxHeight - FireflySpacing.screenX * 2 - FireflySpacing.sectionGap - with(density) { headerHeight.toDp() }
@@ -609,8 +611,7 @@ internal fun CoreFlowScreen(
             goalInputProblem?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
         }
         }
-        // 불티 층은 화면 위에 겹치지만 터치를 받지 않고 접근성 트리에서 빠진다.
-        completion?.takeIf { !it.reduced }?.let { running -> EmberLayer(running) { seconds, origin -> drawCompletion(running, anchors.jar, seconds, origin) } }
+        // 더 작게 불티는 화면 위에 겹친다.
         scatter?.let { running -> EmberLayer(running) { seconds, origin -> drawScatter(running, seconds, origin) } }
     }
     val consentState = consentModel?.state?.collectAsState()?.value ?: ConsentState()

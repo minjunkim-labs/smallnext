@@ -102,17 +102,21 @@ struct CoreFlowView: View {
                 actionBar(smaller)
             }
         }
-        // 막대와 상태 표시줄 뒤까지 바탕 하나가 이어진다.
-        .background { nightBackground.ignoresSafeArea() }
-        // 불티 층은 화면 위에 겹치지만 터치를 받지 않고 스크린리더가 건너뛴다.
-        .overlay {
+        // 완료 불티는 글자를 덮지 않게 바탕과 글 사이에 그린다. 불티 층은 터치를 받지 않고 스크린리더가 건너뛴다.
+        .background {
             if let completion, !completion.reduced {
                 EmberLayer(key: completion.id) { context, seconds in
                     context.drawCompletion(completion, jar: jarFrame, seconds: seconds)
                 }
                 // 완료는 애니메이션 안에서 시작한다. 불티는 페이드 없이 바로 나온다.
                 .transition(.identity)
-            } else if let scatter {
+            }
+        }
+        // 막대와 상태 표시줄 뒤까지 바탕 하나가 이어진다.
+        .background { nightBackground.ignoresSafeArea() }
+        // 더 작게 불티는 화면 위에 겹친다.
+        .overlay {
+            if let scatter {
                 EmberLayer(key: scatter.id) { context, seconds in context.drawScatter(scatter, seconds: seconds) }
             }
         }
@@ -964,13 +968,12 @@ struct CoreFlowView: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { reportJar($0) }
             VStack(alignment: .leading, spacing: FireflySpacing.command) {
                 let quiet = card.origin != nil
-                koreanText(card.task)
+                BalancedText(text: card.task)
                     .fireflyFont(quiet ? .actionQuiet : .action)
                     // 행동 글의 빛 번짐은 약하게 둔다. 원래 행동이 함께 보일 때는 두지 않는다.
                     .shadow(color: FireflyColor.firefly.opacity(quiet ? 0 : 0.28), radius: 9)
-                    .fixedSize(horizontal: false, vertical: true)
+                    // 불티가 출발하는 자리는 고른 글의 폭이 아니라 본문 폭 전체다(Android와 같음).
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.effectSpace)) } action: { textFrame = $0 }
                 VStack(alignment: .leading, spacing: 6) {
                     metaRow("clock", "약", "\(card.estimatedMinutes)분")
@@ -1642,7 +1645,7 @@ struct CoreFlowView: View {
         try flow.complete()
         guard completedCount == completedBefore + 1 else { return }
         completionArrived = false
-        // 완료를 누른 직후 햅틱과 `하나 끝났어요.`를 바로 낸다. 병에 닿는 순간은 병의 새 점만 켠다.
+        // 완료를 누른 직후 햅틱을 낸다. `하나 끝났어요.`는 불티가 옅어진 뒤 나온다. 병에 닿는 순간은 병의 새 점만 켠다.
         Haptics.complete()
         // 질문이 본문에 있었으면 연출과 함께 막대가 다시 나와 남는 공간이 달라진다. 이때는 높이를 남기지 않는다.
         let barReturns = pinsCommands(nil) && !pinsCommands(smaller)
