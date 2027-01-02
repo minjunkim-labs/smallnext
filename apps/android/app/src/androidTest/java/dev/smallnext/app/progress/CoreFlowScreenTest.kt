@@ -55,6 +55,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.Build
 import android.view.KeyEvent
 import android.view.View
@@ -1839,6 +1841,26 @@ class CoreFlowScreenTest {
         compose.onNodeWithText(message).assertExists()
         assertFullyLaidOut(message, unmerged = true)
         compose.onNodeWithText("삭제").assertHeightIsAtLeast(48.dp)
+    }
+
+    // 낮은 창(가로 화면)에서는 목표 시트가 처음부터 끝까지 펼쳐져 '중단'과 '삭제'를 온전히 볼 수 있다. 반만 펼치면 제목이 화면 절반 아래에 있다.
+    @Test
+    fun shortWindowOpensTheGoalSheetFullySoItsCommandsAreReachable() {
+        compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        compose.waitUntil(10_000) { compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        openGoalView()
+        compose.waitForIdle()
+        val title = compose.onNode(hasText("목표") and isHeading).getUnclippedBoundsInRoot()
+        assertTrue("제목 $title", title.top.value < compose.activity.resources.configuration.screenHeightDp / 2f)
+        for (command in listOf("목표 중단", "목표 삭제")) {
+            val node = compose.onNode(hasContentDescription(command) and hasClickAction()).performScrollTo().fetchSemanticsNode()
+            // boundsInRoot는 화면과 스크롤 영역에 가려진 부분을 뺀 크기다.
+            assertEquals(command, node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+            assertEquals(command, node.size.width.toFloat(), node.boundsInRoot.width, 1f)
+        }
     }
 
     // 목표 시트의 '닫기'는 iOS 시트와 같다. 48dp 이상이고 누르면 시트만 닫으며 진행 상태를 바꾸지 않는다.
