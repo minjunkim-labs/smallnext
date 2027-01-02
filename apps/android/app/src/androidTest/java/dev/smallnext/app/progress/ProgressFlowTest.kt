@@ -329,6 +329,45 @@ class ProgressFlowTest {
         assertEquals(ProgressScreen.PreparingGoal(null, "정리를 마쳤다", null), flow.state.value.screen)
     }
 
+    // 확정한 완료 조건은 고칠 수 없다. 첫 행동 요청에 담아 보낼 수 없는 길이는 확정하기 전에 막는다.
+    @Test
+    fun testOversizedCompletionCriteriaKeepsReviewAndDraftAndAllowsCorrection() = runBlocking {
+        val provider = ScriptedProvider(GoalSummary("정리를 마쳤다"), Action(first))
+        val flow = makeFlow(provider, preparing = false)
+        flow.prepareGoal(GoalInput("정리"))
+        flow.awaitSuggestion()
+        assertEquals(ProgressScreen.PreparingGoal(null, "정리를 마쳤다", null), flow.state.value.screen)
+        val requestId = flow.state.value.suggestionInput!!.requestId
+        // 첫 행동 요청과 같은 본문에서 완료 조건만 늘려 32 KiB 경계를 만든다. 완료 조건은 본문에 두 번 들어간다.
+        val base = SuggestionRequest(SuggestionKind.FIRST_ACTION, "정리", completionCriteria = "x", stateKey = "1:1")
+        val limit = "x".repeat((32 * 1024 - ServerSuggestionProvider.requestBody(base).size) / 2 + 1)
+        // 한글은 한 글자가 3바이트다. 글자 수나 한 번 담은 크기로는 상한 안이다.
+        for (text in listOf("가".repeat(6_000), limit + "x")) {
+            flow.updateSuggestionInput(text, requestId)
+            val before = flow.state.value
+            val revision = count("SELECT revision FROM goal")
+            val error = failure { flow.confirmGoal(text) }
+            assertEquals(ProgressFlowException.Reason.COMPLETION_CRITERIA_TOO_LONG, (error as? ProgressFlowException)?.reason)
+            assertEquals(before, flow.state.value)
+            val reopened = makeFlow(UnavailableSuggestionProvider, preparing = false).state.value
+            assertEquals(before.screen, reopened.screen)
+            assertEquals(text, reopened.suggestionInput?.text)
+            assertEquals(GoalInput("정리"), reopened.goalInput)
+            assertNull(reopened.goal?.completionCriteria)
+            assertEquals(0L, count("SELECT COUNT(*) FROM goal WHERE is_confirmed"))
+            assertEquals(revision, count("SELECT revision FROM goal"))
+            assertEquals(0L, count("SELECT COUNT(*) FROM suggestion_request WHERE kind = 'first_action'"))
+        }
+        assertEquals(listOf(SuggestionKind.GOAL_PREPARATION), provider.requests.map { it.kind })
+
+        flow.confirmGoal(limit)
+        flow.awaitSuggestion()
+        assertEquals(listOf(SuggestionKind.GOAL_PREPARATION, SuggestionKind.FIRST_ACTION), provider.requests.map { it.kind })
+        assertEquals(limit, provider.requests.last().completionCriteria)
+        assertEquals(limit, flow.state.value.goal?.completionCriteria)
+        assertEquals(first.task, flow.card().task)
+    }
+
     private suspend fun assertGoalInputRejected(
         input: GoalInput, reason: ProgressFlowException.Reason, flow: ProgressFlow, provider: ScriptedProvider,
     ) {

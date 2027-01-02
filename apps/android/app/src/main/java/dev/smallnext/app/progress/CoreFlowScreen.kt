@@ -71,9 +71,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldLabelPosition
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -378,6 +380,8 @@ internal fun CoreFlowScreen(
                         goalInputProblem = resources.getString(R.string.goal_blocker_too_long).also(announce)
                     ProgressFlowException.Reason.GOAL_INPUT_TOO_LONG ->
                         goalInputProblem = resources.getString(R.string.goal_input_too_long).also(announce)
+                    ProgressFlowException.Reason.COMPLETION_CRITERIA_TOO_LONG ->
+                        goalInputProblem = resources.getString(R.string.completion_criteria_too_long).also(announce)
                     // 답 초안은 명령 전에 저장했다. 답 저장만 되돌렸다.
                     ProgressFlowException.Reason.ANSWER_EXCEEDS_REQUEST_LIMIT ->
                         goalInputProblem = resources.getString(R.string.answer_too_long).also(announce)
@@ -622,6 +626,7 @@ internal fun CoreFlowScreen(
             state,
             screen,
             storageFailed || withdrawalFailed,
+            compactHeight,
             flow,
             goalCommand,
             run,
@@ -704,6 +709,7 @@ internal fun CoreFlowScreen(
  * 그 아래로 선택한 목표(문구 보기·수정, 완료 수, 완료 조건, `중단`·`삭제`), `나중에 할 행동`과 `다시 시작`, `다른 목표`, `AI와 내 정보`가 온다.
  * `AI와 내 정보`는 시트 안의 하위 화면([aiInfo])을 연다. 하위 화면이 없으면 [policyLink]만 보인다. 뒤로 가기는 하위 화면에서 목록으로 돌아온다.
  * 모든 기록과 계정을 지우는 동안([deleting])에는 결과를 볼 때까지 돌아가거나 시트를 닫지 않는다.
+ * 낮은 창([compactHeight])에서는 반만 펼치면 `중단`·`삭제`가 화면 밖에 있어 처음부터 끝까지 펼친다.
  * 삭제는 확인 대화상자를 거친다. 시스템 뒤로 가기는 대화상자를 먼저, 그다음 시트를 닫고 진행 상태를 바꾸지 않는다.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -712,6 +718,7 @@ private fun GoalSheet(
     state: ProgressState,
     screen: ProgressScreen,
     storageFailed: Boolean,
+    compactHeight: Boolean,
     flow: ProgressFlow,
     goalCommand: (suspend () -> Unit) -> Unit,
     run: (suspend () -> Unit) -> Unit,
@@ -729,8 +736,16 @@ private fun GoalSheet(
     var confirmingDeletion by rememberSaveable(goal?.id) { mutableStateOf(false) }
     var openedInfo by rememberSaveable { mutableStateOf(false) }
     val showingInfo = openedInfo && aiInfo != null
+    // 창 높이가 기준을 넘나들면 상태를 새로 만든다. 반만 펼친 상태를 그 값이 없는 시트에 되살리지 않는다.
+    val sheet = key(compactHeight) {
+        rememberBottomSheetState(
+            SheetValue.Hidden,
+            if (compactHeight) setOf(SheetValue.Hidden, SheetValue.Expanded) else setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded),
+        )
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheet,
         sheetGesturesEnabled = !deleting,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !deleting, shouldDismissOnClickOutside = !deleting),
     ) {
@@ -1362,7 +1377,10 @@ private fun GoalInputContent(saved: GoalInput, problems: GoalFieldProblems, save
             contentPadding = PaddingValues(0.dp),
         ) {
             if (!expanded) DecorativeIcon(R.drawable.ic_plus, Modifier.padding(end = FireflySpacing.compact), tint = FireflyColors.firefly)
-            Text(stringResource(R.string.goal_context_toggle), color = FireflyColors.ink)
+            val name = stringResource(R.string.goal_context_toggle)
+            // 접히면 `선택`이 보이지 않아 이름에 이어 읽힌다. 펼침·접힘은 위의 동작으로 시스템이 읽는다.
+            val collapsedName = "$name, ${stringResource(R.string.goal_context_optional)}"
+            Text(name, if (expanded) Modifier else Modifier.semantics { contentDescription = collapsedName }, color = FireflyColors.ink)
             if (expanded) {
                 Text(
                     stringResource(R.string.goal_context_optional),

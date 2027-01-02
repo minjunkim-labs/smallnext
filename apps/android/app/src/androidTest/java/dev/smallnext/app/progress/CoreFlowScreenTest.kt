@@ -55,6 +55,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.Build
 import android.view.KeyEvent
 import android.view.View
@@ -280,8 +282,11 @@ class CoreFlowScreenTest {
         show(flow, fontScale = 2f)
         assertEquals(1, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
         val toggle = compose.onNodeWithText("정보 더하기")
+        // 접혀 있어 보이지 않는 `선택`도 읽힌다. 펼치면 보이는 글자로 한 번만 읽힌다.
+        toggle.assert(hasContentDescription("정보 더하기, 선택"))
         toggle.assertHeightIsAtLeast(48.dp).assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Expand)).performScrollTo().performClick()
-        toggle.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
+        toggle.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse)).assert(hasText("선택"))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
         val labels = listOf(
             "기한", "쓸 수 있는 시간(분)", "현재 상태", "막힌 점", "링크 (한 줄에 하나)", "필요한 부분",
         )
@@ -360,6 +365,38 @@ class CoreFlowScreenTest {
         compose.onNodeWithText("첫 행동 받기").performScrollTo().clickAfterTyping()
         waitForText("이대로 시작")
         assertEquals(listOf(SuggestionKind.GOAL_PREPARATION), provider.requests.map { it.kind })
+    }
+
+    // 너무 긴 완료 조건(최대 글꼴): 확정하거나 요청하지 않고 안내를 보이고 읽어 준다. 고치면 안내가 사라지고 첫 행동을 요청한다.
+    @Test
+    fun tooLongCompletionCriteriaShowsGuidanceAndKeepsTheReview() {
+        val provider = ScriptedProvider(GoalSummary("화분이 새 자리에 있다"), Action(first))
+        val flow = flow(provider)
+        runBlocking {
+            flow.prepareGoal(GoalInput("화분 옮기기"))
+            flow.awaitSuggestion()
+        }
+        // 긴 글을 입력란에 직접 넣지 않고 저장한 초안으로 연다.
+        val long = "가".repeat(6_000)
+        runBlocking { flow.updateSuggestionInput(long, flow.state.value.suggestionInput!!.requestId) }
+        val review = flow.state.value.screen
+        show(flow, fontScale = 2f)
+        waitForText("이대로 시작")
+        compose.onNodeWithText("이대로 시작").performScrollTo().clickAfterTyping()
+        val message = "완료 조건이 너무 길어요. 조금 줄여 주세요. 적은 내용은 그대로 있어요."
+        assertAnnounced(message)
+        compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+        assertFullyLaidOut(message)
+        assertEquals(review, flow.state.value.screen)
+        assertEquals(long, flow.state.value.suggestionInput?.text)
+        assertFieldText("목표 완료 조건", long)
+        assertEquals(listOf(SuggestionKind.GOAL_PREPARATION), provider.requests.map { it.kind })
+
+        compose.onNode(hasSetTextAction() and hasText("목표 완료 조건")).performScrollTo().performTextReplacement("화분이 창가에 있다")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(message)).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("이대로 시작").performScrollTo().clickAfterTyping()
+        waitForText(first.task)
+        assertEquals("화분이 창가에 있다", provider.requests.last().completionCriteria)
     }
 
     // 목표 예시: 누르면 직접 입력한 것처럼 입력란을 채우고 초안으로 저장한다. 입력란이 비어 있을 때만 보인다.
@@ -1841,6 +1878,26 @@ class CoreFlowScreenTest {
         compose.onNodeWithText("삭제").assertHeightIsAtLeast(48.dp)
     }
 
+    // 낮은 창(가로 화면)에서는 목표 시트가 처음부터 끝까지 펼쳐져 '중단'과 '삭제'를 온전히 볼 수 있다. 반만 펼치면 제목이 화면 절반 아래에 있다.
+    @Test
+    fun shortWindowOpensTheGoalSheetFullySoItsCommandsAreReachable() {
+        compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        compose.waitUntil(10_000) { compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        val flow = flowWithTwoGoals()
+        show(flow)
+        waitForText(third.task)
+        openGoalView()
+        compose.waitForIdle()
+        val title = compose.onNode(hasText("목표") and isHeading).getUnclippedBoundsInRoot()
+        assertTrue("제목 $title", title.top.value < compose.activity.resources.configuration.screenHeightDp / 2f)
+        for (command in listOf("목표 중단", "목표 삭제")) {
+            val node = compose.onNode(hasContentDescription(command) and hasClickAction()).performScrollTo().fetchSemanticsNode()
+            // boundsInRoot는 화면과 스크롤 영역에 가려진 부분을 뺀 크기다.
+            assertEquals(command, node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+            assertEquals(command, node.size.width.toFloat(), node.boundsInRoot.width, 1f)
+        }
+    }
+
     // 목표 시트의 '닫기'는 iOS 시트와 같다. 48dp 이상이고 누르면 시트만 닫으며 진행 상태를 바꾸지 않는다.
     @Test
     fun goalViewHasACloseButtonThatLeavesProgressUnchanged() {
@@ -2135,6 +2192,7 @@ class CoreFlowScreenTest {
     private val supplementalRequest = "이 정보로 다시 제안"
     private val supplementalSaved = "저장됨"
     private val supplementalTooLong = "내용이 너무 길어요. 조금 줄여 주세요. 적은 내용은 그대로 있어요."
+    private val supplementalHint = "작성 중인 초안은 이 목표에만 저장하며 AI에 보내지 않아요."
     private val supplementalField get() = compose.onNode(hasText("추가로 알려줄 내용") and hasSetTextAction())
 
     // 입력은 초안으로만 자동 저장된다. 저장 전에는 다시 제안 버튼도 요청도 없다. 고치지 않거나 공백만 적으면 저장할 것도 없다.
@@ -2145,12 +2203,16 @@ class CoreFlowScreenTest {
         waitForText(noticeTitle)
         compose.onAllNodes(hasText(supplementalRequest)).assertCountEquals(0)
         compose.onNodeWithText(supplementalConfirm).assertIsNotEnabled()
+        supplementalField.assertClickLabel(supplementalHint)
         supplementalField.performScrollTo().performTextInput(" \n ")
         compose.waitUntil(5_000) { flow.state.value.supplemental?.draftText == " \n " }
         compose.onNodeWithText(supplementalConfirm).assertIsNotEnabled()
         supplementalField.performTextReplacement("직접 고른 자료가 있어요.")
         compose.waitUntil(5_000) { flow.state.value.supplemental?.draftText == "직접 고른 자료가 있어요." }
         assertEquals("", flow.state.value.supplemental?.confirmedText)
+        // 힌트는 입력란의 이름과 입력한 글자를 가리지 않는다.
+        supplementalField.assertClickLabel(supplementalHint)
+        assertFieldText("추가로 알려줄 내용", "직접 고른 자료가 있어요.")
         compose.onNodeWithText(supplementalConfirm).assertIsEnabled()
         compose.onAllNodes(hasText(supplementalRequest)).assertCountEquals(0)
         assertEquals(1, provider.requests.size)
