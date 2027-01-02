@@ -16,6 +16,7 @@ import zipfile
 import zlib
 
 BUNDLE_ID = "dev.smallnext.app"
+IPHONE_ONLY = [1]
 REQUIRED_FLAGS = ("ios_core_flow", "user_server_ai", "ios_crash_reporting")
 ORIGINS = {"SmallnextAPIBaseURL": "SMALLNEXT_API_BASE_URL", "SmallnextSupabaseURL": "SMALLNEXT_SUPABASE_URL"}
 # The same patterns as UserServerAI.swift and FirebaseClientConfiguration.swift.
@@ -71,6 +72,8 @@ def problems(info, flags):
         found.append(f"The bundle ID is not {BUNDLE_ID}")
     if info.get("CFBundleSupportedPlatforms") != ["iPhoneOS"]:
         found.append("This is not a device build")
+    if info.get("UIDeviceFamily") != IPHONE_ONLY:
+        found.append("The app is not iPhone only; set TARGETED_DEVICE_FAMILY to 1")
     if "NSAppTransportSecurity" in info:
         found.append("The app allows plain HTTP; build with the Release configuration")
     defaults = {flag["key"]: flag["default"] for flag in flags["flags"]}

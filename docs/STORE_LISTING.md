@@ -55,6 +55,24 @@ Smallnext는 큰 목표에서 지금 할 수 있는 작은 행동 하나를 찾�
 • AI의 제안은 틀릴 수 있어요. 문제가 있으면 앱에서 바로 신고할 수 있어요.
 ```
 
+## 배포 기기와 국가
+
+첫 출시의 iOS 앱은 iPhone 전용입니다. 앱이 iPad를 지원하지 않으므로 iPad 화면은 올리지 않습니다. iPad에서는 iPhone 크기의 앱으로 열리고, 심사에서도 그렇게 볼 수 있습니다. 제출하기 전에 [iPad에서 여는 확인](IOS_DEVICE_VALIDATION.md#ipad에서-iphone-앱으로-열기)을 합니다.
+
+배포 국가는 대한민국만입니다.
+
+| 스토어 | 설정하는 곳 |
+| --- | --- |
+| App Store | App Store Connect의 앱 > `Pricing and Availability` > `App Availability` > `Specific Countries or Regions`에서 대한민국만 고르고, 새 국가를 자동으로 더하는 상자는 켜지 않습니다 |
+| Play | Play Console의 `Test and release` > `Production` > `Countries / regions`에서 대한민국만 더합니다. 비공개 테스트의 국가는 프로덕션을 따릅니다 |
+| 원스토어 | 상품의 `배포정보`에서 대한민국만 고릅니다 |
+| 갤럭시 스토어 | Seller Portal의 `Country/Region & Price`에서 대한민국만 고릅니다 |
+
+App Store Connect에서 함께 정할 것입니다.
+
+- Apple Silicon Mac과 Apple Vision Pro: 바꾸지 않으면 iPhone 앱이 두 기기에도 나옵니다. iPhone에만 낼 때는 `Pricing and Availability`의 `Apple Silicon Mac Availability`와 `Apple Vision Pro Availability`에서 각각 끕니다.
+- EU 디지털서비스법의 판매자(trader) 여부: EU에 배포하지 않아도 답해야 합니다. `Business` > `Agreements`의 `Compliance`에서 사람이 답합니다.
+
 ## 이미지
 
 실제 앱 화면만 씁니다. 다른 앱 이름, 순위, 가격, 할인 문구는 넣지 않습니다. 상태 표시줄은 알림 없이 배터리와 연결이 가득 찬 상태로 둡니다.
@@ -63,7 +81,6 @@ Smallnext는 큰 목표에서 지금 할 수 있는 작은 행동 하나를 찾�
 | --- | --- | --- |
 | App Store | iPhone 화면(필수) | 1206×2622 또는 1179×2556, 1~10장 |
 | App Store | 큰 iPhone 화면(권장) | 1320×2868, 1~10장 |
-| App Store | iPad 화면(iPad를 지원하므로 필수) | 2064×2752 또는 2048×2732, 1~10장 |
 | Play | 휴대전화 화면 | 짧은 변 1080 이상, 긴 변은 짧은 변의 2.3배까지, 4~8장 |
 | Play | 아이콘 | 512×512 PNG, 1024KB까지 |
 | Play | 그래픽 이미지 | 1024×500, 투명 없음 |
@@ -209,6 +226,7 @@ There are no ads, purchases or subscriptions.
 2026-12-29에 읽은 공식 안내입니다. 제출할 때 콘솔의 문항과 다시 대조합니다.
 
 - App Store: [버전 정보](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/), [앱 정보](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/), [화면 크기](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/), [연령 등급](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions/), [앱 개인정보](https://developer.apple.com/app-store/app-privacy-details/)
+- 배포 국가와 기기(2027-01-02에 읽음): [App Store 국가](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-for-your-app-on-the-app-store/), [Apple Silicon Mac](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-of-iphone-and-ipad-apps-on-macs-with-apple-silicon/), [Apple Vision Pro](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-of-iphone-and-ipad-apps-on-apple-vision-pro/), [EU 판매자 여부](https://developer.apple.com/help/app-store-connect/manage-compliance-information/manage-european-union-digital-services-act-trader-requirements/), [Play 국가](https://support.google.com/googleplay/android-developer/answer/7550024?hl=en), [원스토어 배포정보](https://onestore-dev.gitbook.io/dev/docs/apps/product/android/displayed-info), [갤럭시 스토어 등록](https://developer.samsung.com/galaxy-store/launch.html)
 - Play: [앱 만들기](https://support.google.com/googleplay/android-developer/answer/9859152?hl=en), [미리보기 이미지](https://support.google.com/googleplay/android-developer/answer/9866151?hl=en), [데이터 보안](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en)
 - 원스토어(2027-01-01에 읽음): [앱 정보](https://onestore-dev.gitbook.io/dev/docs/apps/product/android/app-info), [바이너리](https://onestore-dev.gitbook.io/dev/docs/apps/product/android/binary), [등급](https://onestore-dev.gitbook.io/dev/docs/apps/product/common-info/age-rating), [심사 요청](https://onestore-dev.gitbook.io/dev/docs/apps/request-for-review), [데이터 답](https://onestore-dev.gitbook.io/dev/docs/apps/product/common-info/main-info/data), [앱 등록](https://onestore-dev.gitbook.io/dev/docs/apps/register-app)
 - 갤럭시 스토어(2027-01-01에 읽음): [판매자 준비](https://developer.samsung.com/galaxy-store/prepare.html), [배포 정책](https://developer.samsung.com/galaxy-store/distribution-guide.html), [셀러 포털 안내](https://seller.samsungapps.com/getSellerGuide.as), [API의 등록 항목](https://developer.samsung.com/galaxy-store/galaxy-store-developer-api/content-publish-api/reference.html), 공지 [개발자 인증](https://seller.samsungapps.com/notice/getNoticeDetail.as?csNoticeID=0000011990&localeLanguage=ko)·[16KB와 API 36](https://seller.samsungapps.com/notice/getNoticeDetail.as?csNoticeID=0000013598&localeLanguage=ko)·[정책 설문](https://seller.samsungapps.com/notice/getNoticeDetail.as?csNoticeID=0000013565&localeLanguage=ko)

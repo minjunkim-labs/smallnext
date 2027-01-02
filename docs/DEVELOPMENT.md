@@ -252,7 +252,7 @@ python3 scripts/check_ios_release.py "$ARCHIVE"
 ```
 
 설정이 빠지거나 형식이 틀리면 앱은 오류 없이 서버 AI나 오류 기록을 끕니다. Firebase 앱 ID가 없거나 형식이 틀리면 위 명령의 Archive가 멈추지만 나머지는 빌드가 성공하므로 `check_ios_release.py`로 확인합니다.
-이 검사는 bundle ID, 기기용 Release 빌드인지, 켜져야 하는 플래그, 공개 설정의 형식을 봅니다. 값은 출력하지 않습니다. 주소가 실제로 열리는지와 키가 맞는 프로젝트의 것인지는 보지 않습니다.
+이 검사는 bundle ID, 기기용 Release 빌드인지, iPhone 전용인지, 켜져야 하는 플래그, 공개 설정의 형식을 봅니다. 값은 출력하지 않습니다. 주소가 실제로 열리는지와 키가 맞는 프로젝트의 것인지는 보지 않습니다.
 `PASS`가 나오면 `open "$ARCHIVE"`로 Xcode Organizer를 열어 `Distribute App`으로 올립니다. `FAIL`이 나오면 설정을 고쳐 다시 Archive합니다.
 Archive에는 오류 위치를 읽는 데 필요한 dSYM이 들어 있으므로 올린 빌드의 Archive는 지우지 않습니다.
 
