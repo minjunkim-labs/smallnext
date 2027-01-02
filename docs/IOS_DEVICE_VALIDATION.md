@@ -59,6 +59,7 @@ AI 품질과 출시 승인은 별도 검증이다.
 | --- | --- | --- | --- |
 | 완료 연출 `FireflyMotion.complete` | 1.3초 | 미확인 | 실기기 확인 필요 |
 | 병에 닿는 순간 `FireflyMotion.completeArrive` | 완료 연출의 0.82(약 1.07초) | 미확인 | 실기기 확인 필요 |
+| 완료 문구가 나오는 순간 `FireflyMotion.completeText` | 완료 연출의 0.5(0.65초) | 미확인 | 실기기 확인 필요 |
 | 더 작게 연출 `FireflyMotion.smaller` | 0.7초 | 미확인 | 실기기 확인 필요 |
 | 빈 병 떠오름 `FireflyMotion.emptyJarFade` | 0.6초 | 미확인 | 실기기 확인 필요 |
 | 화면 교체 페이드 `Motion.nextCard` | 0.18초 | 미확인 | 실기기 확인 필요 |

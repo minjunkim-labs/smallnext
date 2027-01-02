@@ -72,6 +72,9 @@ object FireflyMotion {
     const val SCREEN_FADE_MILLIS = 180
     const val COMPLETE_MILLIS = 1300
     const val COMPLETE_ARRIVE = 0.82f
+
+    /** 완료 문구가 나오기 시작하는 진행이다. 이때 불티의 투명도는 0.3보다 낮다(병으로 가는 한 마리 제외). */
+    const val COMPLETE_TEXT = 0.5f
     const val TEXT_FADE_MILLIS = 180
     const val SMALLER_MILLIS = 700
     const val EMPTY_JAR_FADE_MILLIS = 600

@@ -994,7 +994,7 @@ class CoreFlowScreenTest {
         resultField.performScrollTo().assertHeightIsAtLeast(48.dp)
     }
 
-    // 완료(#485): 불티가 병으로 들어가는 동안 `하나 끝났어요.`가 나오고, 불티 층은 접근성 트리에서 빠진다. 연출이 끝나면 다음 행동이 나온다.
+    // 완료(#485): 불티가 옅어진 뒤 `하나 끝났어요.`가 나오고, 불티 층은 접근성 트리에서 빠진다. 연출이 끝나면 다음 행동이 나온다.
     @Test
     fun completionShowsDoneTextAndEmbersThenTheNextAction() {
         // 병이 보이도록 행동 글이 짧은 행동에서 시작한다(CI 320×640).
@@ -1014,9 +1014,12 @@ class CoreFlowScreenTest {
         // 연출 중에도 막대는 그 자리에 있지만 누를 수 없다.
         compose.onNodeWithTag(PINNED_COMMANDS).assertExists()
         for (label in listOf("완료", "더 작게", "나중에")) compose.onNode(hasText(label) and hasClickAction()).assertIsNotEnabled()
-        // 완료를 누르면 문구가 바로 나온다(지연 없이 페이드만).
-        compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS.toLong())
+        // 문구는 불티가 옅어질 때까지 투명하고 그 뒤 페이드로 나온다. 이때 불티는 글 가운데로 모여 첫 글자 자리에는 없다.
+        compose.mainClock.advanceTimeBy(doneTextStartMillis - 10)
+        assertTrue(brightest(doneFirstLetter()) < .05f)
+        compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS + 50L)
         compose.onNodeWithText("하나 끝났어요.").assertIsDisplayed()
+        assertTrue(brightest(doneFirstLetter()) > .5f)
         compose.onNodeWithContentDescription("완료한 행동 1개").assertExists()
         compose.mainClock.advanceTimeBy(FireflyMotion.COMPLETE_MILLIS.toLong())
         compose.mainClock.autoAdvance = true
@@ -1099,6 +1102,12 @@ class CoreFlowScreenTest {
         compose.waitForIdle()
         assertTrue(brightest(firstLine) > .5f)
     }
+
+    /** 완료를 누른 뒤 문구가 나오기 시작하는 때다. */
+    private val doneTextStartMillis = (FireflyMotion.COMPLETE_MILLIS * FireflyMotion.COMPLETE_TEXT).toLong()
+
+    /** `하나 끝났어요.`의 첫 글자가 있는 자리다. */
+    private fun doneFirstLetter() = compose.onNodeWithText("하나 끝났어요.").fetchSemanticsNode().boundsInRoot.let { Rect(it.left, it.top, it.left + it.width / 8, it.bottom) }
 
     /** 화면의 [area]에서 가장 밝은 픽셀의 휘도다. */
     private fun brightest(area: Rect): Float {
@@ -1185,7 +1194,7 @@ class CoreFlowScreenTest {
         val status = (flow.state.value.screen as ProgressScreen.OnHold).status as HoldStatus.Problem
         val heading = problemHeading(status.problem)
         val problem = problemAnnouncement(status.problem)
-        compose.mainClock.advanceTimeBy(FireflyMotion.TEXT_FADE_MILLIS.toLong())
+        compose.mainClock.advanceTimeBy(doneTextStartMillis + FireflyMotion.TEXT_FADE_MILLIS)
         compose.onNodeWithText("하나 끝났어요.").assertIsDisplayed()
         compose.onAllNodes(hasText(heading)).assertCountEquals(0)
         assertFalse(problem in currentAnnouncement())
@@ -1232,7 +1241,7 @@ class CoreFlowScreenTest {
     private fun currentAnnouncement() =
         compose.onNodeWithTag(ANNOUNCEMENT).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString().orEmpty()
 
-    // 모션 줄이기의 완료: 불티 없이 `하나 끝났어요.`가 보이고 약 1초 뒤 다음 행동이 나온다.
+    // 모션 줄이기의 완료: 불티 없이 `하나 끝났어요.`가 바로 보이고 약 1초 뒤 다음 행동이 나온다.
     @Test
     fun reducedMotionCompletionShowsDoneTextWithoutEmbers() {
         val flow = flowWithCard(first, second)
@@ -1245,6 +1254,9 @@ class CoreFlowScreenTest {
             assertFalse(embersShown)
             compose.onAllNodes(hasText("하나 끝났어요.")).fetchSemanticsNodes().isNotEmpty()
         }
+        // 화면 교체 페이드가 끝나면 보인다. 불티가 있을 때처럼 기다리지 않는다.
+        compose.mainClock.advanceTimeBy(Motion.NEXT_CARD_MILLIS + 50L)
+        assertTrue(brightest(doneFirstLetter()) > .5f)
         compose.mainClock.advanceTimeBy(REDUCED_COMPLETION_MILLIS + 200)
         compose.mainClock.autoAdvance = true
         waitForText(second.task)

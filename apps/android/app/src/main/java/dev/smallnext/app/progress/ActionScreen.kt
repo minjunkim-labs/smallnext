@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import dev.smallnext.app.R
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -429,15 +430,19 @@ private fun RemainingLight() {
 }
 
 /**
- * 완료 직후의 화면이다. 행동 글 자리에 `하나 끝났어요.`가 바로 페이드로 나온다. 병이 숨어 있었으면 병 없이 문구만 보인다.
+ * 완료 직후의 화면이다. 행동 글 자리에 `하나 끝났어요.`가 불티가 옅어진 뒤 페이드로 나온다. 병이 숨어 있었으면 병 없이 문구만 보인다.
  * 병은 불티가 닿기 전까지 누르기 전의 수를, 닿은 뒤([arrived])에는 하나 더한 수를 보인다.
- * 모션 줄이기에서는 문구가 바로 보이고 병에 새 점이 바로 나타난다.
+ * 불티가 없으면([reduceMotion]) 문구가 바로 보이고 병에 새 점이 바로 나타난다.
  */
 @Composable
 internal fun CompletionStage(completion: Completion, arrived: Boolean, availableHeight: Dp, reduceMotion: Boolean, anchors: EffectAnchors) {
     val alpha = remember(completion) { Animatable(if (reduceMotion) 1f else 0f) }
     LaunchedEffect(completion) {
-        if (!reduceMotion) alpha.animateTo(1f, tween(FireflyMotion.TEXT_FADE_MILLIS))
+        if (!reduceMotion) {
+            // 불티와 연출 종료는 실제 시간을 쓴다. tween의 지연은 애니메이터 배율을 따라 늘어나 문구가 연출이 끝난 뒤에 나올 수 있다.
+            delay((FireflyMotion.COMPLETE_MILLIS * FireflyMotion.COMPLETE_TEXT).toLong())
+            alpha.animateTo(1f, tween(FireflyMotion.TEXT_FADE_MILLIS))
+        }
     }
     val count = completion.completedBefore + if (arrived) 1 else 0
     // 상한을 넘긴 완료는 보이는 수가 그대로이고 병 안의 무리가 한 번 함께 반짝인다.

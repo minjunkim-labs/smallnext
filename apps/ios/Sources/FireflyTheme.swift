@@ -42,6 +42,8 @@ enum FireflyMotion {
     static let screenFade = 0.18
     static let complete = 1.3
     static let completeArrive = 0.82
+    /// 완료 문구가 나오기 시작하는 진행이다. 이때 불티의 투명도는 0.3보다 낮다(병으로 가는 한 마리 제외).
+    static let completeText = 0.5
     static let textFade = 0.18
     static let smaller = 0.7
     static let emptyJarFade = 0.6
@@ -184,6 +186,64 @@ struct FireflyIcon: View {
 /// 보이는 글에만 표시 없는 문자를 넣으므로 스크린리더와 테스트는 `spoken`(없으면 원래 글)을 읽는다.
 func koreanText(_ text: String, spoken: String? = nil) -> Text {
     KoreanWords.text(text).accessibilityLabel(Text(verbatim: spoken ?? text))
+}
+
+/// 줄 길이를 고르게 나눈 행동 글이다(Android `LineBreak.Heading`과 같은 뜻). 글꼴은 밖에서 정한다.
+struct BalancedText: View {
+    let text: String
+
+    var body: some View {
+        BalancedTextLayout {
+            koreanText(text).accessibilityAddTraits(.isHeader)
+            // 낱말마다 줄을 바꾼 글이다. 그리지 않고, 가장 긴 낱말의 폭을 재는 데만 쓴다.
+            KoreanWords.text(text.split { $0.isWhitespace && $0 != "\u{00A0}" }.joined(separator: "\n")).hidden()
+        }
+    }
+}
+
+/// 첫째 뷰(글)를 줄 수가 늘지 않는 가장 좁은 폭에 왼쪽부터 놓는다. SwiftUI의 `Text`에는 줄 길이를 맞추는 설정이 없다.
+/// 둘째 뷰의 폭(가장 긴 낱말)보다 좁히지 않아 낱말이 가운데에서 갈라지지 않는다.
+struct BalancedTextLayout: Layout {
+    /// 받은 폭과 그 폭에서 고른 글의 폭이다. 글이나 글꼴이 바뀌면 새로 만든다.
+    struct Cache {
+        var full: CGFloat?
+        var width: CGFloat = 0
+    }
+
+    /// 폭 `full`에서 잰 높이를 지키는 가장 좁은 폭이다(1pt 단위). 한 줄이면 `full` 그대로다.
+    /// 절반보다 좁은 폭에서 줄 수가 같으면 두 줄씩 합쳐 `full`에 더 적은 줄로 들어가므로 절반부터 찾는다.
+    static func balancedWidth(_ full: CGFloat, longestWord: CGFloat, height: (CGFloat) -> CGFloat) -> CGFloat {
+        let limit = height(full) + 0.5
+        guard height(.infinity) + 1 < limit else { return full }
+        var narrow = max(full / 2, longestWord), wide = full
+        while wide - narrow > 1 {
+            let middle = (narrow + wide) / 2
+            if height(middle) > limit { narrow = middle } else { wide = middle }
+        }
+        return wide
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    private func textProposal(_ proposal: ProposedViewSize, _ subviews: Subviews, _ cache: inout Cache) -> ProposedViewSize {
+        guard let full = proposal.width, full.isFinite, full > 0 else { return ProposedViewSize(width: proposal.width, height: nil) }
+        if cache.full != full {
+            cache.full = full
+            cache.width = Self.balancedWidth(full, longestWord: subviews[1].sizeThatFits(.unspecified).width) {
+                subviews[0].sizeThatFits(ProposedViewSize(width: $0, height: nil)).height
+            }
+        }
+        return ProposedViewSize(width: cache.width, height: nil)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        subviews[0].sizeThatFits(textProposal(proposal, subviews, &cache))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        subviews[0].place(at: bounds.origin, proposal: textProposal(proposal, subviews, &cache))
+        subviews[1].place(at: bounds.origin, proposal: .zero)
+    }
 }
 
 enum KoreanWords {

@@ -931,7 +931,7 @@ final class ScreenTimingTests: XCTestCase {
         XCTAssertNotNil(attach(app, name: "completion-largest-text"))
     }
 
-    /// 완료 햅틱과 `하나 끝났어요.`는 누른 직후 바로 나온다. 연출 중에 같은 목표의 보류 결과(제안 실패)가 와도 연출을 끊지 않고, 보류 화면은 연출이 끝난 뒤 나온다.
+    /// 연출 중에 같은 목표의 보류 결과(제안 실패)가 와도 연출을 끊지 않고, 보류 화면은 연출이 끝난 뒤 나온다.
     func testHoldProblemDuringTheCompletionWaitsForItToEnd() {
         continueAfterFailure = false
         let app = localApp()
@@ -947,12 +947,12 @@ final class ScreenTimingTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts[replacement].waitForExistence(timeout: 10))
         app.buttons["완료"].tap()
-        // 누른 직후 바로 본다. `waitForExistence`는 기다린 시간을 다 쓸 수 있어 연출(약 1.3초)을 넘길 수 있다.
+        // 문구는 불티가 옅어진 뒤(0.65초) 나온다. 그 전에는 투명해서 접근성 트리에 없을 수 있다.
         let done = app.staticTexts["하나 끝났어요."]
-        XCTAssertTrue(done.exists)
+        XCTAssertTrue(done.waitForExistence(timeout: 2))
         let problem = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "인터넷 연결이 끊겼어요")).firstMatch
         // 연결 문제는 바로 오지만 연출이 끝날 때까지 완료 문구가 남고 보류 화면은 나오지 않는다.
-        XCTAssertFalse(problem.waitForExistence(timeout: 0.5))
+        XCTAssertFalse(problem.waitForExistence(timeout: 0.3))
         XCTAssertTrue(done.exists)
         XCTAssertNotNil(attach(app, name: "completion-before-hold"))
         XCTAssertTrue(problem.waitForExistence(timeout: 10))
